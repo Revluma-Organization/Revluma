@@ -27,7 +27,8 @@ function mockGL({ parallel = true, linkOk = true, highp = 23 } = {}) {
   return { gl, calls, uniforms, status };
 }
 
-const frame = { phase: 3, amoeba: 0.7, energy: 0.4, muted: 0, glow: 0.55, nucleus: [0.05, -0.02] as [number, number] };
+const frame = { phase: 3, amoeba: 0.7, energy: 0.4, muted: 0, glow: 0.55, nucleus: [0.05, -0.02] as [number, number],
+  stretch: [1.5, 0.7] as [number, number], axis: 0.3 };
 
 describe("revOrbGL", () => {
   let context: ReturnType<typeof mockGL> | null;
@@ -62,6 +63,8 @@ describe("revOrbGL", () => {
     expect(context.calls.filter((c) => c === "link")).toHaveLength(1);
     expect(context.uniforms.get("uAmoeba")).toEqual([0.7]);
     expect(context.uniforms.get("uNucleus")).toEqual([0.05, -0.02]);
+    expect(context.uniforms.get("uStretch")).toEqual([1.5, 0.7]);
+    expect(context.uniforms.get("uAxis")).toEqual([0.3]);
   });
 
   it("caps the backing store and only resizes when the size changes", () => {
@@ -70,9 +73,9 @@ describe("revOrbGL", () => {
     renderer.resize(372, 2);
     expect(renderer.canvas.width).toBe(744);
     renderer.resize(600, 3);
-    expect(renderer.canvas.width).toBe(768);
+    expect(renderer.canvas.width).toBe(900);
     renderer.draw(frame);
-    expect(context.uniforms.get("uRes")).toEqual([768, 768]);
+    expect(context.uniforms.get("uRes")).toEqual([900, 900]);
   });
 
   it("gives up cleanly when the shader fails to link", () => {

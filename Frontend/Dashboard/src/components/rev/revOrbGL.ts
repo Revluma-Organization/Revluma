@@ -27,6 +27,10 @@ export interface OrbFrame {
   glow: number;
   /** Nucleus drift in unit-sphere coordinates. */
   nucleus: [number, number];
+  /** Elastic pull: [long, short] scale of the cell along / across `axis` ([1, 1] = round). */
+  stretch: [number, number];
+  /** Direction of the pull in radians (0 = horizontal). */
+  axis: number;
 }
 
 export interface RevOrbRenderer {
@@ -40,10 +44,12 @@ export interface RevOrbRenderer {
   draw(frame: OrbFrame): boolean;
 }
 
-/** Sphere radius as a fraction of the canvas half-size. The rest is room for pseudopodia and halo. */
-export const ORB_RADIUS = 0.69;
+/** Sphere radius as a fraction of the canvas half-size. The rest is room for
+ *  the stretch, pseudopodia and halo. With the canvas overhanging the stage by
+ *  25% per side, 0.570 keeps the resting orb at its usual footprint. */
+export const ORB_RADIUS = 0.57;
 /** Backing-store cap in device pixels (per side). */
-const MAX_BACKING = 768;
+const MAX_BACKING = 900;
 
 const VERTEX = `
 attribute vec2 aPos;
@@ -108,8 +114,15 @@ uniform float uEnergy;
 uniform float uMuted;
 uniform float uGlow;
 uniform vec2 uNucleus;
+uniform vec2 uStretch;
+uniform float uAxis;
 
 const float R0 = ${ORB_RADIUS.toFixed(3)};
+// How far the membrane may reach from the centre (canvas half-size units):
+// far sideways for the long pull, the usual height vertically so the cell never
+// covers the activity label below the stage.
+const float LIM_SIDE = 0.97;
+const float LIM_UP = 0.78;
 const float TAU = 6.28318530718;
 // Simplex is louder than the Perlin noise orb.py was tuned with.
 const float NS = 0.72;
@@ -175,11 +188,19 @@ void main() {
   float t = uPhase;
   float ang = TAU * t / 12.0;
 
+  // Elastic stretch: undo the pull to get body-space coordinates. With
+  // uStretch = (1, 1) this is the identity and the round orb is unchanged.
+  vec2 ax = vec2(cos(uAxis), sin(uAxis));
+  vec2 ay = vec2(-ax.y, ax.x);
+  vec2 b = vec2(dot(p, ax) / uStretch.x, dot(p, ay) / uStretch.y);
+  float rb = length(b);
+  vec2 bdir = b / max(rb, 1e-4);
+
   // Plasma membrane: a star-shaped outline from noise sampled around a circle,
   // so it is seamless. n2's positive lobes become pseudopodia (false feet).
   float R = R0;
   if (uAmoeba > 0.001) {
-    vec2 cs = p / max(r, 1e-4);
+    vec2 cs = bdir;
     // n1: broad, lopsided body. n2: two to four pseudopodia pushing out and
     // retracting. n3: a faint membrane tremor that follows Rev's voice.
     float n1 = snoise(vec3(cs * 0.75, t * 0.28));
@@ -187,23 +208,25 @@ void main() {
     float n3 = snoise(vec3(cs * 3.2 + 3.0, t * 1.4));
     // Broad, rounded lobes (smoothstep shoulders), not spikes.
     float pseudo = smoothstep(0.0, 0.72, n2) * 1.55;
-    // The body stretches along a slowly wandering axis, like a crawling cell.
-    float axis = t * 0.13 + 0.8 * sin(t * 0.21);
-    float c2 = cs.x * cs.x - cs.y * cs.y, s2 = 2.0 * cs.x * cs.y;
-    float stretch = c2 * cos(2.0 * axis) + s2 * sin(2.0 * axis);
-    float shape = 0.42 * n1 + 0.62 * pseudo + 0.32 * stretch + (0.025 + 0.05 * uEnergy) * n3 - 0.18;
+    float shape = 0.42 * n1 + 0.62 * pseudo + (0.025 + 0.05 * uEnergy) * n3 - 0.18;
     R = R0 * (1.0 + uAmoeba * 0.3 * shape);
-    // Soft limit: long pseudopodia ease into the canvas edge instead of clipping.
-    if (R > 0.84) R = 0.84 + 0.1 * (1.0 - exp(-(R - 0.84) / 0.1));
   }
-  float d = r - R;
+  // The membrane along this pixel's ray, back in screen space, with a soft,
+  // direction-aware limit so long pulls ease in instead of clipping.
+  float Rs = R * (r / max(rb, 1e-4));
+  float lim = mix(LIM_UP, LIM_SIDE, abs(p.x) / max(r, 1e-4));
+  float knee = lim - 0.13;
+  if (Rs > knee) Rs = knee + 0.13 * (1.0 - exp(-(Rs - knee) / 0.13));
+  float d = r - Rs;
   float edge = clamp(0.5 - d / px, 0.0, 1.0);
 
   vec3 light = vec3(0.0);
   float alpha = 0.0;
   if (d < px) {
-    vec2 q0 = p / R;
-    float rr = min(length(q0), 1.0);
+    // Unit-disc interior in screen orientation: the plasma, nucleus and
+    // vacuoles are pulled along with the membrane, the highlight stays put.
+    float rr = min(r / Rs, 1.0);
+    vec2 q0 = (ax * bdir.x + ay * bdir.y) * rr;
     vec2 q = q0;
     // Cytoplasmic streaming: the endoplasm flows inside the moving membrane.
     if (uAmoeba > 0.001) {
@@ -279,7 +302,7 @@ void main() {
   }
 
   // Halo hugging the (possibly amoeboid) membrane.
-  float halo = exp(-max(d, 0.0) / 0.057) * step(-0.002, d) * uGlow * 0.75;
+  float halo = exp(-max(d, 0.0) / 0.047) * step(-0.002, d) * uGlow * 0.75;
   light += (GLASS * 0.6 + RIM * 0.4) * halo * (1.0 - edge);
   alpha += halo * (1.0 - edge);
 
@@ -307,7 +330,8 @@ void main() {
 }
 `;
 
-type Uniforms = Record<"uRes" | "uPhase" | "uAmoeba" | "uEnergy" | "uMuted" | "uGlow" | "uNucleus", WebGLUniformLocation | null>;
+type Uniforms = Record<"uRes" | "uPhase" | "uAmoeba" | "uEnergy" | "uMuted" | "uGlow" | "uNucleus" | "uStretch" | "uAxis",
+  WebGLUniformLocation | null>;
 
 // KHR_parallel_shader_compile: lets the driver link off the main thread.
 const COMPLETION_STATUS_KHR = 0x91b1;
@@ -379,7 +403,7 @@ function createRenderer(): RevOrbRenderer | null {
     const at = (name: string) => ctx.getUniformLocation(program!, name);
     uniforms = {
       uRes: at("uRes"), uPhase: at("uPhase"), uAmoeba: at("uAmoeba"), uEnergy: at("uEnergy"),
-      uMuted: at("uMuted"), uGlow: at("uGlow"), uNucleus: at("uNucleus"),
+      uMuted: at("uMuted"), uGlow: at("uGlow"), uNucleus: at("uNucleus"), uStretch: at("uStretch"), uAxis: at("uAxis"),
     };
     linked = true;
     return true;
@@ -412,6 +436,8 @@ function createRenderer(): RevOrbRenderer | null {
       ctx.uniform1f(uniforms.uMuted, frame.muted);
       ctx.uniform1f(uniforms.uGlow, frame.glow);
       ctx.uniform2f(uniforms.uNucleus, frame.nucleus[0], frame.nucleus[1]);
+      ctx.uniform2f(uniforms.uStretch, frame.stretch[0], frame.stretch[1]);
+      ctx.uniform1f(uniforms.uAxis, frame.axis);
       ctx.drawArrays(ctx.TRIANGLES, 0, 3);
       return true;
     },
@@ -443,7 +469,7 @@ export function prewarmRevOrb(): void {
     if (!renderer.ready()) { window.setTimeout(poll, 16); return; }
     // One tiny draw forces drivers that defer work until first use.
     renderer.resize(8, 1);
-    renderer.draw({ phase: 0, amoeba: 0, energy: 0, muted: 0, glow: 0.55, nucleus: [0, 0] });
+    renderer.draw({ phase: 0, amoeba: 0, energy: 0, muted: 0, glow: 0.55, nucleus: [0, 0], stretch: [1, 1], axis: 0 });
   };
   poll();
 }

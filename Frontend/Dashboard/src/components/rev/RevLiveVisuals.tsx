@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "framer-motion";
 import type { CallActivity } from "@/lib/revLiveCall";
-import { bounceTransform, createOrbMotion, kickOrb, nucleusOffset, stepOrbMotion } from "@/lib/revOrbMotion";
+import { createOrbMotion, nucleusOffset, stepOrbMotion, stretchAxis, stretchScales } from "@/lib/revOrbMotion";
 import { getRevOrbRenderer } from "@/components/rev/revOrbGL";
 import callStill from "@/assets/rev-orb/rev-orb-call.webp";
 
@@ -14,7 +14,9 @@ import callStill from "@/assets/rev-orb/rev-orb-call.webp";
 //              shared renderer is prewarmed before the call opens.
 //              - Rev speaking: the orb turns into an amoeba (flowing
 //                pseudopodia, streaming endoplasm, drifting nucleus, vacuoles)
-//                and bounces on his syllables.
+//                and is pulled hard into a long, elastic stretch, yanked
+//                further on his syllables. It never moves position: one hero
+//                motion, the shape itself.
 //              - Merchant speaking: cyan ripples expand with their voice.
 //              - Connecting / checking the store / thinking: an orbit arc
 //                sweeps around the orb and the plasma speeds up.
@@ -37,9 +39,9 @@ const ORB_CSS = `
 // The still is the orb on black with the sphere spanning 97% of the frame;
 // clipping just inside it removes the black (same as RevOrbLoader).
 const SPHERE_CLIP = "circle(47.5% at 50% 50%)";
-// The GL canvas overhangs the stage so pseudopodia and the halo have room.
-// With ORB_RADIUS 0.69 the resting sphere matches the still's footprint.
-const CANVAS_OVERHANG = "-12%";
+// The GL canvas overhangs the stage so the stretch, pseudopodia and halo have
+// room. With ORB_RADIUS 0.57 the resting sphere matches the still's footprint.
+const CANVAS_OVERHANG = "-25%";
 // Zero-byte stand-in for the few milliseconds before the first GPU frame.
 const PLACEHOLDER =
   "radial-gradient(circle at 50% 50%, #f2f9ff 0%, #9fe0ff 8%, #3f86ef 22%, #163a8f 44%, #13357f 64%, #2f6fd0 82%, #8fd4ff 95%, transparent 96.5%)";
@@ -57,7 +59,6 @@ export function RevLiveOrb({ levelsRef, activity, size = 220, isDark, muted = fa
   connecting?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const bounceRef = useRef<HTMLDivElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
   const auraRef = useRef<HTMLDivElement>(null);
   const rippleRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -82,7 +83,7 @@ export function RevLiveOrb({ levelsRef, activity, size = 220, isDark, muted = fa
       : new ResizeObserver(([entry]) => { cssSize = entry.contentRect.width; });
     observer?.observe(host);
 
-    const motion = kickOrb(createOrbMotion());
+    const motion = createOrbMotion();
     let raf = 0;
     let last = 0;
     let shown = false;
@@ -103,13 +104,14 @@ export function RevLiveOrb({ levelsRef, activity, size = 220, isDark, muted = fa
       voice += ((mode === "user" && !silenced ? input : 0) - voice) * ease;
       mutedMix += ((silenced ? 1 : 0) - mutedMix) * ease * 0.5;
 
-      if (bounceRef.current) bounceRef.current.style.transform = bounceTransform(motion);
-      if (shadowRef.current) {
-        const lift = Math.max(0, motion.bounce);
-        shadowRef.current.style.transform = `scale(${(1 - lift * 2.5).toFixed(3)})`;
-        shadowRef.current.style.opacity = (1 - lift * 5).toFixed(3);
+      const [long, short] = stretchScales(motion);
+      const axis = stretchAxis(motion);
+      // The aura and the ground shadow follow the pull; nothing changes position.
+      if (shadowRef.current) shadowRef.current.style.transform = `scaleX(${(1 + (long - 1) * Math.abs(Math.cos(axis)) * 0.8).toFixed(3)})`;
+      if (auraRef.current) {
+        const glowScale = 1 + motion.energy * 0.2 + voice * 0.18;
+        auraRef.current.style.transform = `rotate(${axis.toFixed(3)}rad) scale(${(glowScale * (1 + (long - 1) * 0.6)).toFixed(3)}, ${(glowScale * short).toFixed(3)}) rotate(${(-axis).toFixed(3)}rad)`;
       }
-      if (auraRef.current) auraRef.current.style.transform = `scale(${(1 + motion.energy * 0.25 + voice * 0.18).toFixed(3)})`;
       rippleRefs.current.forEach((ripple, index) => {
         if (!ripple) return;
         // Capped so the outer ripple stays clear of the activity label below.
@@ -134,7 +136,7 @@ export function RevLiveOrb({ levelsRef, activity, size = 220, isDark, muted = fa
       renderer.resize(cssSize || host.clientWidth, Math.min(window.devicePixelRatio || 1, 2) * quality);
       const drawn = renderer.draw({
         phase: motion.phase, amoeba: motion.amoeba, energy: motion.energy, muted: mutedMix,
-        glow: dark ? 0.55 : 0.4, nucleus: nucleusOffset(motion),
+        glow: dark ? 0.55 : 0.4, nucleus: nucleusOffset(motion), stretch: [long, short], axis,
       });
       if (drawn && !shown) { shown = true; setSurface("gl"); }
     };
@@ -159,7 +161,7 @@ export function RevLiveOrb({ levelsRef, activity, size = 220, isDark, muted = fa
       <div ref={auraRef} className="absolute -inset-[14%] rounded-full"
         style={{ background: `radial-gradient(circle, ${glow} 0%, transparent 62%)`, filter: "blur(22px)",
           opacity: muted ? 0.35 : 1, transition: "opacity 300ms ease" }} />
-      {/* Ground shadow: shrinks and fades as the orb hops. */}
+      {/* Ground shadow: widens as the cell is pulled long. */}
       <div ref={shadowRef} className="absolute left-[24%] right-[24%] -bottom-[3%] h-[9%]" style={{
         background: `radial-gradient(closest-side, ${isDark ? "rgba(79,168,255,0.28)" : "rgba(26,79,230,0.30)"}, transparent)`,
         filter: "blur(4px)" }} />
@@ -177,8 +179,7 @@ export function RevLiveOrb({ levelsRef, activity, size = 220, isDark, muted = fa
           opacity: waiting ? 1 : 0, transition: "opacity 300ms ease",
         }} />
       <div className={`absolute inset-0 ${activity === "listening" && !muted && !waiting ? "rv-orb-breathe" : ""}`}>
-        <div ref={bounceRef} data-rev-orb-bounce="" className="absolute inset-0"
-          style={{ willChange: reduce ? undefined : "transform", transformOrigin: "50% 100%" }}>
+        <div className="absolute inset-0">
           {shownSurface === "still" ? (
             <img src={callStill} alt="" draggable={false} data-rev-orb="still" decoding="async"
               className="absolute inset-[5%] h-[90%] w-[90%] object-cover"

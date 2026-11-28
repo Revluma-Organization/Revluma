@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  PHASE_WRAP, amoebaTarget, bounceTransform, createOrbMotion, kickOrb, nucleusOffset, speedTarget, stepOrbMotion,
+  AXIS_SWING, PHASE_WRAP, amoebaTarget, createOrbMotion, nucleusOffset, speedTarget, stepOrbMotion, stretchAxis,
+  stretchScales, stretchTarget,
   type OrbMotionInput,
 } from "./revOrbMotion";
 
@@ -47,40 +48,69 @@ describe("revOrbMotion", () => {
     expect(state.phase).toBeLessThan(1);
   });
 
-  it("bounces on Rev's syllables and settles when he stops", () => {
+  it("pulls hard only while Rev speaks, harder when he is loud", () => {
+    expect(stretchTarget("listening", 1)).toBe(0);
+    expect(stretchTarget("user", 1)).toBe(0);
+    expect(stretchTarget("thinking", 1)).toBe(0);
+    expect(stretchTarget("rev", 0)).toBeCloseTo(0.4);
+    expect(stretchTarget("rev", 1)).toBe(1);
+  });
+
+  it("holds a long stretch through speech, yanks further on syllables and recoils when he stops", () => {
     let peak = 0;
     const state = createOrbMotion();
     run(240, (f) => {
-      peak = Math.max(peak, state.bounce);
+      peak = Math.max(peak, state.stretch);
       // ~4 syllables a second.
       return { activity: "rev", output: Math.sin((f / 60) * Math.PI * 8) > 0 ? 0.8 : 0.1 };
     }, state);
-    expect(peak).toBeGreaterThan(0.04);
-    expect(peak).toBeLessThanOrEqual(0.1);
-    run(180, () => ({ activity: "listening" }), state);
-    expect(Math.abs(state.bounce)).toBeLessThan(0.002);
+    expect(peak).toBeGreaterThan(0.9);
+    expect(peak).toBeLessThanOrEqual(1.25);
+    expect(state.stretch).toBeGreaterThan(0.4);
+    let lowest = Infinity;
+    run(180, () => { lowest = Math.min(lowest, state.stretch); return { activity: "listening" }; }, state);
+    // One elastic recoil past round (a brief squash), then settled.
+    expect(lowest).toBeLessThan(0);
+    expect(lowest).toBeGreaterThanOrEqual(-0.15);
+    expect(Math.abs(state.stretch)).toBeLessThan(0.005);
   });
 
-  it("does not bounce for the merchant's voice or while idle", () => {
+  it("does not stretch for the merchant's voice or while idle", () => {
     const state = run(240, (f) => ({ activity: "user", output: f % 20 < 10 ? 1 : 0 }));
-    expect(state.bounce).toBe(0);
+    expect(state.stretch).toBe(0);
     expect(state.amoeba).toBe(0);
+    expect(stretchScales(state)).toEqual([1, 1]);
   });
 
   it("stays stable when frames stall (backgrounded tab)", () => {
-    const state = kickOrb(createOrbMotion(), 1.5);
-    stepOrbMotion(state, input({ dt: 5 }));
-    expect(Number.isFinite(state.bounce)).toBe(true);
-    expect(Math.abs(state.bounce)).toBeLessThanOrEqual(0.1);
+    const state = { ...createOrbMotion(), stretch: 1.2, stretchVelocity: 40 };
+    stepOrbMotion(state, input({ dt: 5, activity: "rev", output: 1, now: 1000 }));
+    expect(Number.isFinite(state.stretch)).toBe(true);
+    expect(state.stretch).toBeLessThanOrEqual(1.25);
+    expect(state.stretch).toBeGreaterThanOrEqual(-0.15);
   });
 
-  it("hops up, stretches along the motion and squashes on landing", () => {
-    const rising = { ...createOrbMotion(), bounce: 0.05, bounceVelocity: 1 };
-    expect(bounceTransform(rising)).toMatch(/^translate3d\(0, -5\.00%, 0\) scale\(0\.96\d*, 1\.04\d*\)$/);
-    const landed = { ...createOrbMotion(), bounce: -0.04, bounceVelocity: 0 };
-    const [, sx, sy] = bounceTransform(landed).match(/scale\(([\d.]+), ([\d.]+)\)/)!.map(Number);
-    expect(sx).toBeGreaterThan(1);
-    expect(sy).toBeLessThan(1);
+  it("elongates along the pull and thins across it, roughly keeping its volume", () => {
+    const [long, short] = stretchScales({ ...createOrbMotion(), stretch: 1.25 });
+    expect(long).toBeGreaterThan(1.7);
+    expect(short).toBeLessThan(0.7);
+    expect(long * short).toBeGreaterThan(0.9);
+    expect(long * short).toBeLessThan(1.3);
+    const [sl, ss] = stretchScales({ ...createOrbMotion(), stretch: -0.15 });
+    expect(sl).toBeLessThan(1);
+    expect(ss).toBeGreaterThan(1);
+  });
+
+  it("swings the pull direction but never down over the label", () => {
+    const state = createOrbMotion();
+    const seen = new Set<number>();
+    for (let p = 0; p < 400; p += 0.37) {
+      state.phase = p;
+      const axis = stretchAxis(state);
+      expect(Math.abs(axis)).toBeLessThanOrEqual(AXIS_SWING + 1e-9);
+      seen.add(Math.round(axis * 10));
+    }
+    expect(seen.size).toBeGreaterThan(5);
   });
 
   it("keeps the nucleus centred on the round orb and lets it drift in the amoeba", () => {
