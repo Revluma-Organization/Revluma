@@ -106,20 +106,29 @@ describe("RevLiveOrb", () => {
     expect(frames[frames.length - 1].amoeba).toBeLessThan(0.01);
   });
 
-  it("bounces the orb on Rev's syllables", () => {
-    const { renderer } = fakeRenderer();
+  it("stretches the cell hard while Rev speaks, in place, and lets it go after", () => {
+    const { renderer, frames } = fakeRenderer();
     gl.renderer = renderer;
     const ref = levels(0, 0);
-    const { container } = render(<RevLiveOrb levelsRef={ref} activity="rev" isDark />);
-    const bounce = container.querySelector<HTMLElement>("[data-rev-orb-bounce]")!;
-    let highest = 0;
-    for (let i = 0; i < 60; i++) {
+    const { container, rerender } = render(<RevLiveOrb levelsRef={ref} activity="rev" isDark />);
+    expect(container.querySelector("[data-rev-orb-bounce]")).toBeNull();
+    let longest = 1;
+    for (let i = 0; i < 90; i++) {
       ref.current = { input: 0, output: i % 8 < 4 ? 0.9 : 0.1 };
       advance(1);
-      const y = Number(bounce.style.transform.match(/translate3d\(0, (-?[\d.]+)%/)?.[1] ?? 0);
-      highest = Math.min(highest, y);
+      const last = frames[frames.length - 1];
+      longest = Math.max(longest, last.stretch[0]);
+      expect(Math.abs(last.axis)).toBeLessThanOrEqual(0.5 + 1e-9);
     }
-    expect(highest).toBeLessThan(-3);
+    expect(longest).toBeGreaterThan(1.5);
+    expect(frames[frames.length - 1].stretch[1]).toBeLessThan(1);
+
+    ref.current = { input: 0, output: 0 };
+    rerender(<RevLiveOrb levelsRef={ref} activity="listening" isDark />);
+    advance(200);
+    const [long, short] = frames[frames.length - 1].stretch;
+    expect(long).toBeCloseTo(1, 2);
+    expect(short).toBeCloseTo(1, 2);
   });
 
   it("ripples with the merchant's voice, not Rev's", () => {

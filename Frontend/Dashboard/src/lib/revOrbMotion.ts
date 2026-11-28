@@ -3,12 +3,13 @@
 //
 // - amoeba: 0 = the round Rev Intelligence orb, 1 = fully amoeboid. Rises
 //   while Rev speaks (louder = more pseudopodia), relaxes back when he stops.
-// - energy: smoothed output level; drives membrane ripple and core pulse.
+// - energy: smoothed output level; drives membrane tremor and core pulse.
 // - speed / phase: plasma time. Speed changes are integrated into phase so the
 //   animation never jumps when the moment changes.
-// - bounce: an underdamped spring kicked by Rev's syllable onsets (squash and
-//   stretch is derived from its velocity).
-
+// - stretch: how hard the cell is pulled long while Rev talks (0 = round).
+//   A moderately damped spring: syllables yank it out, it holds a long pull
+//   through speech, and it recoils elastically (a brief squash) when he stops.
+//   The orb never moves position; only its shape stretches.
 import type { CallActivity } from "@/lib/revLiveCall";
 
 export interface OrbMotion {
@@ -16,10 +17,10 @@ export interface OrbMotion {
   amoeba: number;
   energy: number;
   speed: number;
-  bounce: number;
-  bounceVelocity: number;
+  stretch: number;
+  stretchVelocity: number;
   slowOutput: number;
-  lastKickAt: number;
+  lastPullAt: number;
 }
 
 export interface OrbMotionInput {
@@ -37,18 +38,27 @@ export interface OrbMotionInput {
 
 /** Phase wraps here to keep shader float precision high on long calls. */
 export const PHASE_WRAP = 3600;
-// ~2 Hz, damping ratio ~0.35: a visible hop with one or two smaller rebounds.
-const SPRING_K = 170;
-const SPRING_C = 9;
-const BOUNCE_LIMIT = 0.1;
+// ~1.3 Hz with damping ratio ~0.6: a rubbery pull with one soft recoil, no wobble.
+const STRETCH_K = 70;
+const STRETCH_C = 10;
+const STRETCH_MIN = -0.15;
+const STRETCH_MAX = 1.25;
+/** How far the stretch axis may swing from horizontal (radians, ~29°). Keeps the
+ *  long pull beside the orb, never down over the activity label. */
+export const AXIS_SWING = 0.5;
 
 export function createOrbMotion(): OrbMotion {
-  return { phase: 0, amoeba: 0, energy: 0, speed: 1, bounce: 0, bounceVelocity: 0, slowOutput: 0, lastKickAt: -Infinity };
+  return { phase: 0, amoeba: 0, energy: 0, speed: 1, stretch: 0, stretchVelocity: 0, slowOutput: 0, lastPullAt: -Infinity };
 }
 
 /** How amoeboid the orb should be right now. */
 export function amoebaTarget(activity: CallActivity, output: number): number {
   return activity === "rev" ? 0.45 + 0.55 * Math.min(1, Math.max(0, output) * 1.8) : 0;
+}
+
+/** How hard the cell should be pulled: a firm stretch through speech, harder when loud. */
+export function stretchTarget(activity: CallActivity, output: number): number {
+  return activity === "rev" ? 0.4 + 0.6 * Math.min(1, Math.max(0, output) * 1.6) : 0;
 }
 
 /** Plasma speed for the moment (1 = the logo's own pace). Rev's voice wins over mute. */
@@ -72,39 +82,40 @@ export function stepOrbMotion(state: OrbMotion, input: OrbMotionInput): OrbMotio
   state.speed = approach(state.speed, speedTarget(input.activity, output, input.waiting, input.muted), 3, dt);
   state.phase = (state.phase + dt * state.speed) % PHASE_WRAP;
 
-  // Syllable onset: output jumps above its slow average.
+  // Syllable onset: output jumps above its slow average -> yank the cell out.
   const rise = output - state.slowOutput;
-  if (rise > 0.1 && input.now - state.lastKickAt > 190) {
-    state.bounceVelocity += Math.min(1.5, 0.55 + rise * 4.5);
-    state.lastKickAt = input.now;
+  if (rise > 0.1 && input.now - state.lastPullAt > 150) {
+    state.stretchVelocity += Math.min(2.2, 0.8 + rise * 5);
+    state.lastPullAt = input.now;
   }
   state.slowOutput = approach(state.slowOutput, output, 5, dt);
 
-  // Semi-implicit Euler in small substeps: stable at any frame rate.
+  // Spring toward the target, semi-implicit Euler in small substeps (stable at any frame rate).
+  const target = stretchTarget(input.activity, output);
   let remaining = dt;
   while (remaining > 0) {
     const h = Math.min(remaining, 1 / 120);
-    state.bounceVelocity += (-SPRING_K * state.bounce - SPRING_C * state.bounceVelocity) * h;
-    state.bounce += state.bounceVelocity * h;
+    state.stretchVelocity += (STRETCH_K * (target - state.stretch) - STRETCH_C * state.stretchVelocity) * h;
+    state.stretch += state.stretchVelocity * h;
     remaining -= h;
   }
-  state.bounce = Math.max(-BOUNCE_LIMIT, Math.min(BOUNCE_LIMIT, state.bounce));
+  if (state.stretch > STRETCH_MAX || state.stretch < STRETCH_MIN) {
+    state.stretch = Math.max(STRETCH_MIN, Math.min(STRETCH_MAX, state.stretch));
+    state.stretchVelocity = 0;
+  }
   return state;
 }
 
-/** Entrance hop when the call screen opens. */
-export function kickOrb(state: OrbMotion, velocity = 0.9): OrbMotion {
-  state.bounceVelocity += velocity;
-  return state;
+/** Long and short scale factors of the pulled cell (roughly area preserving). */
+export function stretchScales(state: OrbMotion): [number, number] {
+  const s = state.stretch;
+  return [1 + 0.62 * s, 1 / (1 + 0.4 * s)];
 }
 
-/** CSS transform for the bounce: hop up, stretch along the motion, squash on landing. */
-export function bounceTransform(state: OrbMotion): string {
-  const stretch = Math.max(-0.06, Math.min(0.06, state.bounceVelocity * 0.045));
-  const landing = Math.max(0, -state.bounce) * 0.5;
-  const sy = 1 + stretch - landing;
-  const sx = 1 - stretch * 0.8 + landing * 0.8;
-  return `translate3d(0, ${(-state.bounce * 100).toFixed(2)}%, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+/** Direction of the pull (radians): wanders slowly, staying within AXIS_SWING of horizontal. */
+export function stretchAxis(state: OrbMotion): number {
+  const p = state.phase;
+  return AXIS_SWING * Math.sin(p * 0.19 + 0.7 * Math.sin(p * 0.07));
 }
 
 /** Where the nucleus has drifted to inside the cell (unit-sphere coordinates). */
