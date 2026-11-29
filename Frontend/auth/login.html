@@ -304,6 +304,11 @@
 
       try {
         const result = await window.revlumaAuth.googleLogin(idToken);
+        if (result && result.requires2FA) {
+          hideGlassmorphismCard();
+          showTwoFactorStep(result.tempToken);
+          return;
+        }
         const user = result.data?.user || result.user;
         await linkPendingIdentities();
         finishSignIn(user);
@@ -694,6 +699,22 @@
 
     
     // --- 2FA LOGIC & LISTENERS ---
+    // Password, Google and Apple sign-ins all land here when the account has
+    // 2-step verification on.
+    function showTwoFactorStep(tempToken) {
+      state.temp2FAToken = tempToken;
+      if (el.mainLoginFields) el.mainLoginFields.style.display = 'none';
+      if (el.twoFactorSection) el.twoFactorSection.classList.add('show');
+      if (el.twoFactorCode) el.twoFactorCode.focus();
+    }
+
+    // Handed over from the sign-up page (Google or Apple on an existing account).
+    try {
+      const pending2fa = sessionStorage.getItem('revluma_pending_2fa');
+      sessionStorage.removeItem('revluma_pending_2fa');
+      if (pending2fa) showTwoFactorStep(pending2fa);
+    } catch (_) { /* storage unavailable */ }
+
     el.twoFactorCode.addEventListener('input', function () {
       this.value = this.value.replace(/\D/g, '').slice(0, 6);
     });
@@ -757,14 +778,8 @@
         // --- PHASE 1 INTERCEPTION: If 2FA is required! ---
         if (loginResult && loginResult.requires2FA) {
           hideGlassmorphismCard(); // Hide the loading card
-          
-          state.temp2FAToken = loginResult.tempToken;
           rememberEmail(email);
-          
-         if (el.mainLoginFields) el.mainLoginFields.style.display = 'none';
-         if (el.twoFactorSection) el.twoFactorSection.classList.add('show');
-         if (el.twoFactorCode) el.twoFactorCode.focus();
-          
+          showTwoFactorStep(loginResult.tempToken);
           return; // Stop execution here and wait for the user to verify!
         }
 
@@ -837,6 +852,14 @@
     if (params.get('verified') === '1') {
       showInfoBanner('Verification link opened', 'Sign in to check your account status.');
     }
+    // Set by the dashboard when the server ended this session (signed out
+    // from another device, a password change or "This wasn't me").
+    try {
+      if (sessionStorage.getItem('revluma_signout_reason') === 'session_revoked') {
+        showInfoBanner('You were signed out', 'This session was ended from your account security settings. Sign in again to continue.');
+      }
+      sessionStorage.removeItem('revluma_signout_reason');
+    } catch (_) { /* storage unavailable */ }
     if (params.get('reset') === '1') {
       showSuccess('Password updated successfully. You can now sign in with your new password.');
       params.delete('reset');
@@ -867,6 +890,10 @@
           showGlassmorphismCard('loading', 'Signing in with Apple…', 'Verifying your Apple ID.');
         },
         onSuccess: user => finishSignIn(user),
+        onTwoFactor: tempToken => {
+          hideGlassmorphismCard();
+          showTwoFactorStep(tempToken);
+        },
         onLinkRequired: err => {
           hideGlassmorphismCard();
           state.pendingAppleAuthorization = err.appleAuthorization;

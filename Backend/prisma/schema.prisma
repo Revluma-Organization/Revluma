@@ -171,6 +171,10 @@ model users {
   recommendations            recommendations[]
   refresh_tokens             refresh_tokens[]
   preferences                UserPreference?
+  user_sessions              user_sessions[]
+  user_devices               user_devices[]
+  security_events            security_events[]
+  security_action_tokens     security_action_tokens[]
 
   @@index([email], map: "idx_users_email")
 }
@@ -833,6 +837,106 @@ model refresh_tokens {
   @@index([token_hash], map: "idx_refresh_tokens_hash")
   @@index([family_id], map: "idx_refresh_tokens_family")
   @@index([expires_at], map: "idx_refresh_tokens_expires")
+}
+
+/// One row per signed-in browser or app (a "session" on Settings > Active
+/// sessions). The id is the refresh-token family id, so it stays stable while
+/// refresh tokens rotate, and every access token carries it as `sid`.
+/// Revocation is immediate: the auth middleware rejects access tokens whose
+/// session is revoked or past its absolute lifetime.
+model user_sessions {
+  id                String    @id @db.Uuid
+  user_id           String    @db.Uuid
+  device_id         String?   @db.Uuid
+  auth_method       String    @default("password")
+  mfa_verified      Boolean   @default(false)
+  user_agent        String?
+  browser           String?
+  browser_version   String?
+  os                String?
+  os_version        String?
+  device_type       String?
+  ip_address        String?
+  last_ip_address   String?
+  city              String?
+  region            String?
+  country           String?
+  country_code      String?
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  last_seen_at      DateTime  @default(now()) @db.Timestamptz(6)
+  expires_at        DateTime  @db.Timestamptz(6)
+  revoked_at        DateTime? @db.Timestamptz(6)
+  revoked_reason    String?
+  revoked_by        String?   @db.Uuid
+  users             users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_devices      user_devices? @relation(fields: [device_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([user_id, revoked_at], map: "idx_user_sessions_user_active")
+  @@index([expires_at], map: "idx_user_sessions_expires")
+  @@index([device_id], map: "idx_user_sessions_device")
+}
+
+/// Browsers this account has signed in from. A device is recognised by a
+/// random, signed, HttpOnly cookie (stored here only as a SHA-256 hash). A
+/// sign-in from an unrecognised device emails the account holder. 2-step
+/// "remember this device" trust lives here too, so it can be revoked.
+model user_devices {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id           String    @db.Uuid
+  device_hash       String
+  browser           String?
+  os                String?
+  device_type       String?
+  last_ip_address   String?
+  city              String?
+  country           String?
+  mfa_trusted_until DateTime? @db.Timestamptz(6)
+  first_seen_at     DateTime  @default(now()) @db.Timestamptz(6)
+  last_seen_at      DateTime  @default(now()) @db.Timestamptz(6)
+  users             users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user_sessions     user_sessions[]
+
+  @@unique([user_id, device_hash], map: "uq_user_devices_user_hash")
+  @@index([user_id, last_seen_at(sort: Desc)], map: "idx_user_devices_user_seen")
+}
+
+/// Account security audit trail shown under Active sessions: sign-ins, new
+/// devices, sign-outs, revocations, password and 2-step changes.
+model security_events {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String   @db.Uuid
+  session_id   String?  @db.Uuid
+  type         String
+  ip_address   String?
+  user_agent   String?
+  browser      String?
+  os           String?
+  device_type  String?
+  city         String?
+  country      String?
+  metadata     Json?
+  created_at   DateTime @default(now()) @db.Timestamptz(6)
+  users        users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "idx_security_events_user_time")
+  @@index([created_at], map: "idx_security_events_time")
+}
+
+/// Single-use links sent by email (for example "This wasn't me, secure my
+/// account" on a new sign-in alert). Only the SHA-256 hash is stored.
+model security_action_tokens {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String    @db.Uuid
+  session_id  String?   @db.Uuid
+  purpose     String
+  token_hash  String    @unique
+  expires_at  DateTime  @db.Timestamptz(6)
+  used_at     DateTime? @db.Timestamptz(6)
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  users       users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([user_id, purpose], map: "idx_security_action_tokens_user")
+  @@index([expires_at], map: "idx_security_action_tokens_expires")
 }
 
 /// Tracks failed login attempts per email for account lockout.

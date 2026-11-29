@@ -8,6 +8,7 @@ const {
   refreshLimiter,
   resendLimiter,
   passwordResetLimiter,
+  twoFactorLimiter,
 } = require('../middlewares/rateLimiter');
 const { validateRegister, validateLogin, validateForgotPassword, validateVerifyForgotPasswordOtp, validateResetPassword, validateChangePassword } = require('../middlewares/validateAuth');
 const { authenticateToken, authenticateTwoFactorChallenge } = require('../middlewares/authMiddleware');
@@ -46,8 +47,8 @@ router.delete("/profile/picture", authenticateToken, authController.removeProfil
 
 // Two-Factor Authentication
 router.post('/2fa/setup', authenticateToken, authController.setupTwoFactor);
-router.post('/2fa/verify', authenticateTwoFactorChallenge, authController.verifyTwoFactor);
-router.post('/2fa/disable', authenticateToken, authController.disableTwoFactor);
+router.post('/2fa/verify', twoFactorLimiter, authenticateTwoFactorChallenge, authController.verifyTwoFactor);
+router.post('/2fa/disable', authenticateToken, twoFactorLimiter, authController.disableTwoFactor);
 
 
 module.exports = router;

@@ -181,6 +181,10 @@ class RevlumaAuth {
         }
 
         const tokenData = result.data || result;
+        // Accounts with 2-step verification are challenged for Google too.
+        if (tokenData.requires_2fa) {
+            return { requires2FA: true, tempToken: tokenData.temp_token };
+        }
         this._storeTokens(
             tokenData.access_token || tokenData.accessToken || tokenData.token,
             tokenData.user
@@ -312,6 +316,10 @@ class RevlumaAuth {
             throw error;
         }
         const tokenData = result.data || result;
+        // Accounts with 2-step verification are challenged for Apple too.
+        if (tokenData.requires_2fa) {
+            return { requires2FA: true, tempToken: tokenData.temp_token };
+        }
         this._storeTokens(tokenData.access_token || tokenData.accessToken || tokenData.token, tokenData.user);
         return result;
     }

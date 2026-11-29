@@ -229,8 +229,12 @@ describe("Profile settings page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(apiMock.post).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
-    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/auth/2fa/disable"));
+    const confirm = within(dialog).getByRole("button", { name: "Turn off" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "12a3456" } });
+    expect(within(dialog).getByLabelText("Authenticator code")).toHaveValue("123456");
+    fireEvent.click(confirm);
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/auth/2fa/disable", { code: "123456" }));
     await waitFor(() => expect(screen.getByTestId("profile-2fa-status")).toHaveTextContent("Off"));
   });
 

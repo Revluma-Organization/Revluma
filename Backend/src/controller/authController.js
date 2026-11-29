@@ -26,7 +26,6 @@ const {
 } = require('../utils/tokens');
 const { isPasswordPwned } = require('../utils/passwordBreach');
 const bcrypt = require('bcrypt');
-const { v4: uuidv4 } = require('uuid');
 const { OAuth2Client } = require('google-auth-library');
 const { verifyAppleIdentityToken, appleDisplayName, appleWebConfig } = require('../utils/appleIdentity');
 
@@ -39,6 +38,21 @@ const cloudinary = require("../configs/cloudinary");
 
 const logger = require('../utils/logger');
 const { buildCookieOptions } = require('../utils/cookieOptions');
+const { getClientIp: resolveClientIp } = require('../utils/clientIp');
+const { createIpGeolocation } = require('../utils/ipGeolocation');
+const { createSessionSecurity, REVOKE_REASONS } = require('../services/sessionSecurity');
+
+// Audit events that invalidate every password-reset token issued before them.
+const RESET_SUPERSEDING_EVENTS = ['password_reset', 'password_changed', 'account_secured'];
+
+// Sessions, devices, sign-in alerts and the security audit trail.
+const sessions = createSessionSecurity({
+  prisma,
+  emailService,
+  logger,
+  geolocate: createIpGeolocation({ logger }),
+  generateRefreshToken,
+});
 
 const SALT_ROUNDS = 12;
 const MAX_LOGIN_ATTEMPTS = 5;
@@ -66,9 +80,6 @@ async function sendVerificationEmailOr503(res, recipientEmail, userName, code) {
   });
   return false;
 }
-
-const TRUSTED_DEVICE_COOKIE = 'trusted_2fa_device';
-const TRUSTED_DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 const PASSWORD_COMPLEXITY =
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
@@ -141,64 +152,62 @@ async function recordLoginAttempt(email, success, ipAddress) {
 }
 
 /**
- * Get client IP from request (handles reverse proxy).
+ * The caller's IP as appended by our own proxy (req.ip with trust proxy).
+ * The left-most X-Forwarded-For entry is client-controlled and is never used.
  */
 function getClientIp(req) {
-  return (
-    req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
-    req.socket?.remoteAddress ||
-    null
-  );
+  return resolveClientIp(req);
 }
 
-/**
- * Get device hint from User-Agent for "active sessions" display.
- */
-function getDeviceHint(req) {
-  const ua = req.headers['user-agent'] || '';
-  return ua.slice(0, 200); // Cap to prevent large strings
+const TWO_FACTOR_MAX_FAILURES = 5;
+const TWO_FACTOR_LOCK_WINDOW_MS = 15 * 60 * 1000;
+
+/** Wrong 2-step codes are audited; too many recent ones pause verification. */
+async function twoFactorLockedOut(userId) {
+  try {
+    const failures = await prisma.security_events.count({
+      where: { user_id: userId, type: 'two_factor_failed', created_at: { gte: new Date(Date.now() - TWO_FACTOR_LOCK_WINDOW_MS) } },
+    });
+    return failures >= TWO_FACTOR_MAX_FAILURES;
+  } catch (error) {
+    logger.warn('two_factor_lock_check_failed', { error_type: error?.code || error?.name || 'db_error' });
+    return false;
+  }
 }
 
+/** 2-step "remember this device" is a revocable server-side flag on the device. */
 function hasTrustedDevice(req, userId) {
-  const value = req.signedCookies?.[TRUSTED_DEVICE_COOKIE];
-  if (!value) return false;
-  const [cookieUserId, expiresAt] = value.split(':');
-  return cookieUserId === userId && Number(expiresAt) > Date.now();
+  return sessions.isDeviceTrustedForMfa(req, userId);
 }
 
 function setTrustedDevice(req, res, userId) {
-  const value = `${userId}:${Date.now() + TRUSTED_DEVICE_TTL_MS}`;
-  res.cookie(TRUSTED_DEVICE_COOKIE, value, {
-    ...buildCookieOptions(req),
-    signed: true,
-    maxAge: TRUSTED_DEVICE_TTL_MS,
+  return sessions.trustDeviceForMfa(req, res, userId).catch((error) => {
+    logger.warn('mfa_trust_write_failed', { error_type: error?.code || error?.name || 'db_error' });
   });
 }
 
-async function issuePasswordSession(req, res, user) {
+/** A 2-step challenge is required unless this device was trusted for it. */
+async function twoFactorChallengeFor(req, user, method) {
+  if (!user.two_factor_enabled || await hasTrustedDevice(req, user.id)) return null;
+  return {
+    requires_2fa: true,
+    temp_token: generateTwoFactorChallengeToken({ userId: user.id, email: user.email, method }),
+  };
+}
+
+async function issuePasswordSession(req, res, user, { method = 'password', mfa = false } = {}) {
   const membership = await resolveMembership(prisma, user.id, req.body?.organization_id);
-  const ip = getClientIp(req);
-  const { raw: rawRefresh, hash: refreshHash, expiresAt } = generateRefreshToken();
-  const refreshSession = await prisma.refresh_tokens.create({
-    data: {
-      user_id: user.id,
-      token_hash: refreshHash,
-      family_id: uuidv4(),
-      device_hint: getDeviceHint(req),
-      ip_address: ip,
-      expires_at: expiresAt,
-      last_used_at: new Date(),
-    },
-  });
+  const session = await sessions.startSession(req, res, user, { method, mfa });
   const accessToken = generateAccessToken({
     userId: user.id,
     email: user.email,
     tenantId: membership?.organization_id || null,
-    sessionId: refreshSession.id,
+    sessionId: session.sessionId,
   });
+  const rawRefresh = session.refreshToken;
   res.cookie('refresh_token', rawRefresh, {
     ...buildCookieOptions(req),
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: session.refreshMaxAgeMs,
   });
   return {
     access_token: accessToken,
@@ -208,11 +217,6 @@ async function issuePasswordSession(req, res, user) {
   };
 }
 
-async function revokeAllRefreshTokens(userId) {
-  await prisma.refresh_tokens.deleteMany({
-    where: { user_id: userId },
-  });
-}
 
 async function assertPasswordAllowed(password) {
   if (!PASSWORD_COMPLEXITY.test(password)) {
@@ -480,6 +484,11 @@ exports.login = async (req, res, next) => {
             attempted_at: { gte: new Date(Date.now() - LOCKOUT_MINUTES * 60 * 1000) },
           },
         });
+        // Visible to the account holder under Recent security activity.
+        await sessions.recordEvent(user.id, failedCount >= MAX_LOGIN_ATTEMPTS ? 'account_locked' : 'sign_in_failed', {
+          context: sessions.requestContext(req),
+          metadata: { method: 'password', count: failedCount },
+        });
 
         if (failedCount >= MAX_LOGIN_ATTEMPTS - 1) {
           return res.status(401).json({
@@ -508,19 +517,14 @@ exports.login = async (req, res, next) => {
       return res.status(403).json({ success: false, error: 'Account not found.' });
     }
 
-    if (user.two_factor_enabled && !hasTrustedDevice(req, user.id)) {
-      return res.status(200).json({
-        success: true,
-        data: {
-          requires_2fa: true,
-          temp_token: generateTwoFactorChallengeToken({ userId: user.id, email: user.email }),
-        },
-      });
+    const challenge = await twoFactorChallengeFor(req, user, 'password');
+    if (challenge) {
+      return res.status(200).json({ success: true, data: challenge });
     }
 
     // Record successful login
     await recordLoginAttempt(email, true, ip);
-    const session = await issuePasswordSession(req, res, user);
+    const session = await issuePasswordSession(req, res, user, { method: 'password', mfa: false });
     return res.status(200).json({
       success: true,
       data: session,
@@ -566,7 +570,7 @@ async function verifyGoogleCredential(credential) {
 
 // Password and Google sessions deliberately share identical organisation rules.
 async function issueGoogleSession(req, res, user) {
-  return issuePasswordSession(req, res, user);
+  return issuePasswordSession(req, res, user, { method: 'google' });
 }
 
 exports.googleLogin = async (req, res, next) => {
@@ -660,6 +664,12 @@ exports.googleLogin = async (req, res, next) => {
 
     if (user.status === 'suspended' || user.status === 'deleted') {
       return res.status(403).json({ success: false, error: 'Account unavailable.' });
+    }
+
+    // 2-step verification applies to every sign-in method, not only passwords.
+    const challenge = await twoFactorChallengeFor(req, user, 'google');
+    if (challenge) {
+      return res.status(200).json({ success: true, data: challenge });
     }
 
     return res.status(200).json({
@@ -832,7 +842,12 @@ exports.appleLogin = async (req, res, next) => {
       return res.status(403).json({ success: false, error: 'Account unavailable.' });
     }
 
-    return res.status(200).json({ success: true, data: await issuePasswordSession(req, res, user) });
+    const challenge = await twoFactorChallengeFor(req, user, 'apple');
+    if (challenge) {
+      return res.status(200).json({ success: true, data: challenge });
+    }
+
+    return res.status(200).json({ success: true, data: await issuePasswordSession(req, res, user, { method: 'apple' }) });
   } catch (error) {
     next(error);
   }
@@ -901,6 +916,16 @@ function readRefreshTokenFromRequest(req) {
 
 // ─── REFRESH TOKEN ────────────────────────────────────────────────────────────
 
+// Two tabs can refresh at the same instant with the same cookie. The loser
+// presents a token that was rotated a moment ago: that is a race, not theft,
+// so it gets a retryable 401 instead of ending the session.
+const REFRESH_RACE_GRACE_MS = 30 * 1000;
+
+function endRefresh(req, res, status, body) {
+  res.clearCookie('refresh_token', getRefreshCookieOptions(req));
+  return res.status(status).json({ success: false, ...body });
+}
+
 exports.refresh = async (req, res, next) => {
   try {
     const refresh_token = readRefreshTokenFromRequest(req);
@@ -918,48 +943,69 @@ exports.refresh = async (req, res, next) => {
     });
 
     if (!storedToken) {
-      return res.status(401).json({ success: false, error: 'Invalid refresh token.' });
+      return endRefresh(req, res, 401, { code: 'SESSION_ENDED', error: 'Invalid refresh token.' });
     }
 
     // ── Reuse detection ───────────────────────────────────────────────────────
-    // If the token has already been revoked but someone is trying to use it,
-    // this means the token was stolen. Revoke the entire family.
+    // A rotated token presented again (outside the race window) means the
+    // token was copied. End that whole session and record it for the owner.
     if (storedToken.is_revoked) {
-      await prisma.refresh_tokens.updateMany({
-        where: { family_id: storedToken.family_id },
-        data: { is_revoked: true },
-      });
-      return res.status(401).json({
-        success: false,
-        error: 'Token reuse detected. All sessions invalidated. Please log in again.',
+      const rotatedAt = storedToken.last_used_at ? new Date(storedToken.last_used_at).getTime() : 0;
+      if (Date.now() - rotatedAt < REFRESH_RACE_GRACE_MS) {
+        return res.status(401).json({
+          success: false,
+          code: 'REFRESH_ALREADY_ROTATED',
+          error: 'This session was just refreshed in another tab. Retry with the latest cookie.',
+        });
+      }
+      await sessions.revokeSession(storedToken.user_id, storedToken.family_id, {
+        reason: REVOKE_REASONS.REUSE, req, event: 'refresh_token_reuse',
+      }).catch(() => false);
+      await prisma.refresh_tokens.deleteMany({ where: { family_id: storedToken.family_id } }).catch(() => {});
+      logger.warn('refresh_token_reuse_detected', { userId: storedToken.user_id });
+      return endRefresh(req, res, 401, {
+        code: 'SESSION_ENDED',
+        error: 'Token reuse detected. This session was signed out. Please log in again.',
       });
     }
 
-    // ── Expiry check ──────────────────────────────────────────────────────────
+    // ── Expiry check (idle timeout) ───────────────────────────────────────────
     if (new Date() > storedToken.expires_at) {
-      await prisma.refresh_tokens.delete({ where: { id: storedToken.id } });
-      return res.status(401).json({ success: false, error: 'Refresh token expired.' });
+      await prisma.refresh_tokens.delete({ where: { id: storedToken.id } }).catch(() => {});
+      return endRefresh(req, res, 401, { code: 'SESSION_ENDED', error: 'Refresh token expired.' });
     }
 
     // ── Get user ──────────────────────────────────────────────────────────────
     const user = await prisma.users.findUnique({ where: { id: storedToken.user_id } });
 
     if (!user || !user.email_verified || user.status !== 'active') {
-      await prisma.refresh_tokens.delete({ where: { id: storedToken.id } });
-      return res.status(401).json({ success: false, error: 'Account unavailable.' });
+      await prisma.refresh_tokens.delete({ where: { id: storedToken.id } }).catch(() => {});
+      return endRefresh(req, res, 401, { error: 'Account unavailable.' });
+    }
+
+    // ── Session check (revoked or past its absolute lifetime) ────────────────
+    const session = await sessions.sessionForRefresh(storedToken, req);
+    const usable = sessions.sessionUsable(session);
+    if (!usable.ok) {
+      await prisma.refresh_tokens.deleteMany({ where: { family_id: storedToken.family_id } }).catch(() => {});
+      return endRefresh(req, res, 401, { code: 'SESSION_ENDED', error: 'This session has ended. Please sign in again.' });
     }
 
     const membership = await resolveMembership(prisma, user.id, req.body?.organization_id);
 
     // ── Rotate tokens ─────────────────────────────────────────────────────────
-    // Revoke old token, issue a new one in the same family
-    const { raw: newRawRefresh, hash: newRefreshHash, expiresAt } = generateRefreshToken();
+    // Revoke old token, issue a new one in the same session. Its lifetime is
+    // the idle timeout, capped by the session's absolute lifetime.
+    const { raw: newRawRefresh, hash: newRefreshHash } = generateRefreshToken();
+    const expiresAt = sessions.refreshExpiryFor(session);
+    const deviceContext = sessions.requestContext(req);
 
     const rotationResult = await prisma.$transaction(async (tx) => {
       // Compare-and-swap prevents concurrent refreshes from issuing two successors.
+      // last_used_at records the rotation time for the race window above.
       const claimed = await tx.refresh_tokens.updateMany({
         where: { id: storedToken.id, is_revoked: false, expires_at: { gt: new Date() } },
-        data: { is_revoked: true },
+        data: { is_revoked: true, last_used_at: new Date() },
       });
       if (claimed.count !== 1) {
         const conflict = new Error('Refresh token already rotated.');
@@ -967,12 +1013,12 @@ exports.refresh = async (req, res, next) => {
         throw conflict;
       }
 
-      const refreshSession = await tx.refresh_tokens.create({
+      await tx.refresh_tokens.create({
         data: {
           user_id: user.id,
           token_hash: newRefreshHash,
           family_id: storedToken.family_id,
-          device_hint: getDeviceHint(req),
+          device_hint: deviceContext.userAgent ? deviceContext.userAgent.slice(0, 200) : null,
           ip_address: ip,
           expires_at: expiresAt,
           last_used_at: new Date(),
@@ -983,16 +1029,20 @@ exports.refresh = async (req, res, next) => {
         userId: user.id,
         email: user.email,
         tenantId: membership?.organization_id || null,
-        sessionId: refreshSession.id,
+        sessionId: session.id,
       });
 
-      return { accessToken, refreshSession };
+      return { accessToken };
     }, { maxWait: 10000, timeout: 15000 });
+
+    // Sessions from before device tracking pick up a device cookie silently.
+    await sessions.adoptDevice(req, res, session);
+    sessions.noteRefresh(req, session);
 
     // Rotate the HttpOnly cookie alongside the body token
     res.cookie('refresh_token', newRawRefresh, {
       ...getRefreshCookieOptions(req),
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: Math.max(0, expiresAt.getTime() - Date.now()),
     });
 
     return res.status(200).json({
@@ -1005,7 +1055,7 @@ exports.refresh = async (req, res, next) => {
 
   } catch (error) {
     if (error.code === 'REFRESH_ROTATION_CONFLICT') {
-      return res.status(401).json({ success: false, error: 'Refresh token already used. Please sign in again.' });
+      return res.status(401).json({ success: false, code: 'REFRESH_ALREADY_ROTATED', error: 'Refresh token already used. Please retry.' });
     }
     next(error);
   }
@@ -1025,15 +1075,16 @@ exports.logout = async (req, res, next) => {
     const refresh_token = readRefreshTokenFromRequest(req);
 
     if (refresh_token) {
-      const tokenHash = hashRefreshToken(refresh_token);
-      const where = { token_hash: tokenHash };
-      // If a valid access token identified the user, scope the revoke to them.
-      if (req.user?.id) {
-        where.user_id = req.user.id;
-      }
-      await prisma.refresh_tokens.deleteMany({ where }).catch(() => { });
-    } else if (req.user?.id) {
-      // No refresh token supplied — revoke nothing specific, but still clear cookie.
+      // Ends this session everywhere it is checked: the refresh token is
+      // deleted and the session is marked revoked, so this device's access
+      // token stops working immediately too.
+      await sessions.revokeSessionByRefreshHash(req.user?.id || null, hashRefreshToken(refresh_token), {
+        reason: REVOKE_REASONS.SIGN_OUT, req,
+      }).catch(() => null);
+    } else if (req.user?.id && req.user.sessionId) {
+      await sessions.revokeSession(req.user.id, req.user.sessionId, {
+        reason: REVOKE_REASONS.SIGN_OUT, req, event: 'signed_out',
+      }).catch(() => false);
     }
 
     res.clearCookie("refresh_token", getRefreshCookieOptions(req));
@@ -1049,14 +1100,14 @@ exports.logout = async (req, res, next) => {
 };
 
 /**
- * Logout from ALL devices — revokes every refresh token for this user.
- * Used when a user suspects their account has been compromised.
+ * Logout from ALL devices — revokes every session for this user, including
+ * this one. Used when a user suspects their account has been compromised.
  * Requires a valid access token.
  */
 exports.logoutAll = async (req, res, next) => {
   try {
-    await prisma.refresh_tokens.deleteMany({
-      where: { user_id: req.user.id },
+    await sessions.revokeAllSessions(req.user.id, {
+      reason: REVOKE_REASONS.SIGN_OUT_ALL, req, event: 'sessions_revoked',
     });
 
     res.clearCookie("refresh_token", getRefreshCookieOptions(req));
@@ -1167,6 +1218,17 @@ exports.resetPassword = async (req, res, next) => {
       return res.status(400).json({ success: false, error: 'Invalid or expired reset token.' });
     }
 
+    // Single use, and superseded by any later password change or "This wasn't
+    // me": those write their audit event in the same transaction as the change.
+    const issuedAt = new Date((Number(payload.iat) || 0) * 1000);
+    const superseded = await prisma.security_events.findFirst({
+      where: { user_id: user.id, type: { in: RESET_SUPERSEDING_EVENTS }, created_at: { gte: issuedAt } },
+      select: { id: true },
+    });
+    if (superseded) {
+      return res.status(400).json({ success: false, error: 'Invalid or expired reset token.' });
+    }
+
     // A password reset must not allow the account's current password to be reused.
     // Compare against the stored hash; never compare plaintext or rely on the client.
     if (user.password_hash && await bcrypt.compare(password, user.password_hash)) {
@@ -1184,16 +1246,17 @@ exports.resetPassword = async (req, res, next) => {
 
     const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
 
-    // Update password + revoke ALL refresh tokens (F-10 fix)
-    await prisma.$transaction([
-      prisma.users.update({
+    // Update password + end EVERY session (F-10 fix). Session rows are marked
+    // revoked too, so access tokens already issued stop working at once.
+    await prisma.$transaction(async (tx) => {
+      await tx.users.update({
         where: { id: user.id },
         data: { password_hash: hashedPassword },
-      }),
-      prisma.refresh_tokens.deleteMany({
-        where: { user_id: user.id },
-      }),
-    ]);
+      });
+      await sessions.revokeAllSessions(user.id, { reason: REVOKE_REASONS.PASSWORD_RESET, client: tx });
+      await tx.user_devices.updateMany({ where: { user_id: user.id }, data: { mfa_trusted_until: null } });
+      await sessions.recordEvent(user.id, 'password_reset', { context: sessions.requestContext(req), client: tx, strict: true });
+    });
 
     // Non-critical confirmation email
     emailService.sendPasswordChangedEmail(user.email, user.full_name).catch(() => {});
@@ -1238,32 +1301,24 @@ exports.changePassword = async (req, res, next) => {
 
     const hashedPassword = await bcrypt.hash(new_password, SALT_ROUNDS);
 
-    // Update password + revoke ALL refresh tokens except the current session
-    // (the user stays logged in on this device, every other session is killed)
-    const currentRefreshHash = req.cookies?.refresh_token
-      ? hashRefreshToken(req.cookies.refresh_token)
-      : null;
+    // Update password + end every other session (the user stays signed in on
+    // this device). Without a known current session, every session ends.
+    const currentSessionId = req.user.sessionId || null;
 
     await prisma.$transaction(async (tx) => {
       await tx.users.update({
         where: { id: user.id },
         data: { password_hash: hashedPassword },
       });
-
-      // Revoke all refresh tokens except the one for this session
-      if (currentRefreshHash) {
-        await tx.refresh_tokens.deleteMany({
-          where: {
-            user_id: user.id,
-            token_hash: { not: currentRefreshHash },
-          },
-        });
-      } else {
-        // No refresh cookie present — revoke everything
-        await tx.refresh_tokens.deleteMany({
-          where: { user_id: user.id },
-        });
-      }
+      await sessions.revokeAllSessions(user.id, {
+        exceptSessionId: currentSessionId,
+        reason: REVOKE_REASONS.PASSWORD_CHANGED,
+        client: tx,
+      });
+      await tx.user_devices.updateMany({ where: { user_id: user.id }, data: { mfa_trusted_until: null } });
+      await sessions.recordEvent(user.id, 'password_changed', {
+        sessionId: currentSessionId, context: sessions.requestContext(req), client: tx, strict: true,
+      });
     });
 
     emailService.sendPasswordChangedEmail(user.email, user.full_name).catch(() => {});
@@ -1581,6 +1636,17 @@ exports.setupTwoFactor = async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
+    // A live second factor can only be replaced after it is turned off (which
+    // needs a current code). Otherwise a hijacked session could swap in its own
+    // authenticator and lock the owner out.
+    if (user.two_factor_enabled) {
+      return res.status(409).json({
+        success: false,
+        code: 'TWO_FACTOR_ALREADY_ENABLED',
+        error: 'Two-factor authentication is already on. Turn it off first to set up a new authenticator.',
+      });
+    }
+
 
     const secret = speakeasy.generateSecret({
       name: `Revluma:${user.email}`,
@@ -1640,6 +1706,16 @@ exports.verifyTwoFactor = async (req, res, next) => {
       });
     }
 
+    // Per-account brake on code guessing, on top of the per-IP limiter: five
+    // wrong codes in 15 minutes pause 2-step verification for this account.
+    if (await twoFactorLockedOut(user.id)) {
+      return res.status(429).json({
+        success: false,
+        code: 'TWO_FACTOR_LOCKED',
+        error: 'Too many incorrect codes. Wait 15 minutes, then try again.',
+      });
+    }
+
     if (!/^\d{6}$/.test(normalizedCode)) {
       logger.warn('2fa_verify_invalid_format', { userId, ip: getClientIp(req) });
       return res.status(400).json({
@@ -1652,6 +1728,11 @@ exports.verifyTwoFactor = async (req, res, next) => {
     const matchedStep = findMatchedTotpStep(secretToVerify, normalizedCode, 2);
     if (matchedStep === null) {
       logger.warn('2fa_verify_failed', { userId, ip: getClientIp(req) });
+      await sessions.recordEvent(user.id, 'two_factor_failed', {
+        sessionId: req.user.sessionId || null,
+        context: sessions.requestContext(req),
+        metadata: { method: req.user.challenge ? 'sign_in' : 'setup' },
+      });
       return res.status(400).json({
         success: false,
         error: 'Invalid verification code',
@@ -1659,12 +1740,22 @@ exports.verifyTwoFactor = async (req, res, next) => {
     }
 
     if (req.user.challenge) {
-      await prisma.users.update({
-        where: { id: user.id },
+      // A sign-in code is single use: the same (or an older) time step cannot
+      // be replayed by someone who watched it being typed.
+      const replay = user.two_factor_last_used_step && matchedStep <= user.two_factor_last_used_step;
+      const claimed = replay ? { count: 0 } : await prisma.users.updateMany({
+        where: {
+          id: user.id,
+          OR: [{ two_factor_last_used_step: null }, { two_factor_last_used_step: { lt: matchedStep } }],
+        },
         data: { two_factor_last_used_step: matchedStep },
       });
-      const session = await issuePasswordSession(req, res, user);
-      if (trustDevice === true) setTrustedDevice(req, res, user.id);
+      if (claimed.count !== 1) {
+        logger.warn('2fa_challenge_replay_detected', { userId, ip: getClientIp(req) });
+        return res.status(400).json({ success: false, error: 'This code was already used. Wait for the next code.' });
+      }
+      const session = await issuePasswordSession(req, res, user, { method: req.user.authMethod || 'password', mfa: true });
+      if (trustDevice === true) await setTrustedDevice(req, res, user.id);
       await recordLoginAttempt(user.email, true, getClientIp(req));
       return res.status(200).json({
         success: true,
@@ -1693,6 +1784,15 @@ exports.verifyTwoFactor = async (req, res, next) => {
     });
 
     logger.info('2fa_enabled', { userId, ip: getClientIp(req) });
+    await sessions.recordEvent(userId, 'two_factor_enabled', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
+    if (emailService.sendSecurityChangeEmail) {
+      emailService.sendSecurityChangeEmail(user.email, {
+        name: user.full_name,
+        change: 'two_factor_enabled',
+        device: sessions.requestContext(req).label,
+        ip: getClientIp(req),
+      }).catch(() => {});
+    }
 
     return res.status(200).json({
       success: true,
@@ -1709,6 +1809,32 @@ exports.verifyTwoFactor = async (req, res, next) => {
 //DisableTwoFactor
 exports.disableTwoFactor = async (req, res, next) => {
   try {
+    // Step-up: removing the second factor needs a current code from it, so a
+    // stolen session alone cannot weaken the account.
+    const user = await prisma.users.findUnique({ where: { id: req.user.id } });
+    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
+    if (user.two_factor_enabled && user.two_factor_secret) {
+      if (await twoFactorLockedOut(user.id)) {
+        return res.status(429).json({
+          success: false,
+          code: 'TWO_FACTOR_LOCKED',
+          error: 'Too many incorrect codes. Wait 15 minutes, then try again.',
+        });
+      }
+      const code = normalizeTotpCode(req.body?.code);
+      if (!/^\d{6}$/.test(code)) {
+        return res.status(400).json({
+          success: false,
+          code: 'TWO_FACTOR_CODE_REQUIRED',
+          error: 'Enter the 6-digit code from your authenticator app to turn this off.',
+        });
+      }
+      const step = findMatchedTotpStep(user.two_factor_secret, code, 1);
+      if (step === null || (user.two_factor_last_used_step && step <= user.two_factor_last_used_step)) {
+        await sessions.recordEvent(user.id, 'two_factor_failed', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
+        return res.status(400).json({ success: false, code: 'TWO_FACTOR_CODE_INVALID', error: 'That code did not work. Check your app and try again.' });
+      }
+    }
 
     await prisma.users.update({
       where: {
@@ -1723,6 +1849,17 @@ exports.disableTwoFactor = async (req, res, next) => {
     });
 
     logger.info('2fa_disabled', { userId: req.user.id, ip: getClientIp(req) });
+    // Devices remembered for 2-step verification lose that trust.
+    await sessions.revokeMfaTrust(req.user.id).catch(() => {});
+    await sessions.recordEvent(req.user.id, 'two_factor_disabled', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
+    if (emailService.sendSecurityChangeEmail) {
+      emailService.sendSecurityChangeEmail(user.email, {
+        name: user.full_name,
+        change: 'two_factor_disabled',
+        device: sessions.requestContext(req).label,
+        ip: getClientIp(req),
+      }).catch(() => {});
+    }
 
     return res.status(200).json({
       success: true,
@@ -1748,3 +1885,6 @@ exports.selectWorkspace = async (req, res, next) => {
     } });
   } catch (error) { next(error); }
 };
+
+// Shared with the session routes so both use one configuration.
+exports._sessions = sessions;

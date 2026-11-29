@@ -15,7 +15,7 @@
 const jwt      = require('jsonwebtoken');
 const crypto   = require('crypto');
 const { v4: uuidv4 } = require('uuid');
-const { JWT_ISSUER, JWT_AUDIENCE, ALLOWED_ALGORITHMS } = require('../middlewares/authMiddleware');
+const { JWT_ISSUER, JWT_AUDIENCE, ALLOWED_ALGORITHMS, SESSION_TOKEN_VERSION } = require('../middlewares/authMiddleware');
 
 const ACCESS_TOKEN_TTL  = '15m';
 const REFRESH_TOKEN_TTL = 7 * 24 * 60 * 60; // 7 days in seconds
@@ -41,6 +41,8 @@ function generateAccessToken({ userId, email, tenantId, sessionId }) {
       tenantId: tenantId || null,
       sid:      sessionId || null,
       type:     'access',
+      // Session-bound: the auth middleware rejects it once the session is revoked.
+      ...(sessionId ? { sv: SESSION_TOKEN_VERSION } : {}),
     },
     process.env.JWT_SECRET,
     {
@@ -85,7 +87,7 @@ function generatePasswordResetToken({ userId, email }) {
   );
 }
 
-function generateTwoFactorChallengeToken({ userId, email }) {
+function generateTwoFactorChallengeToken({ userId, email, method = 'password' }) {
   const now = Math.floor(Date.now() / 1000);
   return jwt.sign(
     {
@@ -94,6 +96,7 @@ function generateTwoFactorChallengeToken({ userId, email }) {
       sub: userId,
       email,
       type: 'two_factor_challenge',
+      method: ['password', 'google', 'apple'].includes(method) ? method : 'password',
       jti: uuidv4(),
       iat: now,
       nbf: now,

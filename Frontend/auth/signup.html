@@ -384,6 +384,11 @@
 
       try {
         const result = await window.revlumaAuth.googleLogin(idToken, { terms_agreed: true });
+        if (result && result.requires2FA) {
+          // An existing account with 2-step verification: finish on sign-in.
+          window.revlumaContinueTwoFactor(result.tempToken);
+          return;
+        }
         finishSocialSignUp(result.data?.user || result.user);
       } catch (err) {
         hideGlassmorphismCard();

@@ -32,6 +32,11 @@
         const authorization = await window.revlumaAuth.appleAuthorize();
         if (on.onStart) await on.onStart();
         const result = await window.revlumaAuth.appleLogin({ authorization: authorization, terms_agreed: true });
+        if (result && result.requires2FA) {
+          if (on.onTwoFactor) on.onTwoFactor(result.tempToken);
+          else window.revlumaContinueTwoFactor(result.tempToken);
+          return;
+        }
         const data = result.data || result;
         if (on.onSuccess) on.onSuccess(data.user || null);
       } catch (error) {
@@ -48,4 +53,12 @@
   }
 
   window.initAppleButton = initAppleButton;
+
+  // Pages without a 2-step form (sign-up) hand the challenge to the sign-in
+  // page. The short-lived challenge token goes through sessionStorage, never
+  // the URL.
+  window.revlumaContinueTwoFactor = function (tempToken) {
+    try { sessionStorage.setItem('revluma_pending_2fa', tempToken); } catch (_) { /* ignore */ }
+    window.location.href = '/auth/login.html';
+  };
 })();

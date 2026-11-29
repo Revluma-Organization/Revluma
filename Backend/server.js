@@ -23,11 +23,34 @@ async function startServer() {
   });
   startScheduler();
   startKeepAlive();
+  startSessionHousekeeping();
   logger.info('server_started', {
     port: PORT,
     backend: process.env.BACKEND_URL || 'not_configured',
   });
   return server;
+}
+
+// Session hygiene every 6 hours: idle and expired sessions are closed, old
+// refresh tokens, sessions, links and audit events are pruned. Idempotent, so
+// several instances running it at once is harmless.
+const SESSION_HOUSEKEEPING_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let sessionHousekeepingTimer = null;
+
+function startSessionHousekeeping() {
+  const run = async () => {
+    try {
+      const { _sessions: sessions } = require('./src/controller/authController');
+      const result = await sessions.housekeeping();
+      logger.info('session_housekeeping_completed', result);
+    } catch (error) {
+      logger.error('session_housekeeping_failed', { error_type: error?.code || error?.name || 'error' });
+    }
+  };
+  const first = setTimeout(run, 5 * 60 * 1000);
+  first.unref?.();
+  sessionHousekeepingTimer = setInterval(run, SESSION_HOUSEKEEPING_INTERVAL_MS);
+  sessionHousekeepingTimer.unref?.();
 }
 
 async function gracefulShutdown(signal, exitCode = 0) {
@@ -41,6 +64,7 @@ async function gracefulShutdown(signal, exitCode = 0) {
   forcedExit.unref();
   stopScheduler();
   stopKeepAlive();
+  if (sessionHousekeepingTimer) clearInterval(sessionHousekeepingTimer);
   try {
     if (server) {
       await new Promise((resolve) => server.close(resolve));

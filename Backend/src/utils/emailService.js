@@ -364,5 +364,181 @@ const emailService = {
   },
 };
 
+// ─── Security emails ──────────────────────────────────────────────────────────
+// Table layout with inline styles so it renders the same in Gmail, Outlook and
+// Apple Mail. Every value is escaped. Copy names the exact action a button
+// takes (never "Verify your account"), which is what separates a real alert
+// from a phishing copy.
+
+const METHOD_LABELS = { password: 'Email and password', google: 'Google', apple: 'Apple' };
+
+function formatAlertTime(date) {
+  const value = date instanceof Date ? date : new Date(date || Date.now());
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
+    }).format(value);
+  } catch {
+    return value.toUTCString();
+  }
+}
+
+function safeUrl(url) {
+  return typeof url === 'string' && /^https:\/\//i.test(url) ? url : (typeof url === 'string' && /^http:\/\/localhost/i.test(url) ? url : null);
+}
+
+function securityEmailHtml({ preheader, heading, greeting, intro, rows = [], primary = null, secondary = null, notice = null, closing = null }) {
+  const detailRows = rows
+    .filter((row) => row && row.value)
+    .map((row) => `
+      <tr>
+        <td style="padding:10px 0;border-top:1px solid #ECEBF5;font-size:13px;color:#6B6A80;width:38%;vertical-align:top;">${escapeHtml(row.label)}</td>
+        <td style="padding:10px 0;border-top:1px solid #ECEBF5;font-size:14px;color:#14131F;font-weight:600;vertical-align:top;">${escapeHtml(row.value)}</td>
+      </tr>`).join('');
+  const primaryUrl = primary ? safeUrl(primary.url) : null;
+  const secondaryUrl = secondary ? safeUrl(secondary.url) : null;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="light only" />
+<title>${escapeHtml(heading)}</title>
+</head>
+<body style="margin:0;padding:0;background:#F4F3FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden;">${escapeHtml(preheader || '')}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F3FA;padding:32px 12px;">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
+      <tr><td style="padding:0 4px 18px;font-size:20px;font-weight:800;letter-spacing:-0.02em;color:#14131F;">Revluma</td></tr>
+      <tr><td style="background:#FFFFFF;border:1px solid #E6E4F2;border-radius:16px;padding:32px 28px;">
+        <h1 style="margin:0 0 16px;font-size:21px;line-height:28px;letter-spacing:-0.01em;color:#14131F;">${escapeHtml(heading)}</h1>
+        <p style="margin:0 0 12px;font-size:15px;line-height:23px;color:#3D3C52;">${escapeHtml(greeting)}</p>
+        <p style="margin:0 0 20px;font-size:15px;line-height:23px;color:#3D3C52;">${escapeHtml(intro)}</p>
+        ${detailRows ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px;border-bottom:1px solid #ECEBF5;">${detailRows}</table>` : ''}
+        ${notice ? `<p style="margin:0 0 20px;font-size:14px;line-height:22px;color:#3D3C52;">${escapeHtml(notice)}</p>` : ''}
+        ${primaryUrl ? `
+        <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 14px;"><tr><td style="border-radius:10px;background:#4438E8;">
+          <a href="${escapeHtml(primaryUrl)}" style="display:inline-block;padding:13px 22px;font-size:15px;font-weight:700;color:#FFFFFF;text-decoration:none;border-radius:10px;">${escapeHtml(primary.label)}</a>
+        </td></tr></table>` : ''}
+        ${secondaryUrl ? `<p style="margin:0 0 4px;font-size:14px;line-height:22px;"><a href="${escapeHtml(secondaryUrl)}" style="color:#372CD1;font-weight:600;text-decoration:underline;">${escapeHtml(secondary.label)}</a></p>` : ''}
+        ${closing ? `<p style="margin:20px 0 0;font-size:14px;line-height:22px;color:#3D3C52;">${escapeHtml(closing)}</p>` : ''}
+      </td></tr>
+      <tr><td style="padding:18px 6px 0;font-size:12px;line-height:19px;color:#77768C;">
+        This is an automatic security message about your Revluma account. Revluma will never ask for your password, sign-in codes or payment details by email. If something looks wrong, open Revluma yourself from a bookmark or by typing its address, rather than using a link.
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body>
+</html>`;
+}
+
+function securityEmailText({ heading, greeting, intro, rows = [], primary = null, secondary = null, notice = null, closing = null }) {
+  return [
+    heading, '', greeting, '', intro, '',
+    ...rows.filter((row) => row && row.value).map((row) => `${row.label}: ${row.value}`),
+    '',
+    notice || null,
+    primary && safeUrl(primary.url) ? `${primary.label}: ${primary.url}` : null,
+    secondary && safeUrl(secondary.url) ? `${secondary.label}: ${secondary.url}` : null,
+    closing || null,
+    '',
+    'Revluma will never ask for your password, sign-in codes or payment details by email.',
+  ].filter((line) => line !== null).join('\n');
+}
+
+async function sendSecurityEmail(kind, to, subject, content) {
+  if (!process.env.SENDGRID_API_KEY || !process.env.SENDGRID_FROM_EMAIL) {
+    logger.warn('security_email_not_configured', { kind });
+    return false;
+  }
+  try {
+    await sgMail.send({
+      to,
+      from: process.env.SENDGRID_FROM_EMAIL,
+      subject,
+      text: securityEmailText(content),
+      html: securityEmailHtml(content),
+      // Security mail is transactional: never click-tracked (rewritten links
+      // look like phishing and would break the single-use token).
+      trackingSettings: { clickTracking: { enable: false, enableText: false }, openTracking: { enable: false } },
+    });
+    logger.info('security_email_sent', { kind });
+    return true;
+  } catch (error) {
+    logger.error('security_email_failed', {
+      kind,
+      error_type: error?.code || error?.name || 'email_provider_error',
+      provider_status: error?.response?.statusCode || null,
+    });
+    return false;
+  }
+}
+
+const securityEmails = {
+  /** New sign-in from a device this account has not used before. */
+  async sendNewSignInAlert(recipientEmail, alert) {
+    const firstName = String(alert.name || '').trim().split(/\s+/)[0] || 'there';
+    const where = alert.location ? ` in ${alert.location}` : '';
+    const content = {
+      preheader: `${alert.device}${where}. If this wasn't you, secure your account.`,
+      heading: 'New sign-in to your Revluma account',
+      greeting: `Hi ${firstName},`,
+      intro: `Your Revluma account was just signed in to from a device it has not used before.`,
+      rows: [
+        { label: 'When', value: formatAlertTime(alert.time) },
+        { label: 'Device', value: alert.device },
+        { label: 'Approximate location', value: alert.location || 'Unknown' },
+        { label: 'IP address', value: alert.ip || 'Unknown' },
+        { label: 'Signed in with', value: METHOD_LABELS[alert.method] || 'Email and password' },
+      ],
+      notice: "If this was you, you don't need to do anything. If it wasn't, use the button below: it signs every device out of your account straight away, then helps you choose a new password.",
+      primary: { label: "This wasn't me, secure my account", url: alert.secureUrl },
+      secondary: { label: 'Review your active sessions', url: alert.sessionsUrl },
+      closing: 'The secure-account link works once and expires in 7 days.',
+    };
+    return sendSecurityEmail('new_sign_in', recipientEmail, `New sign-in from ${alert.device}${where}`, content);
+  },
+
+  /** Confirmation after "This wasn't me". */
+  async sendAccountSecuredEmail(recipientEmail, { name, count, resetUrl }) {
+    const firstName = String(name || '').trim().split(/\s+/)[0] || 'there';
+    const content = {
+      preheader: 'Every device was signed out. Choose a new password next.',
+      heading: 'Your account has been secured',
+      greeting: `Hi ${firstName},`,
+      intro: `As you asked, we signed every device out of your Revluma account${Number.isFinite(count) ? ` (${count} ${count === 1 ? 'session' : 'sessions'})` : ''} and removed 2-step verification trust from remembered devices.`,
+      notice: 'Next, choose a new password that you do not use anywhere else, and turn on 2-step verification under Settings, Profile.',
+      primary: resetUrl ? { label: 'Choose a new password', url: resetUrl } : null,
+      closing: "If you didn't ask for this, someone may have access to your email. Secure your email account first, then reset your Revluma password.",
+    };
+    return sendSecurityEmail('account_secured', recipientEmail, 'Your Revluma account has been secured', content);
+  },
+
+  /** 2-step verification turned on or off. */
+  async sendSecurityChangeEmail(recipientEmail, { name, change, device, ip }) {
+    const firstName = String(name || '').trim().split(/\s+/)[0] || 'there';
+    const enabled = change === 'two_factor_enabled';
+    const content = {
+      preheader: enabled ? '2-step verification is now on.' : '2-step verification was turned off.',
+      heading: enabled ? '2-step verification is on' : '2-step verification was turned off',
+      greeting: `Hi ${firstName},`,
+      intro: enabled
+        ? 'Signing in to Revluma now needs a code from your authenticator app as well as your sign-in method.'
+        : 'Signing in to Revluma no longer needs a code from your authenticator app.',
+      rows: [
+        { label: 'When', value: formatAlertTime(new Date()) },
+        { label: 'Device', value: device },
+        { label: 'IP address', value: ip },
+      ],
+      notice: enabled ? null : "If you didn't do this, reset your password now and turn 2-step verification back on.",
+    };
+    return sendSecurityEmail(change, recipientEmail, content.heading, content);
+  },
+};
+
+Object.assign(emailService, securityEmails);
 
 module.exports = emailService;
