@@ -1126,6 +1126,9 @@ describe('Phase 5.4 interaction and honest capabilities', () => {
     expect(api.post).not.toHaveBeenCalled(); expect(streamRevAnswer).not.toHaveBeenCalled();
   });
   it('rejects oversized images, explains unsupported voice input and keeps calls unavailable', async () => {
+    // Blank slate: with a thread to resume, the page swaps to the resumed
+    // conversation's composer mid-test and the dictation notice goes with it.
+    noHistoryToResume();
     const view = renderPage(); const file = new File(['fixture'], 'large.png', { type: 'image/png' });
     Object.defineProperty(file, 'size', { value: 6 * 1024 * 1024 });
     fireEvent.change(view.container.querySelector('input[type="file"]')!, { target: { files: [file] } });
