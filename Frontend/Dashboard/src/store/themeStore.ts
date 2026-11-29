@@ -21,34 +21,15 @@ export function resolveTheme(preference: ThemePreference): ThemeMode {
 function initialPreference(): ThemePreference {
   return window.RevlumaTheme.preference();
 }
-export type SidebarDensity = 'default' | 'compact' | 'spacious';
-export type FontSize = 'small' | 'default' | 'large';
-
-export interface UserPreferences {
-  theme: ThemePreference;
-  date_format: string;
-  time_format: string;
-  currency: string;
-  language: string;
-  sidebar_density: SidebarDensity;
-  font_size: FontSize;
-  notification_prefs: Record<string, unknown>;
-}
 
 interface ThemeState {
   theme: ThemeMode;
   preference: ThemePreference;
-  preferences: UserPreferences | null;
-  synced: boolean;
 }
 
 interface ThemeActions {
   setTheme: (theme: ThemePreference) => void;
   toggleTheme: () => void;
-  setPreferences: (prefs: UserPreferences) => void;
-  updatePreference: <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => void;
-  fetchPreferences: () => Promise<void>;
-  syncPreference: <K extends keyof UserPreferences>(key: K, value: UserPreferences[K]) => Promise<void>;
   initializeTheme: () => () => void;
 }
 
@@ -59,8 +40,6 @@ export const useThemeStore = create<ThemeStore>()(
     (set, get) => ({
       theme: resolveTheme(initialPreference()),
       preference: initialPreference(),
-      preferences: null,
-      synced: false,
 
       setTheme: (theme) => {
         set({ preference: theme, theme: resolveTheme(theme) });
@@ -69,31 +48,6 @@ export const useThemeStore = create<ThemeStore>()(
       toggleTheme: () => {
         const next = get().theme === 'dark' ? 'light' : 'dark';
         get().setTheme(next);
-      },
-
-      setPreferences: (preferences) => {
-        set({ preferences, synced: true });
-        if (preferences.theme) {
-          get().setTheme(preferences.theme);
-        }
-      },
-
-      updatePreference: (key, value) => {
-        const prefs = get().preferences;
-        if (!prefs) return;
-        const updated = { ...prefs, [key]: value };
-        set({ preferences: updated });
-        if (key === 'theme') {
-          get().setTheme(value as ThemePreference);
-        }
-      },
-
-      fetchPreferences: async () => {
-        // Mock — no backend call
-      },
-
-      syncPreference: async () => {
-        // Mock — no backend call
       },
 
       initializeTheme: () => {
@@ -112,16 +66,15 @@ export const useThemeStore = create<ThemeStore>()(
       name: 'rv-theme',
       // Older records contain a resolved theme only. Preserve it as an explicit
       // choice: we cannot infer whether an older dark preference was intentional.
-      merge: (persisted, current) => {
-        const stored = persisted as Partial<ThemeState> | undefined;
+      // The boot script (assets/js/theme.js) has already read the stored record.
+      merge: (_persisted, current) => {
         const preference = initialPreference();
-        return { ...current, preferences: stored?.preferences || null, preference, theme: resolveTheme(preference) };
+        return { ...current, preference, theme: resolveTheme(preference) };
       },
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         preference: state.preference,
-        theme: state.theme,
-        preferences: state.preferences
+        theme: state.theme
       })
     }
   )

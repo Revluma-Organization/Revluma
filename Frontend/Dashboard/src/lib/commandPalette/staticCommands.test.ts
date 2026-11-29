@@ -27,6 +27,6 @@ describe("settings commands", () => {
     for (const item of SETTINGS_NAV.flatMap((group) => group.items)) expect(destinations).toContain(item.to);
     const ids = commands.map((command) => command.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(destinationOf("settings-page-preferences")).toBe("/dashboard/settings/preferences");
+    expect(commands.some((command) => command.id === "settings-page-preferences")).toBe(false);
   });
 });

@@ -20,7 +20,6 @@ import Organization from "../pages/settings/Organization";
 import TeamMembers from "../pages/settings/TeamMembers";
 import RolesPermissions from "../pages/settings/RolesPermissions";
 import Branding from "../pages/settings/Branding";
-import Preferences from "../pages/settings/Preferences";
 import Notifications from "../pages/settings/Notifications";
 import ActiveSessions from "../pages/settings/ActiveSessions";
 import Subscription from "../pages/settings/Subscription";
@@ -53,7 +52,8 @@ export function DashboardRoutes() {
           <Route path="profile" element={<Profile />} />
           
           {/* Account */}
-          <Route path="preferences" element={<Preferences />} />
+          {/* Preferences was removed; send old links and bookmarks to Settings. */}
+          <Route path="preferences" element={<Navigate to="/dashboard/settings" replace />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="notification" element={<Notifications />} />
           <Route path="active-sessions" element={<ActiveSessions />} />

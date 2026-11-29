@@ -144,6 +144,5 @@ describe('authentication to dashboard theme handoff', () => {
     expect(bootPosition).toBeLessThan(dashboard.html.indexOf('type="module"'));
     const main = readFileSync('src/main.tsx', 'utf8');
     expect(main).toContain('forcedTheme={theme}'); expect(main).toContain('enableSystem={false}');
-    expect(readFileSync('src/pages/settings/Preferences.tsx', 'utf8')).toMatch(/id:\s*["']system["']/);
   });
 });

@@ -1,6 +1,6 @@
 import {
   AlertTriangle, Building2, Bell, CreditCard, MonitorSmartphone, Palette,
-  ShieldCheck, SlidersHorizontal, UserCircle, Users, Workflow,
+  ShieldCheck, UserCircle, Users, Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -55,7 +55,6 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     label: "Account",
     items: [
       { id: "profile", label: "Profile", to: path("profile"), icon: UserCircle, description: "Name, photo, password and 2-step verification", keywords: ["name", "photo", "avatar", "password", "2fa", "email"] },
-      { id: "preferences", label: "Preferences", to: path("preferences"), icon: SlidersHorizontal, description: "Language, time zone and display", keywords: ["language", "timezone", "theme", "display", "locale"] },
       { id: "notifications", label: "Notifications", to: path("notifications"), icon: Bell, description: "What Revluma emails and alerts you about", keywords: ["alerts", "email", "digest"], matches: [path("notification")] },
       { id: "active-sessions", label: "Active sessions", to: path("active-sessions"), icon: MonitorSmartphone, description: "Devices signed in to your account", keywords: ["devices", "sign out", "security", "login"] },
     ],

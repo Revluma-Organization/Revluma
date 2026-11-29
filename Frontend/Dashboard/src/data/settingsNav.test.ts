@@ -12,7 +12,7 @@ describe("settings navigation model", () => {
 
   it("lists only built pages, never placeholder routes", () => {
     expect(ids("owner")).toEqual([
-      "profile", "preferences", "notifications", "active-sessions",
+      "profile", "notifications", "active-sessions",
       "organization", "team", "roles", "branding", "automation", "billing",
       "danger-zone",
     ]);
