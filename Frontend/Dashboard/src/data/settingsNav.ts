@@ -1,6 +1,6 @@
 import {
   AlertTriangle, Building2, Bell, CreditCard, MonitorSmartphone, Palette,
-  ShieldCheck, UserCircle, Users, Workflow,
+  UserCircle, Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -64,8 +64,6 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     label: "Workspace",
     items: [
       { id: "organization", label: "General", to: path("organization"), icon: Building2, description: "Workspace name, logo and details", keywords: ["organization", "company", "workspace name", "logo"] },
-      { id: "team", label: "Members", to: path("team"), icon: Users, description: "Invite people and manage access", keywords: ["team", "invite", "staff", "users"] },
-      { id: "roles", label: "Roles & permissions", to: path("roles"), icon: ShieldCheck, description: "What each role can do", keywords: ["rbac", "access", "owner", "admin"] },
       { id: "branding", label: "Branding", to: path("branding"), icon: Palette, description: "Colours and logo on customer messages", keywords: ["brand", "colors", "logo", "theme"] },
       { id: "automation", label: "Automation", to: path("automation"), icon: Workflow, description: "Rules Rev runs on your behalf", keywords: ["rules", "workflows", "cart recovery", "triggers"] },
       {
@@ -79,7 +77,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
   {
     id: "danger",
     items: [
-      { id: "danger-zone", label: "Danger zone", to: path("danger-zone"), icon: AlertTriangle, description: "Transfer ownership or delete the workspace", keywords: ["delete workspace", "transfer ownership", "destructive"], minRole: "owner", tone: "danger" },
+      { id: "danger-zone", label: "Danger zone", to: path("danger-zone"), icon: AlertTriangle, description: "Delete the workspace", keywords: ["delete workspace", "destructive"], minRole: "owner", tone: "danger" },
     ],
   },
 ];

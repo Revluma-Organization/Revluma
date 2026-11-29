@@ -1,0 +1,172 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { invoice } from "@/lib/billing.fixtures";
+
+const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+vi.mock("@/lib/api", () => ({ api: apiMock, ApiError: class extends Error {} }));
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+
+import Subscription from "./Subscription";
+import PaymentMethods from "./PaymentMethods";
+import InvoiceHistory from "./InvoiceHistory";
+import BillingOverview from "./BillingOverview";
+
+type Routes = Record<string, unknown>;
+function serve(routes: Routes) {
+  apiMock.get.mockImplementation(async (url: string) => {
+    if (url in routes) {
+      const value = routes[url];
+      if (value instanceof Error) throw value;
+      return { data: { success: true, data: value } };
+    }
+    throw new Error(`unexpected GET ${url}`);
+  });
+}
+
+const card = { brand: "visa", last4: "4081", exp_month: 12, exp_year: 2030, bank: "Test Bank", channel: "card", country: "NG", last_used_at: "2026-11-20T10:00:00.000Z" };
+
+function renderAt(element: React.ReactElement, path = "/") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/" element={element} />
+        <Route path="/dashboard/checkout" element={<p>checkout page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  Object.values(apiMock).forEach((fn) => fn.mockReset());
+});
+
+describe("Plan tab", () => {
+  it("shows the landing page plans and switches to yearly prices", async () => {
+    serve({ "/billing/subscription": { plan: "free", billing_cycle: null, status: "active", current_period_end: null } });
+    renderAt(<Subscription />);
+    await screen.findByText("No plan yet");
+    const starter = screen.getByTestId("plan-card-starter");
+    const premium = screen.getByTestId("plan-card-premium");
+    expect(within(starter).getByText("$29")).toBeInTheDocument();
+    expect(within(premium).getByText("$79")).toBeInTheDocument();
+    expect(within(premium).getByText("Recommended")).toBeInTheDocument();
+    expect(within(screen.getByTestId("plan-card-enterprise")).getByRole("link", { name: /Contact sales/ })).toHaveAttribute("href", expect.stringContaining("mailto:"));
+
+    fireEvent.click(screen.getByRole("radio", { name: /Yearly/ }));
+    expect(within(starter).getByText("$23")).toBeInTheDocument();
+    expect(within(premium).getByText("$63")).toBeInTheDocument();
+    expect(within(premium).getByText(/\$756\/year/)).toBeInTheDocument();
+  });
+
+  it("starts the trial of the chosen plan and cycle", async () => {
+    serve({ "/billing/subscription": null });
+    apiMock.post.mockResolvedValue({ data: { success: true } });
+    renderAt(<Subscription />);
+    await screen.findByText("No plan yet");
+    fireEvent.click(screen.getByRole("radio", { name: /Yearly/ }));
+    fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Start free trial/ }));
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/billing/start-trial", { plan: "premium", billing_cycle: "annual" }, expect.anything()));
+  });
+
+  it("marks the current plan and sends upgrades to checkout", async () => {
+    serve({ "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" } });
+    renderAt(<Subscription />);
+    expect(await screen.findByText(/Renews Dec 20, 2026/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("plan-card-starter")).getByRole("button", { name: /current plan/i })).toBeDisabled();
+    fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Upgrade to Premium/ }));
+    expect(await screen.findByText("checkout page")).toBeInTheDocument();
+  });
+});
+
+describe("Payment methods tab", () => {
+  it("shows the accepted brands and an empty state before the first payment", async () => {
+    serve({ "/billing/payment-methods": { default: null, last_payment_at: null } });
+    renderAt(<PaymentMethods />);
+    expect(await screen.findByTestId("card-empty")).toHaveTextContent("No card on file yet");
+    for (const name of ["Visa", "Mastercard", "Verve", "American Express", "Apple Pay", "Google Pay", "PayPal", "Stripe", "Paystack"]) {
+      expect(screen.getByRole("img", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("shows the real card on file without any card number", async () => {
+    serve({ "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at } });
+    renderAt(<PaymentMethods />);
+    const panel = await screen.findByTestId("card-on-file");
+    expect(panel).toHaveTextContent("Visa ending in 4081");
+    expect(panel).toHaveTextContent("12/30");
+    expect(panel).toHaveTextContent("Test Bank");
+    expect(panel).toHaveTextContent("Default");
+  });
+
+  it("offers a retry when the request fails", async () => {
+    serve({ "/billing/payment-methods": new Error("down") });
+    renderAt(<PaymentMethods />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't load");
+  });
+});
+
+describe("Invoices tab", () => {
+  it("shows an empty state instead of sample invoices", async () => {
+    serve({ "/billing/invoices": [] });
+    renderAt(<InvoiceHistory />);
+    expect(await screen.findByTestId("invoices-empty")).toHaveTextContent("No invoices yet");
+    expect(screen.queryByText(/INV-2026/)).not.toBeInTheDocument();
+  });
+
+  it("opens the full invoice when a row is clicked", async () => {
+    serve({ "/billing/invoices": [invoice, { ...invoice, id: "11111111-2222-4333-8444-555555555555", number: "RVL-202610-11111111", status: "refunded" }] });
+    renderAt(<InvoiceHistory />);
+    expect(await screen.findAllByTestId("invoice-row")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /Open invoice RVL-202611-3F2A9C1E/ }));
+    const dialog = await screen.findByTestId("invoice-detail");
+    expect(dialog).toHaveTextContent("RVL-202611-3F2A9C1E");
+    expect(dialog).toHaveTextContent("Northwind Goods");
+    expect(dialog).toHaveTextContent("owner@example.test");
+    expect(dialog).toHaveTextContent("Revluma Premium plan, billed yearly");
+    expect(dialog).toHaveTextContent("Mastercard •••• 5559");
+    expect(dialog).toHaveTextContent("RVL-abc");
+    expect(within(dialog).getAllByText("$756.00").length).toBeGreaterThan(1);
+    expect(within(dialog).getByRole("button", { name: /Download PDF/ })).toBeInTheDocument();
+  });
+
+  it("filters by status", async () => {
+    serve({ "/billing/invoices": [invoice, { ...invoice, id: "11111111-2222-4333-8444-555555555555", number: "RVL-202610-11111111", status: "refunded" }] });
+    renderAt(<InvoiceHistory />);
+    await screen.findAllByTestId("invoice-row");
+    fireEvent.click(screen.getByRole("radio", { name: "Refunded" }));
+    expect(screen.getAllByTestId("invoice-row")).toHaveLength(1);
+    expect(screen.getByText("RVL-202610-11111111")).toBeInTheDocument();
+  });
+
+  it("opens an invoice from a shared ?invoice= link", async () => {
+    serve({ "/billing/invoices": [invoice] });
+    renderAt(<InvoiceHistory />, `/?invoice=${invoice.id}`);
+    expect(await screen.findByTestId("invoice-detail")).toHaveTextContent("RVL-202611-3F2A9C1E");
+  });
+});
+
+describe("Billing overview", () => {
+  it("summarises the real plan, card and latest invoice", async () => {
+    serve({
+      "/billing/subscription": { plan: "premium", billing_cycle: "annual", status: "active", current_period_end: "2027-11-20T10:00:00Z" },
+      "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at },
+      "/billing/invoices": [invoice],
+    });
+    renderAt(<BillingOverview />);
+    const planPanel = await screen.findByText("Premium plan");
+    expect(planPanel).toBeInTheDocument();
+    expect(screen.getByTestId("overview-plan")).toHaveTextContent("$63/month, billed yearly ($756)");
+    expect(screen.getByTestId("overview-card")).toHaveTextContent("Visa •••• 4081");
+    fireEvent.click(screen.getByRole("button", { name: /Open invoice RVL-202611-3F2A9C1E/ }));
+    expect(await screen.findByTestId("invoice-detail")).toBeInTheDocument();
+  });
+
+  it("never invents a plan or usage when there is no data", async () => {
+    serve({ "/billing/subscription": null, "/billing/payment-methods": { default: null, last_payment_at: null }, "/billing/invoices": [] });
+    renderAt(<BillingOverview />);
+    expect(await screen.findByText("No plan yet")).toBeInTheDocument();
+    expect(screen.queryByText(/Free Plan|Tracked Visitors|API Requests/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("overview-invoice")).toHaveTextContent("No invoices yet");
+  });
+});

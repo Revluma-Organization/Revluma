@@ -1,0 +1,150 @@
+/**
+ * Billing records: turn Paystack payment rows into invoices and a card on file.
+ *
+ * Revluma never sees card numbers. Paystack returns an `authorization` object
+ * after a successful charge; only display-safe fields are kept from it (brand,
+ * last 4, expiry, issuing bank, channel). The reusable `authorization_code`,
+ * `signature` and `bin` are dropped here and are never stored or returned.
+ */
+
+const PLAN_LABELS = { starter: 'Starter', premium: 'Premium' };
+
+// Paystack's card_type / brand strings, normalised to the brands the dashboard
+// has logos for. Anything unrecognised is shown as a generic card.
+const BRAND_ALIASES = [
+  ['visa', 'visa'],
+  ['master', 'mastercard'],
+  ['verve', 'verve'],
+  ['american', 'amex'],
+  ['amex', 'amex'],
+  ['discover', 'discover'],
+];
+
+const INVOICE_STATUSES = ['success', 'refunded'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function normalizeBrand(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (!value) return 'card';
+  const hit = BRAND_ALIASES.find(([needle]) => value.includes(needle));
+  return hit ? hit[1] : 'card';
+}
+
+function cleanText(value, max = 60) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, max) : null;
+}
+
+function cleanMonth(value) {
+  const n = Number.parseInt(value, 10);
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+}
+
+function cleanYear(value) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isInteger(n)) return null;
+  const year = n < 100 ? 2000 + n : n;
+  return year >= 2000 && year <= 2100 ? year : null;
+}
+
+/**
+ * Display-safe card details from a Paystack `authorization` object, or null
+ * when the payment was not made with a card we can describe.
+ */
+function safeCardFromAuthorization(authorization) {
+  if (!authorization || typeof authorization !== 'object') return null;
+  const last4 = /^\d{4}$/.test(String(authorization.last4 || '')) ? String(authorization.last4) : null;
+  const channel = cleanText(authorization.channel, 30);
+  if (!last4 && !channel) return null;
+  return {
+    brand:     normalizeBrand(authorization.card_type || authorization.brand),
+    last4,
+    exp_month: cleanMonth(authorization.exp_month),
+    exp_year:  cleanYear(authorization.exp_year),
+    bank:      cleanText(authorization.bank),
+    channel,
+    country:   cleanText(authorization.country_code || authorization.country, 3),
+  };
+}
+
+function asObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function isoOrNull(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+function addPeriod(start, cycle) {
+  const end = new Date(start);
+  if (cycle === 'annual') end.setFullYear(end.getFullYear() + 1);
+  else end.setMonth(end.getMonth() + 1);
+  return end;
+}
+
+/**
+ * Stable, human-readable invoice number derived from the payment row:
+ * RVL-<yyyymm>-<first 8 hex of the row id>. Same row, same number, always.
+ */
+function invoiceNumber(row) {
+  const created = new Date(row.created_at || Date.now());
+  const stamp = Number.isNaN(created.getTime())
+    ? '000000'
+    : `${created.getUTCFullYear()}${String(created.getUTCMonth() + 1).padStart(2, '0')}`;
+  const suffix = String(row.id || '').replace(/-/g, '').slice(0, 8).toUpperCase() || 'UNKNOWN';
+  return `RVL-${stamp}-${suffix}`;
+}
+
+/** Shape a payment_transactions row as an invoice for the dashboard. */
+function toInvoice(row) {
+  const meta = asObject(row.metadata);
+  const plan = typeof row.plan === 'string' ? row.plan.toLowerCase() : null;
+  const planName = PLAN_LABELS[plan] || 'Revluma';
+  const cycle = meta.billing_cycle === 'annual' ? 'annual' : 'monthly';
+  const amount = Number.isFinite(Number(row.amount_kobo)) ? Number(row.amount_kobo) : 0;
+  const paidAt = isoOrNull(meta.paid_at) || isoOrNull(row.created_at);
+  const periodStart = isoOrNull(meta.period_start) || paidAt;
+  const periodEnd = isoOrNull(meta.period_end) || (periodStart ? addPeriod(periodStart, cycle).toISOString() : null);
+  const card = meta.card && typeof meta.card === 'object' ? safeCardFromAuthorization(meta.card) : null;
+  const description = `Revluma ${planName} plan, billed ${cycle === 'annual' ? 'yearly' : 'monthly'}`;
+
+  return {
+    id:            row.id,
+    number:        invoiceNumber(row),
+    status:        row.status === 'refunded' ? 'refunded' : 'paid',
+    issued_at:     isoOrNull(row.created_at),
+    paid_at:       paidAt,
+    plan,
+    plan_name:     planName,
+    billing_cycle: cycle,
+    period_start:  periodStart,
+    period_end:    periodEnd,
+    currency:      String(row.currency || 'USD').toUpperCase(),
+    subtotal:      amount,
+    tax:           0,
+    total:         amount,
+    amount_paid:   row.status === 'refunded' ? 0 : amount,
+    line_items: [
+      { description, quantity: 1, unit_amount: amount, amount },
+    ],
+    payment: {
+      provider:  'paystack',
+      reference: cleanText(row.paystack_reference, 100),
+      channel:   card?.channel || cleanText(meta.channel, 30),
+      card,
+    },
+  };
+}
+
+module.exports = {
+  INVOICE_STATUSES,
+  UUID_RE,
+  normalizeBrand,
+  safeCardFromAuthorization,
+  invoiceNumber,
+  toInvoice,
+  addPeriod,
+};

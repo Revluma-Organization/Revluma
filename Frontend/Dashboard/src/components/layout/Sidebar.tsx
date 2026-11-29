@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ChevronDown, ChevronLeft, ChevronRight, CreditCard, HelpCircle, LogOut,
-  Moon, Settings, Sun, Users as UsersIcon, X,
+  Moon, Settings, Sun, X,
 } from "lucide-react";
 import { useUI } from "@/store/ui";
 import { useThemeStore } from "@/store";
@@ -228,7 +228,6 @@ export function Sidebar() {
           {userOpen && !sidebarCollapsed && <div id="sidebar-user-menu" role="menu" className={cn("rv-side-pop absolute bottom-[calc(100%+8px)] left-0 right-0 z-20 overflow-hidden rounded-[18px] border p-1.5", side.pop)}>
             <AccountAction icon={Settings} label="Account settings" onClick={() => navigate("/dashboard/settings/profile")} />
             <AccountAction icon={CreditCard} label="Billing & plans" onClick={() => navigate("/dashboard/settings/billing")} />
-            <AccountAction icon={UsersIcon} label="Team members" onClick={() => navigate("/dashboard/settings/team")} />
             <AccountAction icon={HelpCircle} label="Help & support" onClick={() => setUserOpen(false)} />
             <div className={cn("mx-2 my-1 border-t", side.divider)} />
             <AccountAction icon={LogOut} label="Log out" onClick={() => void logout()} />

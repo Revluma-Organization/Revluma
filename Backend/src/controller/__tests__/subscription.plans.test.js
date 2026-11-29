@@ -16,6 +16,7 @@ const prisma = {
     findUnique: async () => (calls.subscription ? { ...calls.subscription } : null),
     upsert: async ({ create, update }) => { calls.subscription = { ...(calls.subscription || create), ...(calls.subscription ? update : {}) }; return { ...calls.subscription }; },
     update: async ({ data }) => { Object.assign(calls.subscription, data); return { ...calls.subscription }; },
+    updateMany: async () => ({ count: 1 }),
   },
   payment_transactions: {
     create: async ({ data }) => { calls.transactions.push(data); return data; },
@@ -173,6 +174,63 @@ async function initialize(body) {
   assert.equal(calls.subscription.plan, 'premium');
   assert.equal(calls.subscription.status, 'active');
   assert.equal(calls.subscription.currency, 'USD');
+
+  // The paid row doubles as the invoice: it keeps the period and a display-safe
+  // card summary, never the reusable authorization code.
+  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', plan: 'premium', amount_kobo: 7900, currency: 'USD', metadata: { billing_cycle: 'annual' } };
+  calls.charge = {
+    status: 'success', amount: 7900, currency: 'USD', channel: 'card', paid_at: '2026-11-20T10:00:00.000Z',
+    metadata: { billing_cycle: 'annual' },
+    authorization: {
+      authorization_code: 'AUTH_secret123', signature: 'SIG_secret', bin: '408408',
+      last4: '4081', exp_month: '12', exp_year: '2030', card_type: 'visa DEBIT', bank: 'TEST BANK', channel: 'card', country_code: 'NG', reusable: true,
+    },
+  };
+  calls.txUpdates.length = 0;
+  res = await verify('RVL-test-ref');
+  assert.equal(res.statusCode, 200);
+  const saved = calls.txUpdates.at(-1);
+  assert.equal(saved.status, 'success');
+  assert.equal(saved.metadata.billing_cycle, 'annual');
+  assert.equal(saved.metadata.paid_at, '2026-11-20T10:00:00.000Z');
+  assert.ok(saved.metadata.period_start && saved.metadata.period_end);
+  assert.deepEqual(saved.metadata.card, { brand: 'visa', last4: '4081', exp_month: 12, exp_year: 2030, bank: 'TEST BANK', channel: 'card', country: 'NG' });
+  const serialized = JSON.stringify(saved);
+  for (const secret of ['AUTH_secret123', 'SIG_secret', '408408']) assert.ok(!serialized.includes(secret), `must not store ${secret}`);
+
+  // Webhook: a checkout charge settles its pending row (with the card) even
+  // when the merchant never returns to the verify page.
+  async function webhook(payload) {
+    const raw = Buffer.from(JSON.stringify(payload));
+    const signature = require('node:crypto').createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(raw).digest('hex');
+    const res = { statusCode: 0, status(code) { this.statusCode = code; return this; }, send() { return this; } };
+    await controller.webhook({ headers: { 'x-paystack-signature': signature }, body: raw, ip: '127.0.0.1' }, res);
+    return res;
+  }
+  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', amount_kobo: 2900, currency: 'USD', metadata: { billing_cycle: 'monthly' } };
+  calls.txUpdates.length = 0; calls.transactions.length = 0;
+  res = await webhook({ event: 'charge.success', data: {
+    reference: 'RVL-hook', amount: 2900, currency: 'USD', channel: 'card',
+    metadata: { organization_id: 'org-12345678', plan: 'starter', billing_cycle: 'monthly' },
+    authorization: { authorization_code: 'AUTH_hook', last4: '5559', exp_month: '04', exp_year: '2029', card_type: 'mastercard', channel: 'card' },
+  } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.transactions.length, 0, 'the checkout row is updated, not duplicated');
+  assert.equal(calls.txUpdates.at(-1).status, 'success');
+  assert.equal(calls.txUpdates.at(-1).metadata.card.last4, '5559');
+  assert.ok(!JSON.stringify(calls.txUpdates).includes('AUTH_hook'));
+
+  // A renewal (no checkout row) is logged as a new paid row with its card.
+  calls.pendingTx = null; calls.txUpdates.length = 0;
+  res = await webhook({ event: 'charge.success', data: {
+    reference: 'RVL-renewal', amount: 2900, currency: 'USD',
+    metadata: { organization_id: 'org-12345678', plan: 'starter', billing_cycle: 'monthly' },
+    authorization: { authorization_code: 'AUTH_renew', last4: '4081', card_type: 'visa', channel: 'card' },
+  } });
+  assert.equal(calls.transactions.length, 1);
+  assert.equal(calls.transactions[0].status, 'success');
+  assert.equal(calls.transactions[0].metadata.card.brand, 'visa');
+  assert.ok(!JSON.stringify(calls.transactions).includes('AUTH_renew'));
 
   console.log('subscription plans: all assertions passed');
 })().catch((error) => {

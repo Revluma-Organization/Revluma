@@ -12,8 +12,14 @@ function destinationOf(id: string) {
 }
 
 describe("settings commands", () => {
-  it("sends Team Members to the real route (was a dead /team-members link)", () => {
-    expect(destinationOf("settings-team")).toBe("/dashboard/settings/team");
+  it("offers no team, members or roles commands while that feature is off", () => {
+    const commands = buildStaticCommands(deps);
+    expect(destinationOf("settings-team")).toBeUndefined();
+    for (const command of commands) {
+      const navigate = vi.fn();
+      void command.perform({ navigate, close: vi.fn() });
+      expect(navigate.mock.calls[0]?.[0] ?? "").not.toMatch(/settings\/(team|roles)$/);
+    }
   });
 
   it("reaches every settings menu page from the palette, without duplicate ids", () => {

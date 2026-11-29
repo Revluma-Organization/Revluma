@@ -16,7 +16,6 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { Toaster as Sonner } from './components/ui/sonner';
 import { Toaster } from './components/ui/toaster';
 import NotFound from './pages/NotFound';
-import InviteAccept from './pages/InviteAccept';
 import { getAccessToken } from './lib/auth/session';
 
 const AutomationPreview = import.meta.env.DEV
@@ -96,7 +95,6 @@ function App() {
             />
             <Route path="/login" element={<LoginRedirect />} />
             <Route path="/forgot-password" element={<ForgotPasswordRedirect />} />
-            <Route path="/invite/accept" element={<InviteAccept />} />
             <Route path="/" element={<Navigate to="/dashboard/overview" replace />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

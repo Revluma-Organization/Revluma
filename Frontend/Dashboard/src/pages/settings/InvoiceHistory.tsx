@@ -1,273 +1,230 @@
-import { FC, useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useMemo, useState, type FC } from "react";
+import { useSearchParams } from "react-router-dom";
+import { AlertCircle, ArrowDown, ChevronRight, FileSpreadsheet, Printer, ReceiptText, RefreshCw, RotateCcw, Search } from "lucide-react";
+import { toast } from "sonner";
+import { BillingPageHeader } from "@/components/billing/BillingPageHeader";
+import { InvoiceDetailDialog } from "@/components/billing/InvoiceDetailDialog";
+import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
-  FileText,
-  Download,
-  CheckCircle2,
-  Clock,
-  Loader2,
-  X,
-  Search,
-  Filter,
-  FileSpreadsheet,
-  ArrowDown,
-  ArrowUp,
-  CreditCard,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api";
+  describePayment, downloadTextFile, fetchInvoice, fetchInvoices, formatBillingDate, formatMoney, invoicesToCsv, printInvoice,
+  type Invoice,
+} from "@/lib/billing";
+import { settingsUi as ui } from "@/lib/settingsStyles";
+import { cn } from "@/lib/utils";
 
-export interface InvoiceRecord {
-  id: string;
-  invoiceNumber: string;
-  date: string;
-  amount: string;
-  plan: "Growth" | "Scale";
-  status: "Paid" | "Pending" | "Refunded";
-  cardLast4: string;
-  cardBrand?: string; // Added to dynamically handle Visa, Mastercard, Verve, etc.
-}
+/**
+ * Invoices: every successful Paystack payment for this workspace, newest
+ * first. A row opens the full invoice (also reachable at ?invoice=<id>), the
+ * print button produces the PDF, and Export writes a CSV of the list.
+ */
 
-// ⚠️ TEMPORARY MOCK DATA: Just so i see the UI! 
-const mockInvoices: InvoiceRecord[] = [
-  { id: "1", invoiceNumber: "INV-2026-081", date: "12.01.2024", amount: "+ 182.99 $", plan: "Scale", status: "Paid", cardLast4: "9918", cardBrand: "mastercard" },
-  { id: "2", invoiceNumber: "INV-2026-080", date: "12.01.2024", amount: "- 12.49 $", plan: "Growth", status: "Pending", cardLast4: "4242", cardBrand: "visa" },
-  { id: "3", invoiceNumber: "INV-2026-079", date: "12.01.2024", amount: "- 3.03 $", plan: "Growth", status: "Refunded", cardLast4: "1111", cardBrand: "verve" },
-  { id: "4", invoiceNumber: "INV-2026-078", date: "12.01.2024", amount: "+ 72.99 $", plan: "Scale", status: "Paid", cardLast4: "9918", cardBrand: "mastercard" },
+type StatusFilter = "all" | "paid" | "refunded";
+const FILTERS: { id: StatusFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "paid", label: "Paid" },
+  { id: "refunded", label: "Refunded" },
 ];
 
-export const InvoiceHistory: FC = () => {
-  // ⚠️ When backend is ready, change this line to: const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(mockInvoices);
-  
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [isExporting, setIsExporting] = useState<boolean>(false);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+const rowShell = "rounded-[22px] border border-line bg-panel shadow-[0_2px_10px_-4px_rgba(16,24,40,0.06)]";
 
-  // REAL API FETCH IS RESTORED HERE
-  const fetchInvoices = useCallback(async () => {
-    setIsLoading(true);
+function InvoiceRow({ invoice, onOpen, onPrint }: { invoice: Invoice; onOpen: () => void; onPrint: () => void }) {
+  const refunded = invoice.status === "refunded";
+  const card = invoice.payment.card;
+  return (
+    <li className={cn(rowShell, "group relative flex items-center gap-3 p-3.5 transition-[border-color,box-shadow] duration-200 hover:border-line-strong hover:shadow-[0_10px_24px_-14px_rgba(16,24,40,0.22)] sm:gap-4 sm:p-4")} data-testid="invoice-row">
+      <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", refunded ? "bg-wash text-ink-muted" : "bg-success-soft text-success")} aria-hidden="true">
+        {refunded ? <RotateCcw className="h-[18px] w-[18px]" /> : <ArrowDown className="h-[18px] w-[18px]" />}
+      </span>
+
+      <div className="min-w-0 flex-1">
+        {/* The whole row opens the invoice; the button covers it (stretched link pattern). */}
+        <button
+          type="button"
+          onClick={onOpen}
+          className={cn(ui.focusRing, "block max-w-full cursor-pointer truncate rounded text-left text-[14.5px] font-semibold text-ink after:absolute after:inset-0 after:rounded-[22px] after:content-['']")}
+          aria-label={`Open invoice ${invoice.number}, ${formatMoney(invoice.total, invoice.currency)}, ${refunded ? "refunded" : "paid"}`}
+        >
+          {invoice.number}
+        </button>
+        <p className="mt-1 flex min-w-0 items-center gap-1.5 text-[12.5px] font-medium text-ink-muted">
+          <PaymentBrandLogo brand={card?.last4 ? card.brand : "card"} size="sm" className="h-4 w-6 rounded-[3px]" />
+          <span className="truncate">{describePayment(card, invoice.payment.channel)}</span>
+          <span className="hidden text-ink-faint sm:inline" aria-hidden="true">·</span>
+          <span className="hidden truncate sm:inline">{invoice.plan_name} {invoice.billing_cycle === "annual" ? "yearly" : "monthly"}</span>
+        </p>
+      </div>
+
+      <div className="shrink-0 text-right">
+        <p className={cn("text-[14.5px] font-bold tabular-nums", refunded ? "text-ink-muted line-through decoration-1" : "text-success")}>
+          {formatMoney(invoice.total, invoice.currency)}
+        </p>
+        <p className="mt-1 text-[12.5px] font-medium tabular-nums text-ink-muted">{formatBillingDate(invoice.issued_at) ?? ""}</p>
+      </div>
+
+      <div className="relative z-10 flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onPrint}
+          className={cn(ui.focusRing, "flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-wash text-ink-muted transition-colors hover:bg-brand-soft hover:text-brand-strong")}
+          aria-label={`Download invoice ${invoice.number} as PDF`}
+          title="Download PDF"
+        >
+          <Printer className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <ChevronRight className="hidden h-4 w-4 text-ink-faint transition-transform duration-200 group-hover:translate-x-0.5 sm:block" aria-hidden="true" />
+      </div>
+    </li>
+  );
+}
+
+function RowSkeleton() {
+  return (
+    <li className={cn(rowShell, "flex items-center gap-4 p-4")} aria-hidden="true">
+      <span className="h-11 w-11 animate-pulse rounded-full bg-skeleton" />
+      <span className="flex-1 space-y-2"><span className="block h-3.5 w-36 animate-pulse rounded bg-skeleton" /><span className="block h-3 w-48 animate-pulse rounded bg-skeleton" /></span>
+      <span className="space-y-2"><span className="ml-auto block h-3.5 w-16 animate-pulse rounded bg-skeleton" /><span className="block h-3 w-20 animate-pulse rounded bg-skeleton" /></span>
+    </li>
+  );
+}
+
+export const InvoiceHistory: FC = () => {
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [filter, setFilter] = useState<StatusFilter>("all");
+  const [query, setQuery] = useState("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [deepLinked, setDeepLinked] = useState<Invoice | null>(null);
+  const selectedId = searchParams.get("invoice");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(false);
     try {
-      const res = await api.get<InvoiceRecord[]>("/billing/invoices", undefined, { skipAuthRedirect: true });
-      // If the backend returns data, it will overwrite the mock data automatically
-      if (res && Array.isArray(res.data)) {
-        setInvoices(res.data);
-      }
-    } catch (err) {
-      console.warn("Failed to fetch invoices from API:", err);
+      setInvoices(await fetchInvoices());
+    } catch {
+      setError(true);
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   }, []);
 
+  useEffect(() => { void load(); }, [load]);
+
+  const selected = useMemo(
+    () => (selectedId ? invoices.find((invoice) => invoice.id === selectedId) ?? (deepLinked?.id === selectedId ? deepLinked : null) : null),
+    [deepLinked, invoices, selectedId],
+  );
+
+  // A shared ?invoice= link for an invoice outside the loaded list: fetch it alone.
   useEffect(() => {
-    fetchInvoices();
-  }, [fetchInvoices]);
+    if (!selectedId || loading || selected) return;
+    let cancelled = false;
+    fetchInvoice(selectedId)
+      .then((invoice) => { if (!cancelled && invoice) setDeepLinked(invoice); })
+      .catch(() => { if (!cancelled) toast.error("That invoice isn't available."); });
+    return () => { cancelled = true; };
+  }, [loading, selected, selectedId]);
 
-  const handleDownloadPdf = async (invoice: InvoiceRecord) => {
-    setDownloadingId(invoice.id);
-    setFeedbackMessage(null);
-    try {
-      const res = await api.get<{ downloadUrl: string }>(
-        `/billing/invoices/${invoice.id}/download`,
-        undefined,
-        { skipAuthRedirect: true }
-      );
-      if (res?.data?.downloadUrl) {
-        window.open(res.data.downloadUrl, "_blank", "noopener,noreferrer");
-      }
-      setFeedbackMessage(
-        `PDF receipt for ${invoice.invoiceNumber} is ready.`
-      );
-    } catch (err) {
-      console.error("Failed to get invoice download URL:", err);
-    } finally {
-      setDownloadingId(null);
-    }
+  const openInvoice = (id: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set("invoice", id); else next.delete("invoice");
+    setSearchParams(next, { replace: true });
   };
 
-  const handleExportCsv = async () => {
-    setIsExporting(true);
-    setFeedbackMessage(null);
-    try {
-      const res = await api.get<{ downloadUrl: string }>(
-        "/billing/invoices/export",
-        undefined,
-        { skipAuthRedirect: true }
-      );
-      if (res?.data?.downloadUrl) {
-        window.open(res.data.downloadUrl, "_blank", "noopener,noreferrer");
-      }
-      setFeedbackMessage(
-        `Exported ${invoices.length} billing records successfully.`
-      );
-    } catch (err) {
-      console.error("Failed to export invoices CSV:", err);
-    } finally {
-      setIsExporting(false);
-    }
+  const print = (invoice: Invoice) => {
+    if (!printInvoice(invoice)) toast.error("Allow pop-ups for Revluma to download the invoice.");
   };
 
-  const filteredInvoices = invoices.filter((inv) => {
-    const matchesSearch =
-      inv.invoiceNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inv.date.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inv.plan.toLowerCase().includes(searchQuery.toLowerCase());
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return invoices.filter((invoice) => {
+      if (filter !== "all" && invoice.status !== filter) return false;
+      if (!needle) return true;
+      return [invoice.number, invoice.plan_name, formatBillingDate(invoice.issued_at) ?? "", formatMoney(invoice.total, invoice.currency), describePayment(invoice.payment.card, invoice.payment.channel)]
+        .some((value) => value.toLowerCase().includes(needle));
+    });
+  }, [filter, invoices, query]);
 
-    const matchesStatus =
-      statusFilter === "all" ||
-      inv.status.toLowerCase() === statusFilter.toLowerCase();
-
-    return matchesSearch && matchesStatus;
-  });
-
-  const getStatusDetails = (status: InvoiceRecord["status"]) => {
-    switch (status) {
-      case "Paid":
-        return {
-          icon: <ArrowDown className="h-5 w-5 text-emerald-500" />,
-          bg: "bg-emerald-50 dark:bg-emerald-500/10",
-          amountColor: "text-emerald-500",
-        };
-      case "Refunded":
-        return {
-          icon: <X className="h-5 w-5 text-rose-500" />,
-          bg: "bg-rose-50 dark:bg-rose-500/10",
-          amountColor: "text-slate-900 dark:text-white",
-        };
-      case "Pending":
-      default:
-        return {
-          icon: <ArrowUp className="h-5 w-5 text-slate-400" />,
-          bg: "bg-slate-50 dark:bg-neutral-800",
-          amountColor: "text-slate-900 dark:text-white",
-        };
-    }
-  };
-
-  // Helper function to format the card brand text nicely
-  const getCardBrandDisplay = (brand?: string) => {
-    if (!brand) return "Card";
-    const lower = brand.toLowerCase();
-    if (lower.includes("mastercard")) return "Mastercard";
-    if (lower.includes("visa")) return "Visa";
-    if (lower.includes("verve")) return "Verve";
-    // Capitalize the first letter for unknown brands
-    return brand.charAt(0).toUpperCase() + brand.slice(1);
+  const exportCsv = () => {
+    downloadTextFile(`revluma-invoices-${new Date().toISOString().slice(0, 10)}.csv`, invoicesToCsv(visible));
+    toast.success(`Exported ${visible.length} ${visible.length === 1 ? "invoice" : "invoices"}.`);
   };
 
   return (
-    <div className="w-full max-w-3xl mx-auto space-y-6 bg-transparent text-slate-900 dark:text-neutral-100 pb-10">
-      
-      {/* Header & Controls */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-          Invoice History
-        </h1>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleExportCsv}
-          disabled={isExporting}
-          className="h-10 rounded-full border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 px-4 font-semibold text-slate-700 dark:text-neutral-200 hover:bg-slate-50"
-        >
-          {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin text-sky-500" /> : <FileSpreadsheet className="mr-2 h-4 w-4 text-sky-500" />}
-          <span>Export</span>
-        </Button>
-      </div>
-
-      {/* Filters (All, Paid, Pending) */}
-      <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar">
-        {(["all", "Paid", "Pending"] as const).map((status) => (
-          <button
-            key={status}
-            type="button"
-            onClick={() => setStatusFilter(status)}
-            className={`rounded-full px-5 py-2 text-sm font-semibold capitalize transition-all shrink-0 ${
-              statusFilter === status
-                ? "bg-slate-900 dark:bg-white text-white dark:text-neutral-900"
-                : "bg-white dark:bg-neutral-900 text-slate-600 dark:text-neutral-400 border border-slate-200 dark:border-neutral-800"
-            }`}
-          >
-            {status}
+    <div className="space-y-6">
+      <BillingPageHeader
+        title="Invoices"
+        description="Every payment for this workspace. Open one to see the full invoice."
+        actions={
+          <button type="button" onClick={exportCsv} disabled={loading || visible.length === 0} className={cn(ui.secondaryButton, "rounded-full px-4")}>
+            <FileSpreadsheet className="h-4 w-4 text-brand-strong dark:text-brand-bright" aria-hidden="true" />Export CSV
           </button>
-        ))}
-      </div>
+        }
+      />
 
-      {/* The List Layout strictly matching the Inspo */}
-      <div className="space-y-3 mt-4">
-        <AnimatePresence initial={false}>
-          {isLoading ? (
-            <div className="flex flex-col items-center justify-center py-16 text-slate-500">
-              <Loader2 className="h-8 w-8 animate-spin text-sky-500 mb-3" />
-            </div>
-          ) : filteredInvoices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-slate-500 rounded-[28px] border border-dashed border-slate-200 bg-white/50 dark:border-neutral-800 dark:bg-neutral-950/50 dark:text-neutral-400">
-              <FileText className="h-10 w-10 text-slate-300 mb-3" />
-              <span className="text-sm font-medium">No invoices found.</span>
-            </div>
-          ) : (
-            filteredInvoices.map((inv) => {
-              const isDownloading = downloadingId === inv.id;
-              const { icon, bg, amountColor } = getStatusDetails(inv.status);
+      {invoices.length > 0 ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div role="radiogroup" aria-label="Filter invoices by status" className="flex items-center gap-2 overflow-x-auto">
+            {FILTERS.map(({ id, label }) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={filter === id}
+                onClick={() => setFilter(id)}
+                className={cn(
+                  ui.focusRing,
+                  "h-9 shrink-0 cursor-pointer rounded-full px-4 text-[13px] font-semibold transition-colors duration-200",
+                  filter === id ? "bg-ink text-panel" : "border border-line bg-panel text-ink-soft hover:bg-wash hover:text-ink",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <label className="relative block w-full sm:w-64">
+            <span className="sr-only">Search invoices</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-faint" aria-hidden="true" />
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search invoices" className={cn(ui.input, "rounded-full pl-9")} />
+          </label>
+        </div>
+      ) : null}
 
-              return (
-                <motion.div
-                  key={inv.id}
-                  layout
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  className="flex items-center justify-between p-4 sm:p-5 rounded-[28px] bg-white dark:bg-neutral-900 shadow-[0_2px_10px_-4px_rgba(0,0,0,0.05)] border border-slate-100 dark:border-neutral-800"
-                >
-                  {/* Left Side: Icon & Titles */}
-                  <div className="flex items-center gap-4">
-                    <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${bg}`}>
-                      {icon}
-                    </div>
-                    
-                    <div>
-                      <h4 className="font-semibold text-slate-900 dark:text-white text-[15px]">
-                        {inv.invoiceNumber}
-                      </h4>
-                      <div className="flex items-center gap-1.5 mt-1 text-[13px] text-slate-400 font-medium">
-                        {/* Dynamic Card Icon and Text */}
-                        <CreditCard className="h-3.5 w-3.5 text-slate-300 dark:text-neutral-500" />
-                        <span>{getCardBrandDisplay(inv.cardBrand)} **** {inv.cardLast4}</span>
-                      </div>
-                    </div>
-                  </div>
+      {loading ? (
+        <ul className="space-y-3" aria-busy="true" aria-label="Loading invoices">{[0, 1, 2].map((key) => <RowSkeleton key={key} />)}</ul>
+      ) : error ? (
+        <div role="alert" className={cn(rowShell, "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between")}>
+          <p className="flex items-center gap-2 text-[13.5px] text-ink"><AlertCircle className="h-4 w-4 text-danger" aria-hidden="true" />We couldn't load your invoices.</p>
+          <button type="button" onClick={() => void load()} className={ui.secondaryButton}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Try again</button>
+        </div>
+      ) : invoices.length === 0 ? (
+        <div className="flex flex-col items-center rounded-[22px] border border-dashed border-line-strong bg-panel/60 px-6 py-14 text-center" data-testid="invoices-empty">
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-soft text-brand-strong ring-1 ring-inset ring-brand-line dark:text-brand-bright">
+            <ReceiptText className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <h2 className="mt-4 text-[15px] font-semibold text-ink">No invoices yet</h2>
+          <p className="mt-1 max-w-sm text-[13px] leading-5 text-ink-muted">Your first invoice appears here as soon as you pay for a plan. Free trials don't create invoices.</p>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className={cn(rowShell, "px-6 py-10 text-center")}>
+          <p className="text-[14px] font-semibold text-ink">No matching invoices</p>
+          <button type="button" onClick={() => { setFilter("all"); setQuery(""); }} className={cn(ui.textLink, "mt-2")}>Clear filters</button>
+        </div>
+      ) : (
+        <ul className="space-y-3" aria-label="Invoices">
+          {visible.map((invoice) => (
+            <InvoiceRow key={invoice.id} invoice={invoice} onOpen={() => openInvoice(invoice.id)} onPrint={() => print(invoice)} />
+          ))}
+        </ul>
+      )}
 
-                  {/* Right Side: Amount, Date & Subtle Download */}
-                  <div className="flex items-center gap-4 text-right">
-                    <div>
-                      <p className={`font-bold text-[15px] ${amountColor}`}>
-                        {inv.amount}
-                      </p>
-                      <p className="text-[13px] font-medium text-slate-400 mt-1">
-                        {inv.date}
-                      </p>
-                    </div>
-
-                    {/* Minimalist Download Icon */}
-                    <button
-                      type="button"
-                      disabled={isDownloading}
-                      onClick={() => handleDownloadPdf(inv)}
-                      className="ml-2 h-9 w-9 flex items-center justify-center rounded-full bg-slate-50 dark:bg-neutral-800 text-slate-400 hover:text-sky-500 hover:bg-sky-50 transition-colors disabled:opacity-50"
-                    >
-                      {isDownloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </motion.div>
-              );
-            })
-          )}
-        </AnimatePresence>
-      </div>
+      <InvoiceDetailDialog
+        invoice={selected}
+        open={Boolean(selected)}
+        onOpenChange={(open) => { if (!open) openInvoice(null); }}
+        onPrintBlocked={() => toast.error("Allow pop-ups for Revluma to download the invoice.")}
+      />
     </div>
   );
 };

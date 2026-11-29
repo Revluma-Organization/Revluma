@@ -122,12 +122,12 @@ describe("Landing-language sidebar and responsive navigation", () => {
     fireEvent.click(account);
     expect(account).toHaveAttribute("aria-expanded", "true");
   });
-  it("account menu preserves settings, billing, team and logout actions", () => {
+  it("account menu keeps settings, billing and logout, with no team entry", () => {
     renderSidebar();
     fireEvent.click(screen.getByRole("button", { name: "Open account menu" }));
     expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Billing & plans" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Team members" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /team/i })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Log out" })).toBeInTheDocument();
   });
   it("theme control describes the action instead of an unlabelled icon", () => {
@@ -165,9 +165,9 @@ describe("Settings mode (one sidebar, never two)", () => {
   it("returns to the last app page, remembered while browsing the app", () => {
     const app = renderSidebar("/dashboard/rev-intell?c=7");
     app.unmount();
-    renderSidebar("/dashboard/settings/team");
+    renderSidebar("/dashboard/settings/branding");
     expect(screen.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/dashboard/rev-intell?c=7");
-    expect(screen.getByRole("link", { name: "Members" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Branding" })).toHaveAttribute("aria-current", "page");
   });
 
   it("falls back to Overview when there is no remembered page", () => {

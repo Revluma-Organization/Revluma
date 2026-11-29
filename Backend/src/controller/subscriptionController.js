@@ -15,6 +15,7 @@ const { requireMembership } = require('../utils/organizationContext');
 const axios   = require('axios');
 const crypto  = require('crypto');
 const logger  = require('../utils/logger');
+const { safeCardFromAuthorization } = require('../utils/billingRecords');
 
 const dbConfig = require('../configs/database');
 const prisma   = dbConfig.prisma;
@@ -96,6 +97,24 @@ function chargeMatches(expected, charged) {
   return Boolean(expected && charged)
     && Number(charged.amount) === Number(expected.amount_kobo)
     && String(charged.currency || '').toUpperCase() === String(expected.currency || BILLING_CURRENCY).toUpperCase();
+}
+
+// Metadata saved on a successful payment row. The row is the invoice, so it
+// keeps the billing period and a display-safe card summary. Raw Paystack
+// fields (authorization_code, signature, bin, customer) are never copied.
+function paidMetadata(previous, charge, billingCycle, periodStart, periodEnd) {
+  const base = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
+  const card = safeCardFromAuthorization(charge?.authorization);
+  const paidAt = charge?.paid_at || charge?.paidAt;
+  return {
+    ...base,
+    billing_cycle: billingCycle,
+    period_start:  periodStart.toISOString(),
+    period_end:    periodEnd.toISOString(),
+    paid_at:       paidAt && !Number.isNaN(new Date(paidAt).getTime()) ? new Date(paidAt).toISOString() : periodStart.toISOString(),
+    channel:       typeof charge?.channel === 'string' ? charge.channel.slice(0, 30) : (card?.channel || null),
+    ...(card ? { card } : {}),
+  };
 }
 
 // ── Get authenticated org — throws if not found ───────────────────────────────
@@ -307,7 +326,7 @@ exports.verify = async (req, res, next) => {
 
     const pendingTx = await prisma.payment_transactions.findUnique({
       where: { paystack_reference: reference },
-      select: { organization_id: true, status: true, plan: true, amount_kobo: true, currency: true },
+      select: { organization_id: true, status: true, plan: true, amount_kobo: true, currency: true, metadata: true },
     });
 
     if (!pendingTx) {
@@ -405,10 +424,16 @@ exports.verify = async (req, res, next) => {
       },
     });
 
-    // Mark transaction as successful — idempotent
+    // Mark transaction as successful — idempotent. The row doubles as the
+    // invoice, so keep the billing period and display-safe card details
+    // (brand, last 4, expiry). The reusable authorization_code is never stored.
     await prisma.payment_transactions.updateMany({
       where: { paystack_reference: reference },
-      data:  { status: 'success', paystack_event: 'charge.success' },
+      data:  {
+        status:         'success',
+        paystack_event: 'charge.success',
+        metadata:       paidMetadata(pendingTx.metadata, txData, billing, now, periodEnd),
+      },
     });
 
     logger.info('payment_verified', {
@@ -484,12 +509,13 @@ exports.webhook = async (req, res) => {
       case 'charge.success': {
         const orgId = meta.organization_id;
         if (!orgId) { logger.warn('webhook_no_org_id', { event: event.event }); break; }
+        let checkoutTx = null;
 
         // When the charge started from our checkout, it must match what we asked for.
         if (data.reference) {
           const initiated = await prisma.payment_transactions.findUnique({
             where: { paystack_reference: data.reference },
-            select: { organization_id: true, amount_kobo: true, currency: true },
+            select: { organization_id: true, amount_kobo: true, currency: true, status: true, metadata: true },
           });
           if (initiated && (initiated.organization_id !== orgId || !chargeMatches(initiated, data))) {
             logger.error('webhook_charge_mismatch', {
@@ -499,6 +525,7 @@ exports.webhook = async (req, res) => {
             });
             break;
           }
+          checkoutTx = initiated;
         }
 
         const now     = new Date();
@@ -513,7 +540,23 @@ exports.webhook = async (req, res) => {
           data:  { status: 'active', current_period_start: now, current_period_end: end, updated_at: now },
         });
 
-        // Idempotent transaction log — duplicate events are safely rejected by unique constraint
+        // A charge that started from our checkout already has a pending row:
+        // settle it (the merchant may never come back to the verify page).
+        // Renewals and other charges get a new row. Duplicate events are
+        // rejected by the unique reference constraint.
+        if (checkoutTx) {
+          if (checkoutTx.status !== 'success') {
+            await prisma.payment_transactions.updateMany({
+              where: { paystack_reference: data.reference, status: { not: 'success' } },
+              data:  {
+                status:         'success',
+                paystack_event: 'charge.success',
+                metadata:       paidMetadata(checkoutTx.metadata, data, billing, now, end),
+              },
+            });
+          }
+          break;
+        }
         await prisma.payment_transactions.create({
           data: {
             organization_id:    orgId,
@@ -523,7 +566,7 @@ exports.webhook = async (req, res) => {
             amount_kobo:        data.amount || 0,
             currency:           data.currency || BILLING_CURRENCY,
             status:             'success',
-            metadata:           meta,
+            metadata:           paidMetadata(meta, data, billing, now, end),
           },
         }).catch(err => {
           if (err.code === 'P2002') {
@@ -662,7 +705,10 @@ exports.cancel = async (req, res, next) => {
   }
 };
 
+exports.getAuthenticatedOrg = getAuthenticatedOrg;
+
 // Exposed for tests.
+exports.paidMetadata = paidMetadata;
 exports.PLANS = PLANS;
 exports.normalizePlan = normalizePlan;
 exports.resolveAmount = resolveAmount;
