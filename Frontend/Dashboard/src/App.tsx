@@ -16,6 +16,7 @@ import { TooltipProvider } from './components/ui/tooltip';
 import { Toaster as Sonner } from './components/ui/sonner';
 import { Toaster } from './components/ui/toaster';
 import NotFound from './pages/NotFound';
+import SecureAccount from './pages/SecureAccount';
 import { getAccessToken } from './lib/auth/session';
 
 const AutomationPreview = import.meta.env.DEV
@@ -85,6 +86,8 @@ function App() {
                 />
               </Route>
             )}
+            {/* Public: the "This wasn't me" link from new sign-in emails. */}
+            <Route path="/dashboard/secure-account" element={<SecureAccount />} />
             <Route
               path="/dashboard/*"
               element={

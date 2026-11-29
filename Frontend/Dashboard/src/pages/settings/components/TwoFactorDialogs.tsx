@@ -202,25 +202,38 @@ interface TwoFactorDisableDialogProps {
   onDisabled: () => void;
 }
 
-/** Confirmation before removing the second factor (POST /auth/2fa/disable). */
+/**
+ * Turning off the second factor needs a current code from it (step-up), so a
+ * stolen or unattended session cannot weaken the account on its own.
+ * POST /auth/2fa/disable { code }
+ */
 export const TwoFactorDisableDialog: FC<TwoFactorDisableDialogProps> = ({ open, onOpenChange, onDisabled }) => {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const codeId = useId();
+  const errorId = useId();
+  const hintId = useId();
 
   useEffect(() => {
-    if (open) setError(null);
+    if (open) {
+      setError(null);
+      setCode("");
+    }
   }, [open]);
 
-  const handleDisable = async (event: MouseEvent) => {
+  const handleDisable = async (event: FormEvent | MouseEvent) => {
     event.preventDefault();
+    if (code.length !== 6 || pending) return;
     setPending(true);
     setError(null);
     try {
-      await api.post("/auth/2fa/disable");
+      await api.post("/auth/2fa/disable", { code });
       onDisabled();
       onOpenChange(false);
     } catch (err) {
       setError(apiErrorMessage(err, "We couldn't turn off two-factor authentication. Try again."));
+      setCode("");
     } finally {
       setPending(false);
     }
@@ -231,22 +244,41 @@ export const TwoFactorDisableDialog: FC<TwoFactorDisableDialogProps> = ({ open, 
       <AlertDialogContent className={cn(ui.dialog, "p-6")}>
         <AlertDialogTitle className="text-[16px] font-semibold tracking-[-0.01em] text-ink">Turn off two-factor authentication?</AlertDialogTitle>
         <AlertDialogDescription className="mt-2 text-[13px] leading-5 text-ink-muted">
-          Signing in will only need your password. Your authenticator app will stop working for Revluma, and you'll need to scan a new code to turn it back on.
+          Signing in will only need your password, and devices you chose to remember will be asked again next time. Enter a code from your authenticator app to confirm it's you.
         </AlertDialogDescription>
-        {error ? (
-          <p role="alert" className={cn(ui.fieldError, "mt-3")}><AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />{error}</p>
-        ) : null}
-        <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <AlertDialogCancel disabled={pending} className={cn(ui.secondaryButton, "mt-0 h-9")}>Keep it on</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={handleDisable}
+        <form onSubmit={handleDisable} className="mt-4 space-y-2" noValidate>
+          <label htmlFor={codeId} className="text-[13px] font-semibold text-ink">Authenticator code</label>
+          <input
+            id={codeId}
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="000000"
+            autoFocus
+            value={code}
             disabled={pending}
-            className={cn(ui.primaryButton, "h-9 bg-red-700 text-white hover:bg-red-700 hover:brightness-110")}
-          >
-            {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            Turn off
-          </AlertDialogAction>
-        </div>
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? `${hintId} ${errorId}` : hintId}
+            onChange={(event) => { setCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(null); }}
+            className={cn(ui.input, "h-11 text-center font-mono text-[18px] tracking-[0.4em] placeholder:tracking-[0.4em]")}
+          />
+          <p id={hintId} className="text-[12px] text-ink-muted">The 6-digit code for Revluma in your authenticator app.</p>
+          {error ? (
+            <p id={errorId} role="alert" className={ui.fieldError}><AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />{error}</p>
+          ) : null}
+          <div className="flex flex-col-reverse gap-2 pt-4 sm:flex-row sm:justify-end">
+            <AlertDialogCancel disabled={pending} className={cn(ui.secondaryButton, "mt-0 h-9")}>Keep it on</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDisable}
+              disabled={pending || code.length !== 6}
+              className={cn(ui.primaryButton, "h-9 bg-red-700 text-white hover:bg-red-700 hover:brightness-110")}
+            >
+              {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+              Turn off
+            </AlertDialogAction>
+          </div>
+        </form>
       </AlertDialogContent>
     </AlertDialog>
   );

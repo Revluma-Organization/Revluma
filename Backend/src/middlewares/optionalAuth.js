@@ -33,6 +33,7 @@ function optionalAuthenticate(req, _res, next) {
       email: decoded.email,
       tenantId: decoded.tenantId || null,
       jti: decoded.jti,
+      sessionId: decoded.sid || null,
     };
   } catch {
     // Expired / invalid access token — continue without req.user

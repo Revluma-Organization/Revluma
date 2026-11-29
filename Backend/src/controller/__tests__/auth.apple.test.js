@@ -8,6 +8,7 @@ const http = require('node:http');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
+const { fakeSessionSecurityModule } = require('./helpers/fakeSessionSecurity');
 const jwt = require('jsonwebtoken');
 
 const CLIENT_ID = 'com.revluma.web.test';
@@ -73,6 +74,7 @@ const controller = load('../authController.js', {
   },
   '../utils/cookieOptions': { buildCookieOptions: () => ({}) },
   '../utils/appleIdentity': apple,
+  '../services/sessionSecurity': fakeSessionSecurityModule(),
 });
 function response() { return { statusCode: 200, body: null, headers: {}, set(k, v) { this.headers[k] = v; return this; }, cookie() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
 async function call(method, body, user) {

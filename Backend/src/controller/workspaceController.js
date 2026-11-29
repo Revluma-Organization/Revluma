@@ -259,7 +259,13 @@ exports.archiveWorkspace = async (req, res, next) => {
       await tx.organization_members.updateMany({ where: { organization_id: organizationId, status: 'active' }, data: { status: 'archived', updated_at: new Date() } });
       await tx.stores.updateMany({ where: { organization_id: organizationId }, data: { status: 'inactive', updated_at: new Date() } });
       const members = await tx.organization_members.findMany({ where: { organization_id: organizationId }, select: { user_id: true } });
-      await tx.refresh_tokens.deleteMany({ where: { user_id: { in: members.map((member) => member.user_id) } } });
+      const memberIds = members.map((member) => member.user_id);
+      // End the members' sessions too, so issued access tokens stop at once.
+      await tx.user_sessions.updateMany({
+        where: { user_id: { in: memberIds }, revoked_at: null },
+        data: { revoked_at: new Date(), revoked_reason: 'workspace_archived' },
+      });
+      await tx.refresh_tokens.deleteMany({ where: { user_id: { in: memberIds } } });
     });
     return res.status(200).json({ success: true, message: 'Workspace archived successfully.' });
   } catch (error) {

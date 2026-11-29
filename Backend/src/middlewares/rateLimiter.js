@@ -303,6 +303,28 @@ const passwordResetLimiter = createLimiter('password-reset', {
   error: 'Too many password reset attempts. Please try again later.',
 });
 
+// Public "This wasn't me" links from sign-in alert emails. Tokens are 256-bit,
+// so this is about abuse and noise, not guessing.
+const securityLinkLimiter = createLimiter('security-link', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  error: 'Too many attempts. Please wait a few minutes and try again.',
+});
+
+// 2-step codes (sign-in challenge, setup, turning it off). Per IP; the
+// controller also locks a single account after repeated wrong codes.
+const twoFactorLimiter = createLimiter('two-factor', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  error: 'Too many verification attempts. Please wait 15 minutes and try again.',
+});
+
+// Signing sessions out (one or all others).
+const sessionMutationLimiter = createLimiter('session-mutation', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 30,
+  error: 'Too many session changes in a short time. Please wait a few minutes.',
+});
 
 // Rev Intelligence chat limiter is defined inline in revRoute.js
 // to avoid the express-rate-limit IPv6 keyGenerator validation error
@@ -320,6 +342,9 @@ module.exports = {
   waitlistCodeVerifyLimiter,
   referralCheckLimiter,
   passwordResetLimiter,
+  securityLinkLimiter,
+  sessionMutationLimiter,
+  twoFactorLimiter,
   // Exported for tests and diagnostics.
   ResilientRateLimitStore,
   createLimiter,

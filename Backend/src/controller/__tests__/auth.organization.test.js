@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
+const { fakeSessionSecurityModule } = require('./helpers/fakeSessionSecurity');
 const context = require('../../utils/organizationContext');
 
 let user;
@@ -58,6 +59,7 @@ const controller = load('../authController.js', {
   uuid: { v4: () => 'test-only-id' }, speakeasy: {}, qrcode: {},
   'google-auth-library': { OAuth2Client: class { async verifyIdToken() { return { getPayload: () => ({ sub: 'google-sub', email: 'owner@example.test', email_verified: true }) }; } } },
   '../utils/cookieOptions': { buildCookieOptions: () => ({}) },
+  '../services/sessionSecurity': fakeSessionSecurityModule(),
 });
 const middleware = load('../../middlewares/orgAuth.js', { '../configs/database': { prisma } });
 function response() { return { statusCode: 200, body: null, cookie() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }

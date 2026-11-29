@@ -12,15 +12,35 @@ import {
 } from "@/lib/auth/session";
 import { queryClient } from "@/lib/queryClient";
 
-export function handleUnauthorized(): void {
+/** Read by the sign-in page to explain why the user landed there. */
+export const SIGN_OUT_REASON_KEY = "revluma_signout_reason";
+
+export function handleUnauthorized(reason?: "session_revoked"): void {
   clearAuthStorage();
   try {
     queryClient.clear();
   } catch {
     // Query cache may be unavailable during a very early authentication failure.
   }
+  if (reason) {
+    try {
+      sessionStorage.setItem(SIGN_OUT_REASON_KEY, reason);
+    } catch {
+      // Storage can be unavailable (private mode); the redirect still happens.
+    }
+  }
   broadcastLogout();
   redirectToLogin(true);
+}
+
+/** Machine-readable `code` from a JSON error body, without consuming it. */
+async function errorCodeOf(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.clone().json()) as { code?: unknown } | null;
+    return typeof body?.code === "string" ? body.code : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Sanitised request correlation: never include merchant payloads in telemetry. */
@@ -158,19 +178,37 @@ function isAccessTokenExpiring(token: string): boolean {
 
 let refreshInFlight: Promise<string | null> | null = null;
 
+const REFRESH_RACE_RETRY_DELAY_MS = 400;
+
+function postRefresh(includeStoredToken: boolean): Promise<Response> {
+  const storedRefresh = includeStoredToken ? getRefreshToken() : null;
+  return fetch(`${BASE_URL}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include", // Sends the HttpOnly cookie automatically
+    body: JSON.stringify({
+      organization_id: storedOrganizationId(),
+      ...(storedRefresh ? { refresh_token: storedRefresh } : {}),
+    }),
+  });
+}
+
 async function performTokenRefresh(): Promise<string | null> {
   const generation = currentSessionGeneration();
   const originalToken = getAccessToken();
   try {
-    const response = await fetch(`${BASE_URL}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include", // Sends the HttpOnly cookie automatically
-      body: JSON.stringify({
-        organization_id: storedOrganizationId(),
-        ...(getRefreshToken() ? { refresh_token: getRefreshToken() } : {}),
-      }),
-    });
+    let response = await postRefresh(true);
+
+    // Another tab refreshed a moment earlier and the server rotated the
+    // cookie. That is a race, not a sign-out: pick up the other tab's token
+    // or retry once with the new cookie.
+    if (!response.ok && (await errorCodeOf(response)) === "REFRESH_ALREADY_ROTATED") {
+      await new Promise((resolve) => globalThis.setTimeout(resolve, REFRESH_RACE_RETRY_DELAY_MS));
+      assertCurrentSession(generation);
+      const fromOtherTab = getAccessToken();
+      if (fromOtherTab && fromOtherTab !== originalToken && !isAccessTokenExpiring(fromOtherTab)) return fromOtherTab;
+      response = await postRefresh(false);
+    }
 
     if (!response.ok) return null;
 
@@ -294,6 +332,13 @@ async function request<T>(
   }
 
   assertCurrentSession(generation);
+  if (response.status === 401 && !options.skipAuthRedirect && (await errorCodeOf(response)) === "SESSION_REVOKED") {
+    // Signed out from another device, by a password change or by "This wasn't
+    // me". A refresh cannot bring it back, so go straight to sign-in.
+    handleUnauthorized("session_revoked");
+    throw new ApiError(401, "This session has ended. Please sign in again.");
+  }
+
   if (response.status === 401 && !isRetry && !options.skipAuthRedirect) {
     // Another request may have rotated the token while this one was in flight.
     // Reuse that new token before attempting another refresh.
