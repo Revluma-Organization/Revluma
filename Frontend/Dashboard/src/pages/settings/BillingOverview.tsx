@@ -1,606 +1,203 @@
-import { FC, useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useState, type FC, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { AlertCircle, ArrowRight, ChevronRight, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { BillingPageHeader, brandSurface, panelClass } from "@/components/billing/BillingPageHeader";
+import { InvoiceDetailDialog, InvoiceStatusBadge } from "@/components/billing/InvoiceDetailDialog";
+import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
+import { PlanEmblem } from "@/components/billing/PlanEmblem";
 import {
-  CreditCard,
-  CheckCircle2,
-  ArrowUpRight,
-  Download,
-  FileText,
-  Sparkles,
-  Zap,
-  Activity,
-  Layers,
-  Calendar,
-  ShieldCheck,
-  Loader2,
-  X,
-  ChevronRight,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api";
+  TRIAL_DAYS, brandLabel, fetchInvoices, fetchPaymentMethods, fetchSubscription, formatBillingDate, formatExpiry, formatMoney,
+  fromBackendCycle, planById, planStateOf, toBackendCycle,
+  type CardOnFile, type Invoice, type PlanState, type SubscriptionSummary,
+} from "@/lib/billing";
+import { settingsUi as ui } from "@/lib/settingsStyles";
+import { cn } from "@/lib/utils";
 
-export interface BillingOverviewData {
-  planName: string;
-  priceFormatted: string;
-  renewalDate: string;
-  status: string;
-  trackedVisitors: {
-    used: number;
-    limit: number;
-  };
-  apiRequests: {
-    used: number;
-    limit: number;
-  };
-  workflows: {
-    used: number;
-    limit: number;
-  };
-  defaultCard?: {
-    brand: string;
-    last4: string;
-    expiry: string;
-  };
-  latestInvoice?: {
-    id: string;
-    number: string;
-    date: string;
-    amount: string;
-    status: string;
-  };
+/**
+ * Billing overview: the plan, the card on file and the latest invoice, each
+ * from the real billing API. Nothing here is estimated or filled in: missing
+ * data shows as an empty state, a failed request as a retry.
+ */
+
+interface OverviewState {
+  sub: SubscriptionSummary | null;
+  card: CardOnFile | null;
+  latest: Invoice | null;
+  failed: boolean;
 }
 
-const FALLBACK_BILLING_OVERVIEW: BillingOverviewData = {
-  planName: "Free Plan",
-  priceFormatted: "$0.00 / month",
-  renewalDate: "N/A",
-  status: "Active",
-  trackedVisitors: { used: 0, limit: 1000 },
-  apiRequests: { used: 0, limit: 10000 },
-  workflows: { used: 0, limit: 5 },
+const STATE_COPY: Record<PlanState, { badge: string; className: string }> = {
+  none: { badge: "No plan", className: ui.badgeNeutral },
+  trialing: { badge: "Free trial", className: ui.badgeBrand },
+  active: { badge: "Active", className: ui.badgeSuccess },
+  past_due: { badge: "Payment due", className: ui.badgeWarning },
+  cancelled: { badge: "Cancelled", className: ui.badgeNeutral },
 };
+
+function SummaryCard({ title, action, children, testId }: { title: string; action: ReactNode; children: ReactNode; testId?: string }) {
+  return (
+    <section className={cn(panelClass, "flex min-w-0 flex-col")} aria-label={title} data-testid={testId}>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <h2 className="text-[13.5px] font-semibold text-ink">{title}</h2>
+        {action}
+      </div>
+      <div className="flex flex-1 items-center px-5 py-5">{children}</div>
+    </section>
+  );
+}
 
 export const BillingOverview: FC = () => {
   const navigate = useNavigate();
-  const [overviewData, setOverviewData] = useState<BillingOverviewData>(
-    FALLBACK_BILLING_OVERVIEW
-  );
-  const [isLoadingOverview, setIsLoadingOverview] = useState<boolean>(true);
+  const [state, setState] = useState<OverviewState>({ sub: null, card: null, latest: null, failed: false });
+  const [loading, setLoading] = useState(true);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
-  const fetchBillingOverview = useCallback(async () => {
-    setIsLoadingOverview(true);
-    try {
-      // Updated path
-      const res = await api.get<{
-        success: boolean;
-        data: {
-          status?: string;
-          plan?: string;
-          planName?: string;
-          trial_ends_at?: string;
-          renewalDate?: string;
-          priceFormatted?: string;
-          trackedVisitors?: { used: number; limit: number };
-          apiRequests?: { used: number; limit: number };
-          workflows?: { used: number; limit: number };
-          defaultCard?: BillingOverviewData["defaultCard"];
-          latestInvoice?: BillingOverviewData["latestInvoice"];
-        };
-      }>("/billing/subscription", undefined, { skipAuthRedirect: true });
-
-      // Read subscription data from response.data.data
-      const sub = res?.data?.data;
-
-      if (sub) {
-        setOverviewData({
-          planName: sub.planName || sub.plan || "Free Plan",
-          priceFormatted: sub.priceFormatted || (sub.status === "in_trial" ? "$0.00 (Trial)" : "$0.00 / month"),
-          renewalDate: sub.renewalDate || sub.trial_ends_at || "N/A",
-          status: sub.status === "in_trial" ? "In Trial" : (sub.status || "Active"),
-          trackedVisitors: sub.trackedVisitors || FALLBACK_BILLING_OVERVIEW.trackedVisitors,
-          apiRequests: sub.apiRequests || FALLBACK_BILLING_OVERVIEW.apiRequests,
-          workflows: sub.workflows || FALLBACK_BILLING_OVERVIEW.workflows,
-          defaultCard: sub.defaultCard,
-          latestInvoice: sub.latestInvoice,
-        });
-      } else {
-        setOverviewData(FALLBACK_BILLING_OVERVIEW);
-      }
-    } catch (err) {
-      console.warn("Failed to fetch billing subscription from API:", err);
-      setOverviewData(FALLBACK_BILLING_OVERVIEW);
-    } finally {
-      setIsLoadingOverview(false);
-    }
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [sub, methods, invoices] = await Promise.allSettled([fetchSubscription(), fetchPaymentMethods(), fetchInvoices()]);
+    setState({
+      sub: sub.status === "fulfilled" ? sub.value : null,
+      card: methods.status === "fulfilled" ? methods.value.default : null,
+      latest: invoices.status === "fulfilled" ? invoices.value[0] ?? null : null,
+      failed: [sub, methods, invoices].some((result) => result.status === "rejected"),
+    });
+    setLoading(false);
   }, []);
 
-  const [isStartingTrial, setIsStartingTrial] = useState<boolean>(false);
+  useEffect(() => { void load(); }, [load]);
 
-  const handleStartTrial = async () => {
-    setIsStartingTrial(true);
-    try {
-      const res = await api.post<{
-        success: boolean;
-        data: { status: string; trial_ends_at: string };
-      }>("/billing/start-trial");
+  const planState = planStateOf(state.sub);
+  const plan = planById(state.sub?.plan);
+  const cycle = fromBackendCycle(state.sub?.billing_cycle);
+  const price = plan?.price ? plan.price[cycle] : null;
+  const renewal = formatBillingDate(state.sub?.current_period_end);
+  const trialEnds = formatBillingDate(state.sub?.trial_ends_at);
+  const copy = STATE_COPY[planState];
 
-      if (res.data?.success) {
-        setToastMessage("Your 7-day free trial has been activated!");
-        await fetchBillingOverview(); // Refresh subscription data from backend
-      }
-    } catch (err) {
-      console.error("Failed to start trial:", err);
-      setToastMessage("Could not start trial. You may have already used it.");
-    } finally {
-      setIsStartingTrial(false);
-    }
+  const statusLine =
+    planState === "none" ? `Start a ${TRIAL_DAYS}-day free trial of Starter or Premium. No card needed.`
+      : planState === "trialing" ? (trialEnds ? `Trial ends ${trialEnds}.` : "Trial in progress.")
+        : planState === "active" ? (renewal ? `Renews ${renewal}.` : "Active.")
+          : planState === "past_due" ? "Your last payment did not go through."
+            : renewal ? `Access continues until ${renewal}.` : "Cancelled.";
+
+  const subscribe = () => {
+    if (!plan || plan.id === "enterprise") return navigate("/dashboard/settings/subscription");
+    navigate("/dashboard/checkout", { state: { plan: plan.id, cycle: toBackendCycle(cycle) } });
   };
-  
-  useEffect(() => {
-    fetchBillingOverview();
-  }, [fetchBillingOverview]);
-  const [isDownloading, setIsDownloading] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  const handleDownloadLatestInvoice = () => {
-    setIsDownloading(true);
-    setTimeout(() => {
-      setIsDownloading(false);
-      setToastMessage(
-        `Latest invoice (${
-          overviewData.latestInvoice?.number || "INV-001"
-        }.pdf) downloaded successfully.`
-      );
-    }, 900);
-  };
-
-  const visitorsPercent = Math.min(
-    100,
-    Math.round(
-      (overviewData.trackedVisitors.used /
-        Math.max(1, overviewData.trackedVisitors.limit)) *
-        100
-    )
-  );
-  const visitorsRemaining = Math.max(
-    0,
-    overviewData.trackedVisitors.limit - overviewData.trackedVisitors.used
-  );
-
-  const apiPercent = Math.min(
-    100,
-    Math.round(
-      (overviewData.apiRequests.used /
-        Math.max(1, overviewData.apiRequests.limit)) *
-        100
-    )
-  );
-  const apiRemaining = Math.max(
-    0,
-    overviewData.apiRequests.limit - overviewData.apiRequests.used
-  );
-
-  const workflowsPercent = Math.min(
-    100,
-    Math.round(
-      (overviewData.workflows.used / Math.max(1, overviewData.workflows.limit)) *
-        100
-    )
-  );
-  const workflowsRemaining = Math.max(
-    0,
-    overviewData.workflows.limit - overviewData.workflows.used
-  );
 
   return (
-    <div className="w-full max-w-5xl space-y-8 text-slate-900 dark:text-neutral-100">
-      {/* Page Header */}
-      <div className="border-b border-slate-200 dark:border-neutral-800 pb-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-500/10 text-sky-400 ring-1 ring-sky-500/20">
-            <CreditCard className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Billing Overview
-            </h1>
-            <p className="mt-1 text-sm text-slate-600 dark:text-neutral-400">
-              Monitor your subscription plan, monthly usage limits, default payment method, and recent invoices.
-            </p>
-          </div>
+    <div className="space-y-6">
+      <BillingPageHeader title="Billing" description="Your plan, how it's paid and your latest invoice." />
+
+      {state.failed && !loading ? (
+        <div role="alert" className={cn(panelClass, "flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between")}>
+          <p className="flex items-center gap-2 text-[13.5px] text-ink"><AlertCircle className="h-4 w-4 text-danger" aria-hidden="true" />Some billing details couldn't be loaded.</p>
+          <button type="button" onClick={() => void load()} className={ui.secondaryButton}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Try again</button>
         </div>
-      </div>
+      ) : null}
 
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300 shadow-lg"
-          >
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
-              <span>{toastMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setToastMessage(null)}
-              className="rounded-lg p-1 text-emerald-400/80 transition-colors hover:bg-emerald-500/20 hover:text-white"
-              aria-label="Close notification"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Section 1: Current Plan Summary Card */}
-      <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35 }}
-        className="relative overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-white via-slate-50 to-slate-100 dark:border-neutral-800 dark:from-neutral-900/90 dark:via-neutral-900/60 dark:to-neutral-950 p-6 shadow-2xl sm:p-8"
-      >
-        {/* Subtle decorative accent light */}
-        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-sky-500/10 blur-3xl" />
-
-        {isLoadingOverview ? (
-          <div className="flex items-center justify-center py-10 gap-3 text-slate-400 text-sm">
-            <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-            <span>Loading billing overview details...</span>
+      {/* Plan */}
+      <section aria-label="Current plan" data-testid="overview-plan" className={cn(panelClass, "relative overflow-hidden")}>
+        <div className={cn("pointer-events-none absolute inset-x-0 top-0 h-1", brandSurface)} aria-hidden="true" />
+        {loading ? (
+          <div className="flex items-center gap-4 p-6" aria-busy="true" aria-label="Loading plan">
+            <span className="h-10 w-10 animate-pulse rounded-xl bg-skeleton" />
+            <span className="flex-1 space-y-2"><span className="block h-4 w-40 animate-pulse rounded bg-skeleton" /><span className="block h-3 w-56 animate-pulse rounded bg-skeleton" /></span>
           </div>
         ) : (
-          
-      <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-            {/* Left Column: Plan Details */}
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Badge className="border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-semibold text-sky-300">
-                  ACTIVE PLAN
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300"
-                >
-                  <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-400" />
-                  {overviewData.status}
-                </Badge>
-              </div>
-
-              <div>
-                <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-                  {overviewData.planName}
-                </h2>
-                <p className="mt-1 text-sm text-slate-600 dark:text-neutral-400">
-                  Your active Revluma workspace subscription tier.
+          <div className="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-4">
+              <PlanEmblem tier={plan?.tier ?? 1} />
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2">
+                  <span className="text-[17px] font-semibold tracking-[-0.01em] text-ink">{planState === "none" || !plan ? "No plan yet" : `${plan.name} plan`}</span>
+                  <span className={copy.className}>{copy.badge}</span>
                 </p>
-              </div>
-
-              <div className="flex items-baseline gap-2 pt-1">
-                <span className="text-3xl font-extrabold text-slate-900 dark:text-white sm:text-4xl">
-                  {overviewData.priceFormatted}
-                </span>
-                <span className="ml-2 inline-flex items-center gap-1.5 rounded-lg bg-slate-200/80 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-neutral-800/80 dark:text-neutral-300">
-                  <Calendar className="h-3.5 w-3.5 text-sky-400" />
-                  Renews on {overviewData.renewalDate}
-                </span>
+                {price !== null && planState !== "none" ? (
+                  <p className="mt-1 text-[13.5px] text-ink-soft">
+                    <span className="font-semibold tabular-nums text-ink">${price}</span>/month{cycle === "yearly" ? `, billed yearly ($${price * 12})` : ", billed monthly"}
+                  </p>
+                ) : null}
+                <p className="mt-0.5 text-[13px] text-ink-muted">{statusLine}</p>
               </div>
             </div>
-
-            {/* Right Column: Action Buttons */}
-            <div className="flex flex-col gap-3 sm:flex-row lg:flex-col lg:items-end">
-              {overviewData.status !== "In Trial" && overviewData.planName === "Free Plan" ? (
-                <Button
-                  type="button"
-                  onClick={handleStartTrial}
-                  disabled={isStartingTrial}
-                  className="h-11 w-full bg-gradient-to-r from-sky-500 to-indigo-600 px-6 font-semibold text-white shadow-lg shadow-sky-500/25 transition-all hover:opacity-95 sm:w-auto"
-                >
-                  {isStartingTrial ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin text-white" />
-                      <span>Activating Trial…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="mr-2 h-4 w-4 text-sky-200" />
-                      <span>Start 14-Day Free Trial</span>
-                    </>
-                  )}
-                </Button>
+            <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
+              {planState === "trialing" || planState === "past_due" || planState === "cancelled" ? (
+                <>
+                  <Link to="/dashboard/settings/subscription" className={ui.secondaryButton}>Compare plans</Link>
+                  <button type="button" onClick={subscribe} className={ui.primaryButton}>{planState === "trialing" ? "Subscribe now" : "Resubscribe"}</button>
+                </>
+              ) : planState === "active" ? (
+                <Link to="/dashboard/settings/subscription" className={ui.secondaryButton}>Change plan</Link>
               ) : (
-                <Button
-                  type="button"
-                  onClick={() => navigate("/dashboard/settings/subscription")}
-                  className="h-11 w-full bg-sky-600 px-6 font-semibold text-white shadow-lg shadow-sky-600/20 transition-all hover:bg-sky-500 sm:w-auto"
-                >
-                  <Sparkles className="mr-2 h-4 w-4 text-sky-200" />
-                  <span>Manage Subscription</span>
-                </Button>
+                <Link to="/dashboard/settings/subscription" className={ui.primaryButton}>See plans<ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
               )}
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => navigate("/dashboard/settings/subscription")}
-                className="h-11 w-full border-slate-700 bg-slate-900/80 px-5 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white sm:w-auto"
-              >
-                <span>View All Plans</span>
-                <ChevronRight className="ml-1.5 h-4 w-4 text-slate-400" />
-              </Button>
             </div>
           </div>
         )}
-      </motion.section>
+      </section>
 
-      {/* Section 2: Usage & Limits Grid */}
-      <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, delay: 0.1 }}
-        className="space-y-4"
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-slate-900 dark:text-white">
-            Current Month Usage &amp; Limits
-          </h3>
-          <span className="text-xs text-slate-600 dark:text-neutral-400">
-            Live workspace metrics
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-          {/* Card 1: Tracked Visitors */}
-          <div className="rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/50 p-5 shadow-xl transition-colors hover:border-slate-300 dark:hover:border-neutral-700/80">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-neutral-400">
-                Tracked Visitors
-              </span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/10 text-sky-400">
-                <Activity className="h-4 w-4" />
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <SummaryCard
+          title="Payment method"
+          testId="overview-card"
+          action={<Link to="/dashboard/settings/payment-methods" className={ui.textLink}>Manage</Link>}
+        >
+          {loading ? (
+            <div className="h-10 w-full animate-pulse rounded-lg bg-skeleton" />
+          ) : state.card ? (
+            <div className="flex min-w-0 items-center gap-3.5">
+              <PaymentBrandLogo brand={state.card.brand} size="lg" />
+              <div className="min-w-0">
+                <p className="truncate text-[14px] font-semibold text-ink">{brandLabel(state.card.brand)} •••• {state.card.last4 ?? "····"}</p>
+                <p className="text-[12.5px] text-ink-muted">{formatExpiry(state.card) ? `Expires ${formatExpiry(state.card)}` : "Card on file"}</p>
               </div>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-900 dark:text-white">
-                {overviewData.trackedVisitors.used.toLocaleString()}
-              </span>
-              <span className="text-xs font-medium text-slate-600 dark:text-neutral-400">
-                / {overviewData.trackedVisitors.limit.toLocaleString()} limit
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-neutral-800">
-              <div
-                className="h-full rounded-full bg-sky-500 transition-all duration-500"
-                style={{ width: `${visitorsPercent}%` }}
-              />
-            </div>
-            <div className="mt-2 flex justify-between text-[0.7rem] text-slate-600 dark:text-neutral-400">
-              <span>{visitorsPercent}% used</span>
-              <span>{visitorsRemaining.toLocaleString()} remaining</span>
-            </div>
-          </div>
+          ) : (
+            <p className="text-[13px] leading-5 text-ink-muted">No card on file. Your card is saved securely by Paystack the first time you pay.</p>
+          )}
+        </SummaryCard>
 
-          {/* Card 2: API Requests */}
-          <div className="rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/50 p-5 shadow-xl transition-colors hover:border-slate-300 dark:hover:border-neutral-700/80">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-neutral-400">
-                API Requests
-              </span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
-                <Zap className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-900 dark:text-white">
-                {overviewData.apiRequests.used.toLocaleString()}
-              </span>
-              <span className="text-xs font-medium text-slate-600 dark:text-neutral-400">
-                / {overviewData.apiRequests.limit.toLocaleString()} limit
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-neutral-800">
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all duration-500"
-                style={{ width: `${apiPercent}%` }}
-              />
-            </div>
-            <div className="mt-2 flex justify-between text-[0.7rem] text-slate-600 dark:text-neutral-400">
-              <span>{apiPercent}% used</span>
-              <span>{apiRemaining.toLocaleString()} remaining</span>
-            </div>
-          </div>
-
-          {/* Card 3: Automated Workflows */}
-          <div className="rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/50 p-5 shadow-xl transition-colors hover:border-slate-300 dark:hover:border-neutral-700/80">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-neutral-400">
-                Automated Workflows
-              </span>
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/10 text-purple-400">
-                <Layers className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-900 dark:text-white">
-                {overviewData.workflows.used.toLocaleString()}
-              </span>
-              <span className="text-xs font-medium text-slate-600 dark:text-neutral-400">
-                / {overviewData.workflows.limit.toLocaleString()} limit
-              </span>
-            </div>
-            <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-neutral-800">
-              <div
-                className="h-full rounded-full bg-purple-500 transition-all duration-500"
-                style={{ width: `${workflowsPercent}%` }}
-              />
-            </div>
-            <div className="mt-2 flex justify-between text-[0.7rem] text-slate-600 dark:text-neutral-400">
-              <span>{workflowsPercent}% used</span>
-              <span>{workflowsRemaining.toLocaleString()} remaining</span>
-            </div>
-          </div>
-        </div>
-      </motion.section>
-
-      {/* Section 3: Quick Links / Snapshot (Split into two columns) */}
-      <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, delay: 0.2 }}
-        className="grid grid-cols-1 gap-6 md:grid-cols-2"
-      >
-        {/* Column 1: Payment Method */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/50 p-6 shadow-xl transition-colors hover:border-slate-300 dark:hover:border-neutral-700/80">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                Payment Method
-              </h3>
-              <Badge
-                variant="outline"
-                className="border-slate-700 bg-slate-800 px-2.5 py-0.5 text-xs text-slate-300"
-              >
-                Default
-              </Badge>
-            </div>
-            <p className="mt-1 text-xs text-slate-600 dark:text-neutral-400">
-              Your saved card for monthly automatic billing.
-            </p>
-
-            {overviewData.defaultCard ? (
-              <div className="mt-6 flex items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-100/60 dark:border-neutral-800/80 dark:bg-neutral-950/60 p-4">
-                <div className="flex h-11 w-14 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 dark:border-neutral-700 dark:bg-neutral-900 text-sky-500 font-bold text-sm tracking-wider">
-                  {overviewData.defaultCard.brand}
-                </div>
-                <div className="flex-1">
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {overviewData.defaultCard.brand} ending in {overviewData.defaultCard.last4}
-                  </div>
-                  <div className="text-xs text-slate-600 dark:text-neutral-400">
-                    Expires {overviewData.defaultCard.expiry} &bull; Default payment method
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-100/40 dark:border-neutral-800 dark:bg-neutral-950/40 p-6 text-center">
-                <CreditCard className="h-8 w-8 text-slate-500 mb-2" />
-                <span className="text-sm text-slate-400">
-                  No default payment method saved.
-                </span>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-6 flex items-center justify-between pt-2">
+        <SummaryCard
+          title="Latest invoice"
+          testId="overview-invoice"
+          action={<Link to="/dashboard/settings/invoices" className={ui.textLink}>View all</Link>}
+        >
+          {loading ? (
+            <div className="h-10 w-full animate-pulse rounded-lg bg-skeleton" />
+          ) : state.latest ? (
             <button
               type="button"
-              onClick={() => navigate("/dashboard/settings/payment-methods")}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 transition-colors hover:text-sky-300"
+              onClick={() => setInvoiceOpen(true)}
+              className={cn(ui.focusRing, "-m-2 flex w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl p-2 text-left transition-colors hover:bg-wash")}
+              aria-label={`Open invoice ${state.latest.number}`}
             >
-              <span>Manage all payment methods</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => navigate("/dashboard/settings/payment-methods")}
-              className="border-slate-700 bg-slate-900/80 px-4 text-xs font-medium text-slate-200 hover:bg-slate-800 hover:text-white"
-            >
-              <span>{overviewData.defaultCard ? "Edit" : "Add Method"}</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Column 2: Latest Invoice */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900/50 p-6 shadow-xl transition-colors hover:border-slate-300 dark:hover:border-neutral-700/80">
-          <div>
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                Latest Invoice
-              </h3>
-              {overviewData.latestInvoice ? (
-                <Badge className="border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-                  {overviewData.latestInvoice.status}
-                </Badge>
-              ) : null}
-            </div>
-            <p className="mt-1 text-xs text-slate-600 dark:text-neutral-400">
-              Most recent charge from Paystack for your workspace subscription.
-            </p>
-
-            {overviewData.latestInvoice ? (
-              <div className="mt-6 flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-100/60 dark:border-neutral-800/80 dark:bg-neutral-950/60 p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-100 text-slate-600 border border-slate-200 dark:bg-neutral-900 dark:text-neutral-300 dark:border-neutral-800">
-                    <FileText className="h-5 w-5 text-sky-400" />
-                  </div>
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {overviewData.latestInvoice.number}
-                    </div>
-                    <div className="text-xs text-slate-600 dark:text-neutral-400">
-                      {overviewData.latestInvoice.date} &bull; {overviewData.planName}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-base font-bold text-slate-900 dark:text-white">
-                    {overviewData.latestInvoice.amount}
-                  </div>
-                  <div className="text-[0.7rem] font-medium text-emerald-400">
-                    {overviewData.latestInvoice.status}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-100/40 dark:border-neutral-800 dark:bg-neutral-950/40 p-6 text-center">
-                <FileText className="h-8 w-8 text-slate-500 mb-2" />
-                <span className="text-sm text-slate-400">
-                  No billing history available.
+              <span className="min-w-0">
+                <span className="block truncate font-mono text-[13px] font-semibold text-ink">{state.latest.number}</span>
+                <span className="mt-0.5 flex items-center gap-2 text-[12.5px] text-ink-muted">
+                  {formatBillingDate(state.latest.issued_at)}
+                  <InvoiceStatusBadge status={state.latest.status} />
                 </span>
-              </div>
-            )}
-          </div>
-
-          <div className="mt-6 flex items-center justify-between pt-2">
-            <button
-              type="button"
-              onClick={() => navigate("/dashboard/settings/invoice-history")}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-400 transition-colors hover:text-sky-300"
-            >
-              <span>View invoice history</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="text-[15px] font-semibold tabular-nums text-ink">{formatMoney(state.latest.total, state.latest.currency)}</span>
+                <ChevronRight className="h-4 w-4 text-ink-faint" aria-hidden="true" />
+              </span>
             </button>
+          ) : (
+            <p className="text-[13px] leading-5 text-ink-muted">No invoices yet. They appear here after your first payment.</p>
+          )}
+        </SummaryCard>
+      </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleDownloadLatestInvoice}
-              disabled={isDownloading || !overviewData.latestInvoice}
-              className="border-slate-700 bg-slate-900/80 px-4 text-xs font-medium text-slate-200 hover:bg-slate-800 hover:text-white"
-            >
-              {isDownloading ? (
-                <>
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin text-sky-400" />
-                  <span>Downloading...</span>
-                </>
-              ) : (
-                <>
-                  <Download className="mr-1.5 h-3.5 w-3.5 text-sky-400" />
-                  <span>Download</span>
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-      </motion.section>
+      <InvoiceDetailDialog
+        invoice={state.latest}
+        open={invoiceOpen}
+        onOpenChange={setInvoiceOpen}
+        onPrintBlocked={() => toast.error("Allow pop-ups for Revluma to download the invoice.")}
+      />
     </div>
   );
 };

@@ -13,7 +13,7 @@ describe("settings navigation model", () => {
   it("lists only built pages, never placeholder routes", () => {
     expect(ids("owner")).toEqual([
       "profile", "notifications", "active-sessions",
-      "organization", "team", "roles", "branding", "automation", "billing",
+      "organization", "branding", "automation", "billing",
       "danger-zone",
     ]);
     for (const placeholder of ["api-keys", "webhooks", "audit-log", "security", "email", "sms", "ai"]) {
@@ -35,7 +35,7 @@ describe("settings navigation model", () => {
   it("filters by label, group and keywords, dropping empty groups", () => {
     expect(ids("owner", "invoice")).toEqual(["billing"]);
     // Danger zone matches too: its keyword is "delete workspace".
-    expect(ids("owner", "WORKSPACE")).toHaveLength(7);
+    expect(ids("owner", "WORKSPACE")).toHaveLength(5);
     expect(ids("owner", "2fa")).toEqual(["profile"]);
     expect(visibleSettingsNav("owner", "zzz")).toEqual([]);
   });
@@ -49,11 +49,14 @@ describe("settings navigation model", () => {
 
   it("builds the Settings breadcrumb trail", () => {
     expect(resolveSettingsCrumbs("/dashboard/overview")).toBeUndefined();
-    expect(resolveSettingsCrumbs("/dashboard/settings/roles")).toEqual([
+    expect(resolveSettingsCrumbs("/dashboard/settings/branding")).toEqual([
       { label: "Dashboard", to: "/dashboard/overview" },
       { label: "Settings", to: "/dashboard/settings" },
-      { label: "Roles & permissions" },
+      { label: "Branding" },
     ]);
+    // Members and roles are not offered: no menu entry claims those paths.
+    expect(findSettingsLocation("/dashboard/settings/team").item).toBeUndefined();
+    expect(findSettingsLocation("/dashboard/settings/roles").item).toBeUndefined();
     expect(resolveSettingsCrumbs("/dashboard/settings")?.at(-1)).toEqual({ label: "Settings" });
   });
 

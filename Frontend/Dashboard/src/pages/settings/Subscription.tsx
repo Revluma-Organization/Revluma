@@ -1,302 +1,315 @@
-import { FC, useState, useEffect, useCallback } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useCallback, useEffect, useState, type FC } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlertCircle, ArrowRight, Check, Loader2, LockKeyhole, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { BillingPageHeader, brandSurface, panelClass } from "@/components/billing/BillingPageHeader";
+import { PlanEmblem } from "@/components/billing/PlanEmblem";
+import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
-  Sparkles,
-  Check,
-  CreditCard,
-  Loader2,
-  ShieldCheck,
-  Circle,
-  CheckCircle2
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api";
+  ENTERPRISE_CONTACT_HREF, PLAN_CATALOG, TRIAL_DAYS, YEARLY_SAVING_LABEL, fetchSubscription, formatBillingDate,
+  fromBackendCycle, planById, planCta, planStateOf, startTrial, toBackendCycle,
+  type BillingCycle, type PlanCta as Cta, type PlanDefinition, type PlanState, type SubscriptionSummary,
+} from "@/lib/billing";
+import { settingsUi as ui } from "@/lib/settingsStyles";
+import { cn } from "@/lib/utils";
 
-export interface SubscriptionInfo {
-  planName: string;
-  status: "trial" | "active" | "past_due" | "canceled";
-  trialDaysRemaining?: number;
-  monthlyTrackedVisitorsUsed: number;
-  monthlyTrackedVisitorsLimit: number;
-  resetDate: string;
+/**
+ * Plan: the public pricing page, inside the product. Same plans, prices and
+ * Monthly / Yearly switch as the landing page (Premium raised as the
+ * recommended card, Enterprise through sales), plus where the workspace
+ * stands today and the one action that makes sense for each plan.
+ */
+
+function CycleSwitch({ cycle, onChange }: { cycle: BillingCycle; onChange: (cycle: BillingCycle) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Billing period" className="relative inline-grid grid-cols-2 rounded-full border border-line bg-wash p-1">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-[linear-gradient(180deg,#2B13CF,#1F06AC)] shadow-[0_6px_16px_-6px_rgba(31,6,172,0.55)] transition-transform duration-300 [transition-timing-function:cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+          cycle === "yearly" && "translate-x-full",
+        )}
+      />
+      {(["monthly", "yearly"] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={cycle === option}
+          onClick={() => onChange(option)}
+          className={cn(
+            ui.focusRing,
+            "relative z-10 inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-full px-5 text-[13px] font-semibold transition-colors duration-200",
+            cycle === option ? "text-white" : "text-ink-soft hover:text-ink",
+          )}
+        >
+          {option === "monthly" ? "Monthly" : "Yearly"}
+          {option === "yearly" ? (
+            <span className={cn(
+              "rounded-full px-1.5 py-px text-[10.5px] font-bold uppercase tracking-[0.04em] transition-colors",
+              cycle === "yearly" ? "bg-white/20 text-white" : "bg-success-soft text-success",
+            )}>
+              {YEARLY_SAVING_LABEL}
+            </span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
 }
 
-// Mirrors the landing page pricing (Frontend/Landing/src/content.ts PRICING)
-// and the backend PLANS in subscriptionController.js.
-const PLANS = {
-  starter: {
-    id: "starter",
-    name: "Starter",
-    monthlyPrice: 29,
-    annualTotal: 276,
-    features: [
-      { text: "1 Shopify store", isAi: false },
-      { text: "Core store intelligence", isAi: true },
-      { text: "Automated signal monitoring", isAi: true },
-      { text: "Ranked Top Priorities", isAi: true },
-      { text: "Evidence and reasoning", isAi: false },
-      { text: "Essential Rev Intelligence access", isAi: true },
-      { text: "Basic historical findings", isAi: false },
-      { text: "Standard support", isAi: false },
-    ],
-  },
-  premium: {
-    id: "premium",
-    name: "Premium",
-    monthlyPrice: 79,
-    annualTotal: 756,
-    features: [
-      { text: "Everything in Starter", isAi: false },
-      { text: "Deeper business investigations", isAi: true },
-      { text: "Higher Rev Intelligence allowance", isAi: true },
-      { text: "More extensive historical analysis", isAi: false },
-      { text: "Advanced findings and prioritisation", isAi: true },
-      { text: "More detailed evidence exploration", isAi: false },
-      { text: "Advanced business performance insights", isAi: true },
-      { text: "Priority support", isAi: false },
-    ],
-  },
+function statusLine(state: PlanState, sub: SubscriptionSummary | null): string | null {
+  if (!sub) return null;
+  const renews = formatBillingDate(sub.current_period_end);
+  const trialEnds = formatBillingDate(sub.trial_ends_at);
+  switch (state) {
+    case "trialing": return trialEnds ? `Free trial ends ${trialEnds}. Subscribe any time to keep going.` : "Free trial in progress.";
+    case "active": return renews ? `Renews ${renews}.` : "Active.";
+    case "past_due": return "Your last payment did not go through. Subscribe again to keep access.";
+    case "cancelled": return renews ? `Cancelled. Access continues until ${renews}.` : "Cancelled.";
+    default: return null;
+  }
+}
+
+const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className: string }> = {
+  trialing: { label: "Free trial", className: ui.badgeBrand },
+  active: { label: "Active", className: ui.badgeSuccess },
+  past_due: { label: "Payment due", className: ui.badgeWarning },
+  cancelled: { label: "Cancelled", className: ui.badgeNeutral },
 };
+
+function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSummary | null; loading: boolean; error: boolean; onRetry: () => void }) {
+  if (loading) {
+    return <div className={cn(panelClass, "h-[72px] animate-pulse bg-skeleton/40")} aria-busy="true" aria-label="Loading your plan" />;
+  }
+  if (error) {
+    return (
+      <div role="alert" className={cn(panelClass, "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between")}>
+        <p className="flex items-center gap-2 text-[13.5px] text-ink"><AlertCircle className="h-4 w-4 text-danger" aria-hidden="true" />We couldn't load your current plan.</p>
+        <button type="button" onClick={onRetry} className={ui.secondaryButton}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Try again</button>
+      </div>
+    );
+  }
+  const state = planStateOf(sub);
+  const plan = planById(sub?.plan);
+  if (state === "none" || !plan) {
+    return (
+      <div className={cn(panelClass, "flex items-center gap-4 px-5 py-4")} data-testid="current-plan">
+        <PlanEmblem tier={1} />
+        <div className="min-w-0">
+          <p className="text-[14px] font-semibold text-ink">No plan yet</p>
+          <p className="text-[13px] text-ink-muted">Try Starter or Premium free for {TRIAL_DAYS} days. No card needed to start.</p>
+        </div>
+      </div>
+    );
+  }
+  const badge = STATE_BADGE[state];
+  return (
+    <div className={cn(panelClass, "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between")} data-testid="current-plan">
+      <div className="flex min-w-0 items-center gap-4">
+        <PlanEmblem tier={plan.tier} />
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-ink">
+            {plan.name} plan
+            <span className="text-[12.5px] font-medium text-ink-muted">· {fromBackendCycle(sub?.billing_cycle) === "yearly" ? "Billed yearly" : "Billed monthly"}</span>
+            <span className={badge.className}>{badge.label}</span>
+          </p>
+          <p className="text-[13px] text-ink-muted">{statusLine(state, sub)}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlanPrice({ plan, cycle, featured }: { plan: PlanDefinition; cycle: BillingCycle; featured: boolean }) {
+  if (!plan.price) {
+    return (
+      <div>
+        <p className={cn("font-display text-[30px] font-semibold leading-[38px] tracking-[-0.03em]", featured ? "text-white" : "text-ink")}>Custom</p>
+        <p className={cn("mt-1 text-[12.5px]", featured ? "text-white/75" : "text-ink-muted")}>Tailored to your business</p>
+      </div>
+    );
+  }
+  const perMonth = plan.price[cycle];
+  return (
+    <div>
+      <p className="flex items-baseline gap-1">
+        <span key={`${plan.id}-${cycle}`} className={cn("font-display text-[38px] font-semibold leading-[38px] tracking-[-0.04em] tabular-nums animate-in fade-in-0 duration-300", featured ? "text-white" : "text-ink")}>
+          ${perMonth}
+        </span>
+        <span className={cn("text-[13px] font-medium", featured ? "text-white/75" : "text-ink-muted")}>/month</span>
+      </p>
+      <p className={cn("mt-1 text-[12.5px]", featured ? "text-white/75" : "text-ink-muted")}>
+        {cycle === "yearly" ? `Billed yearly · $${perMonth * 12}/year` : "Billed monthly"}
+      </p>
+    </div>
+  );
+}
+
+interface PlanCardProps {
+  plan: PlanDefinition;
+  cycle: BillingCycle;
+  cta: Cta;
+  busy: boolean;
+  onAction: (plan: PlanDefinition, cta: Cta) => void;
+}
+
+function PlanCard({ plan, cycle, cta, busy, onAction }: PlanCardProps) {
+  const featured = Boolean(plan.recommended);
+  const isCurrent = cta.kind === "current";
+  const quiet = plan.id === "enterprise" || (cta.kind === "checkout" && cta.quiet);
+  const buttonClass = cn(
+    ui.focusRing,
+    "inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13.5px] font-semibold transition-[background-color,border-color,color,filter,box-shadow] duration-200 disabled:cursor-not-allowed disabled:opacity-60",
+    featured
+      ? "bg-white text-[#1F06AC] shadow-[0_8px_20px_-8px_rgba(0,0,0,0.35)] hover:bg-white/90 focus-visible:ring-white focus-visible:ring-offset-[#3B22DF]"
+      : quiet
+        ? "border border-line-strong bg-panel text-ink hover:bg-wash"
+        : "bg-brand-strong text-white hover:brightness-110",
+    isCurrent && (featured
+      ? "bg-white/15 text-white shadow-none ring-1 ring-inset ring-white/30 hover:bg-white/15 disabled:opacity-100"
+      : "border border-line-strong bg-wash text-ink-soft hover:bg-wash hover:brightness-100 disabled:opacity-100"),
+  );
+
+  return (
+    <article
+      aria-labelledby={`plan-${plan.id}`}
+      data-testid={`plan-card-${plan.id}`}
+      className={cn(
+        "relative flex min-w-0 flex-col rounded-2xl p-6 transition-shadow duration-200",
+        featured
+          ? `${brandSurface} text-white shadow-[0_24px_48px_-20px_rgba(31,6,172,0.55)] ring-1 ring-inset ring-white/10 lg:-my-3 lg:py-9`
+          : "border border-line bg-panel shadow-[0_1px_2px_rgba(16,24,40,0.04)] hover:shadow-[0_8px_24px_-12px_rgba(16,24,40,0.18)]",
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <PlanEmblem tier={plan.tier} tone={featured ? "inverse" : plan.id === "enterprise" ? "ink" : "brand"} />
+        {featured ? (
+          <span className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] text-white ring-1 ring-inset ring-white/25">Recommended</span>
+        ) : null}
+        {isCurrent && !featured ? <span className={ui.badgeSuccess}><Check className="h-3 w-3" aria-hidden="true" />Current</span> : null}
+      </div>
+
+      <h2 id={`plan-${plan.id}`} className={cn("mt-5 text-[17px] font-semibold tracking-[-0.01em]", featured ? "text-white" : "text-ink")}>{plan.name}</h2>
+      <p className={cn("mt-1 min-h-[40px] text-[13px] leading-5", featured ? "text-white/80" : "text-ink-muted")}>{plan.description}</p>
+
+      <div className="mt-5">
+        <PlanPrice plan={plan} cycle={cycle} featured={featured} />
+      </div>
+
+      <div className="mt-6">
+        {cta.kind === "contact" ? (
+          <a href={ENTERPRISE_CONTACT_HREF} className={buttonClass}>
+            {cta.label}<ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </a>
+        ) : (
+          <button type="button" disabled={isCurrent || busy} onClick={() => onAction(plan, cta)} className={buttonClass} aria-label={isCurrent ? `${plan.name} is your current plan` : `${cta.label}, ${plan.name}`}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+            {isCurrent ? <Check className="h-4 w-4" aria-hidden="true" /> : null}
+            {cta.label}
+          </button>
+        )}
+      </div>
+
+      <div className={cn("mt-6 border-t pt-5", featured ? "border-white/15" : "border-line")}>
+        {plan.includes ? <p className={cn("mb-3 text-[12.5px] font-semibold", featured ? "text-white" : "text-ink")}>{plan.includes}</p> : null}
+        <ul className="space-y-2.5">
+          {plan.features.map((feature) => (
+            <li key={feature} className={cn("flex items-start gap-2.5 text-[13px] leading-5", featured ? "text-white/90" : "text-ink-soft")}>
+              <span className={cn(
+                "mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full",
+                featured ? "bg-white/20 text-white" : "bg-brand-soft text-brand-deeper dark:text-brand-bright",
+              )} aria-hidden="true">
+                <Check className="h-2.5 w-2.5" strokeWidth={3.2} />
+              </span>
+              {feature}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </article>
+  );
+}
 
 export const Subscription: FC = () => {
   const navigate = useNavigate();
-  
-  const [subscription, setSubscription] = useState<SubscriptionInfo | null>(null);
-  const [isLoadingSub, setIsLoadingSub] = useState<boolean>(true);
+  const [sub, setSub] = useState<SubscriptionSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [cycle, setCycle] = useState<BillingCycle>("monthly");
+  const [busyPlan, setBusyPlan] = useState<string | null>(null);
 
-  const [activePlan, setActivePlan] = useState<"starter" | "premium">("starter");
-  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
-
-  const fetchSubscription = useCallback(async () => {
-    setIsLoadingSub(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(false);
     try {
-      const res = await api.get<SubscriptionInfo>("/billing/subscription", undefined, { skipAuthRedirect: true });
-      if (res?.data?.planName) setSubscription(res.data);
-    } catch (err) {
-      console.warn("Failed to fetch subscription info:", err);
+      const next = await fetchSubscription();
+      setSub(next);
+      if (next && planStateOf(next) !== "none") setCycle(fromBackendCycle(next.billing_cycle));
+    } catch {
+      setError(true);
     } finally {
-      setIsLoadingSub(false);
+      setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchSubscription();
-  }, [fetchSubscription]);
+  useEffect(() => { void load(); }, [load]);
 
-  const usagePercent = subscription
-    ? Math.min(100, Math.round((subscription.monthlyTrackedVisitorsUsed / Math.max(1, subscription.monthlyTrackedVisitorsLimit)) * 100))
-    : 0;
-  const remainingVisitors = subscription
-    ? Math.max(0, subscription.monthlyTrackedVisitorsLimit - subscription.monthlyTrackedVisitorsUsed)
-    : 0;
-
-  // Redirect flow to Checkout page!
-  const handleUpgrade = () => {
-    navigate('/dashboard/checkout', { 
-      state: { plan: activePlan, cycle: billingCycle } 
-    });
+  const handleAction = async (plan: PlanDefinition, cta: Cta) => {
+    if (cta.kind === "checkout") {
+      navigate("/dashboard/checkout", { state: { plan: plan.id, cycle: toBackendCycle(cycle) } });
+      return;
+    }
+    if (cta.kind !== "trial" || plan.id === "enterprise") return;
+    setBusyPlan(plan.id);
+    try {
+      await startTrial(plan.id, cycle);
+      toast.success(`Your ${TRIAL_DAYS}-day ${plan.name} trial has started.`);
+      await load();
+    } catch {
+      toast.error("We couldn't start the trial. It may already have been used on this workspace.");
+    } finally {
+      setBusyPlan(null);
+    }
   };
 
-  const currentPlanData = PLANS[activePlan];
-
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-8 rounded-2xl bg-white p-6 text-slate-900 shadow-xl border border-slate-200 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100 sm:p-8">
-      
-      {/* Dashboard Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 dark:border-neutral-800 sm:flex-row sm:items-center">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-sky-600 ring-1 ring-sky-500/20 dark:bg-sky-500/10 dark:text-sky-400">
-            <CreditCard className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
-              Subscription & Plans
-            </h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">
-              Manage your subscription tier and track visitor usage.
-            </p>
-          </div>
-        </div>
+    <div className="space-y-8">
+      <BillingPageHeader
+        title="Plans"
+        description="Simple, transparent pricing. Every plan is built for Shopify and grounded in your store's evidence."
+        actions={<CycleSwitch cycle={cycle} onChange={setCycle} />}
+      />
+
+      <CurrentPlanBar sub={sub} loading={loading} error={error} onRetry={() => void load()} />
+
+      <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3 lg:gap-3 lg:py-3">
+        {PLAN_CATALOG.map((plan) => (
+          <PlanCard
+            key={plan.id}
+            plan={plan}
+            cycle={cycle}
+            cta={loading || error ? (plan.id === "enterprise" ? { kind: "contact", label: "Contact sales" } : { kind: "checkout", label: `Choose ${plan.name}` }) : planCta(plan, sub, cycle)}
+            busy={busyPlan === plan.id}
+            onAction={handleAction}
+          />
+        ))}
       </div>
 
-      {/* Usage Banner */}
-      {!isLoadingSub && subscription && (
-        <motion.section
-          initial={{ opacity: 0, y: -10 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-r from-slate-50 to-sky-50/50 p-6 shadow-sm dark:border-sky-500/30 dark:from-neutral-900 dark:to-sky-950/40 dark:shadow-xl"
-        >
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
-            <div className="space-y-3">
-              <Badge className="rounded-full border border-sky-200 bg-sky-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-sky-700 dark:border-sky-500/40 dark:bg-sky-500/20 dark:text-sky-300">
-                {subscription.status === "trial" ? "Free Trial" : subscription.planName}
-              </Badge>
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">
-                  Current Plan: {subscription.planName}
-                </h2>
-              </div>
-            </div>
-            <div className="w-full max-w-md space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-950/70 dark:shadow-inner">
-              <div className="flex items-center justify-between text-xs font-semibold">
-                <span className="text-slate-500 dark:text-neutral-400">Tracked Visitors</span>
-                <span className="font-mono text-sky-600 dark:text-sky-400">
-                  {subscription.monthlyTrackedVisitorsUsed.toLocaleString()} / {subscription.monthlyTrackedVisitorsLimit.toLocaleString()}
-                </span>
-              </div>
-              <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-neutral-800">
-                <motion.div
-                  initial={{ width: 0 }}
-                  animate={{ width: `${usagePercent}%` }}
-                  className="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 dark:from-sky-500"
-                />
-              </div>
-              <div className="text-right text-[0.7rem] text-slate-500">
-                {remainingVisitors.toLocaleString()} remaining
-              </div>
-            </div>
-          </div>
-        </motion.section>
-      )}
-
-      {/* New Upgrade UI */}
-      <div className="mx-auto max-w-xl pb-12 pt-8">
-        <div className="space-y-6 text-center">
-          
-          <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
-            Unlock your <span className="text-sky-600 dark:text-sky-500">Automation</span>
-          </h2>
-
-          {/* Plan Toggle (Starter vs Premium) */}
-          <div className="mx-auto flex w-fit rounded-full bg-slate-100 p-1 ring-1 ring-slate-200 dark:bg-neutral-900 dark:ring-neutral-800">
-            <button
-              onClick={() => setActivePlan("starter")}
-              className={`rounded-full px-6 py-2.5 text-sm font-semibold transition-all ${
-                activePlan === "starter" ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200 dark:bg-neutral-800 dark:text-white dark:ring-neutral-700" : "text-slate-500 hover:text-slate-700 dark:text-neutral-400 dark:hover:text-neutral-200"
-              }`}
-            >
-              Starter plan
-            </button>
-            <button
-              onClick={() => setActivePlan("premium")}
-              className={`flex items-center gap-2 rounded-full px-6 py-2.5 text-sm font-semibold transition-all ${
-                activePlan === "premium" ? "bg-white text-slate-900 shadow-sm ring-1 ring-slate-200 dark:bg-neutral-800 dark:text-white dark:ring-neutral-700" : "text-slate-500 hover:text-slate-700 dark:text-neutral-400 dark:hover:text-neutral-200"
-              }`}
-            >
-              Premium plan
-              <Sparkles className="h-3.5 w-3.5 text-sky-500 dark:text-sky-400" />
-            </button>
-          </div>
-
-          {/* Dynamic Feature List */}
-          <div className="px-4 py-6 text-left">
-            <AnimatePresence mode="wait">
-              <motion.ul
-                key={activePlan}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                transition={{ duration: 0.2 }}
-                className="space-y-4"
-              >
-                {currentPlanData.features.map((feature, idx) => (
-                  <li key={idx} className="flex items-center gap-3 text-sm font-medium text-slate-700 dark:text-neutral-200 sm:text-base">
-                    {feature.isAi ? (
-                      <Sparkles className="h-5 w-5 shrink-0 text-sky-500 dark:text-sky-400" />
-                    ) : (
-                      <Check className="h-5 w-5 shrink-0 text-emerald-500" />
-                    )}
-                    <span>{feature.text}</span>
-                  </li>
-                ))}
-              </motion.ul>
-            </AnimatePresence>
-          </div>
-
-          {/* Bottom Billing Box (Monthly vs Yearly Selection) */}
-          <div className="space-y-4 rounded-3xl bg-white p-4 shadow-xl ring-1 ring-slate-200 dark:bg-neutral-900 dark:ring-neutral-800">
-            <div className="grid grid-cols-2 gap-3">
-              
-              {/* Monthly Button */}
-              <button
-                onClick={() => setBillingCycle("monthly")}
-                className={`relative flex flex-col items-start rounded-2xl p-4 text-left transition-all ${
-                  billingCycle === "monthly"
-                    ? "bg-sky-50 ring-2 ring-sky-500 dark:bg-sky-500/10"
-                    : "bg-slate-50 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-neutral-950 dark:ring-neutral-800 dark:hover:bg-neutral-900"
-                }`}
-              >
-                <div className="mb-2 flex w-full items-center justify-between">
-                  <span className="text-sm font-semibold text-slate-700 dark:text-neutral-300">Monthly</span>
-                  {billingCycle === "monthly" ? (
-                    <CheckCircle2 className="h-5 w-5 text-sky-500" />
-                  ) : (
-                    <Circle className="h-5 w-5 text-slate-300 dark:text-neutral-700" />
-                  )}
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-2xl font-bold text-slate-900 dark:text-white">${currentPlanData.monthlyPrice}</span>
-                  <span className="text-xs text-slate-500 dark:text-neutral-400">/mo</span>
-                </div>
-              </button>
-
-              {/* Yearly Button */}
-              <button
-                onClick={() => setBillingCycle("annual")}
-                className={`relative flex flex-col items-start rounded-2xl p-4 text-left transition-all ${
-                  billingCycle === "annual"
-                    ? "bg-sky-50 ring-2 ring-sky-500 dark:bg-sky-500/10"
-                    : "bg-slate-50 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-neutral-950 dark:ring-neutral-800 dark:hover:bg-neutral-900"
-                }`}
-              >
-                <div className="mb-2 flex w-full items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-semibold text-slate-700 dark:text-neutral-300">Yearly</span>
-                    <Badge className="border-emerald-200 bg-emerald-100 px-1.5 py-0 text-[10px] text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-400 dark:hover:bg-emerald-500/20">
-                      -20%
-                    </Badge>
-                  </div>
-                  {billingCycle === "annual" ? (
-                    <CheckCircle2 className="h-5 w-5 text-sky-500" />
-                  ) : (
-                    <Circle className="h-5 w-5 text-slate-300 dark:text-neutral-700" />
-                  )}
-                </div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-2xl font-bold text-slate-900 dark:text-white">${currentPlanData.annualTotal}</span>
-                  <span className="text-xs text-slate-500 dark:text-neutral-400">/yr</span>
-                </div>
-              </button>
-            </div>
-
-            {/* Primary Action Button */}
-            <Button
-              type="button"
-              onClick={handleUpgrade}
-              className="h-14 w-full rounded-xl bg-sky-600 text-base font-bold text-white shadow-lg shadow-sky-600/25 transition-all hover:bg-sky-500 active:scale-[0.98]"
-            >
-              Start 7-day trial
-            </Button>
-
-            <div className="flex flex-col items-center justify-center gap-2 pt-2 text-xs text-slate-500 dark:text-neutral-500">
-              <div className="flex gap-4">
-                <button className="hover:text-slate-700 dark:hover:text-neutral-300">Restore subscription</button>
-                <button className="hover:text-slate-700 dark:hover:text-neutral-300">Terms of Service</button>
-              </div>
-              <div className="mt-1 flex items-center gap-1">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-                <span>Billed ${billingCycle === "annual" ? currentPlanData.annualTotal : currentPlanData.monthlyPrice} after trial. Cancel anytime.</span>
-              </div>
-            </div>
-
-          </div>
+      <footer className={cn(panelClass, "flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between")}>
+        <p className="flex items-start gap-2.5 text-[13px] leading-5 text-ink-soft">
+          <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+          <span>
+            {TRIAL_DAYS}-day free trial on Starter and Premium. Prices in USD, cancel any time.
+            <span className="block text-ink-muted">Payments are processed securely by Paystack; Revluma never sees your card number.</span>
+          </span>
+        </p>
+        <div className="flex shrink-0 items-center gap-1.5" aria-label="Accepted cards" role="group">
+          {(["visa", "mastercard", "verve", "amex"] as const).map((brand) => <PaymentBrandLogo key={brand} brand={brand} size="sm" labelled />)}
         </div>
-      </div>
+      </footer>
     </div>
   );
 };
 
 export default Subscription;
-      

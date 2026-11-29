@@ -7,7 +7,6 @@ const globalErrorHandler = require('./middlewares/globalHandler');
 const { apiLimiter } = require('./middlewares/rateLimiter');
 
 const authRoutes = require('./route/authRoute');
-const orgRoutes = require('./route/orgRoute');
 const adminRoutes = require('./route/adminRoute');
 const waitlistRoutes = require('./route/waitlistRoute');
 const shopifyRoutes = require('./route/shopifyRoute');
@@ -127,7 +126,6 @@ app.use('/api/', apiLimiter);
 
 // ── Routes
 app.use('/api/v1/auth', authRoutes);
-app.use('/api/v1/org', orgRoutes);
 app.use('/api/v1/admin', adminRoutes);
 app.use('/api/v1/waitlist', waitlistRoutes);
 app.use('/api/v1/shopify', shopifyRoutes);

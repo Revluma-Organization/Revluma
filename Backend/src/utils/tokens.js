@@ -19,7 +19,6 @@ const { JWT_ISSUER, JWT_AUDIENCE, ALLOWED_ALGORITHMS } = require('../middlewares
 
 const ACCESS_TOKEN_TTL  = '15m';
 const REFRESH_TOKEN_TTL = 7 * 24 * 60 * 60; // 7 days in seconds
-const INVITE_TOKEN_TTL  = 7 * 24 * 60 * 60; // 7 days in seconds
 
 /**
  * Generate a hardened access token with all required claims.
@@ -132,23 +131,6 @@ function hashRefreshToken(raw) {
 }
 
 /**
- * Generate a single-use invite token (raw + hash) with an expiry.
- */
-function generateInviteToken() {
-  const raw = crypto.randomBytes(32).toString('hex');
-  const hash = crypto.createHash('sha256').update(raw).digest('hex');
-  const expiresAt = new Date(Date.now() + INVITE_TOKEN_TTL * 1000);
-  return { raw, hash, expiresAt };
-}
-
-/**
- * Hash an invite token for database lookup.
- */
-function hashInviteToken(raw) {
-  return crypto.createHash('sha256').update(raw).digest('hex');
-}
-
-/**
  * Constant-time string comparison to prevent timing attacks.
  */
 function safeCompare(a, b) {
@@ -164,8 +146,6 @@ module.exports = {
   generateTwoFactorChallengeToken,
   verifyPasswordResetToken,
   hashRefreshToken,
-  generateInviteToken,
-  hashInviteToken,
   safeCompare,
   REFRESH_TOKEN_TTL,
 };

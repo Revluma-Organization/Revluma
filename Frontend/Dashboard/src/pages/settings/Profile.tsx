@@ -285,7 +285,7 @@ const Profile: FC = () => {
         <p role="alert" className={ui.fieldError}><AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{saveError}</p>
       ) : null}
       <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
-        <p className={ui.helper}>Shown to teammates in activity, mentions and Rev conversations.</p>
+        <p className={ui.helper}>Shown across Revluma and in your Rev conversations.</p>
         <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
           <button type="button" onClick={closeNameEditor} disabled={saving} className={ui.secondaryButton}>Cancel</button>
           <button type="submit" disabled={saving || !dirty} className={ui.primaryButton}>
@@ -329,7 +329,7 @@ const Profile: FC = () => {
         onEditPhoto={() => setPhotoOpen(true)}
       />
 
-      <ProfileSection id="profile-personal" title="Personal info" description="How you appear to your team.">
+      <ProfileSection id="profile-personal" title="Personal info" description="How you appear across Revluma.">
         <ProfileRow
           label="Name"
           testId="profile-row-name"
@@ -407,17 +407,6 @@ const Profile: FC = () => {
       </ProfileSection>
 
       <ProfileSection id="profile-account" title="Account details" description="Reference information for support and access.">
-        <ProfileRow
-          label="Permissions"
-          action={
-            <Link to="/dashboard/settings/roles" className={actionLink} aria-label="View roles and permissions">
-              View roles <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          }
-        >
-          <span className="font-medium">{role.label}</span>
-          <span className="block text-[12.5px] leading-5 text-ink-muted">{role.description}</span>
-        </ProfileRow>
         <ProfileRow label="Workspaces">
           <span className="font-medium">{workspaceName ?? "No workspace selected"}</span>
           <span className="block text-[12.5px] leading-5 text-ink-muted">

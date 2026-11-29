@@ -1,15 +1,12 @@
 import { useAuthStore } from "@/store/authStore";
 import { TwoFactorVerifyModal } from "@/components/TwoFactorVerifyModal";
-import { FC, useState, type FormEvent } from "react";
+import { FC, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowRightLeft,
   AlertTriangle,
   ShieldAlert,
   Trash2,
-  UserCheck,
   CheckCircle2,
-  AlertCircle,
   X,
   Lock,
   Loader2,
@@ -19,19 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 
-interface TransferFeedbackState {
-  type: "success" | "error" | null;
-  message: string;
-}
-
 export const DangerZone: FC = () => {
-  const [transferEmail, setTransferEmail] = useState<string>("");
-  const [transferFeedback, setTransferFeedback] = useState<TransferFeedbackState>({
-    type: null,
-    message: "",
-  });
-  const [isTransferring, setIsTransferring] = useState<boolean>(false);
-
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState<boolean>(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState<string>("");
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
@@ -41,29 +26,10 @@ export const DangerZone: FC = () => {
   
   // Modal routing states
   const [is2FAOpen, setIs2FAOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<"transfer" | "delete" | null>(null);
-  const [isTransferConfirmOpen, setIsTransferConfirmOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"delete" | null>(null);
 
   // --- THE INTERCEPTORS ---
   
-  // Intercept the Transfer Button
-  const handleInitiateTransfer = (e: FormEvent) => {
-    e.preventDefault();
-    if (!transferEmail || !transferEmail.includes("@")) {
-      setTransferFeedback({ type: "error", message: "Please enter a valid email address." });
-      return;
-    }
-    setTransferFeedback({ type: null, message: "" });
-    
-    // If 2FA is on, show 2FA modal. If off, skip straight to Confirmation!
-    if (is2FAEnabled) {
-      setPendingAction("transfer");
-      setIs2FAOpen(true);
-    } else {
-      setIsTransferConfirmOpen(true);
-    }
-  };
-
   // Intercept the Delete Button
   const handleInitiateDelete = () => {
     if (is2FAEnabled) {
@@ -79,35 +45,11 @@ export const DangerZone: FC = () => {
   // This fires when the 2FA modal says "Success!"
   const handle2FASuccess = () => {
     setIs2FAOpen(false);
-    if (pendingAction === "transfer") setIsTransferConfirmOpen(true);
     if (pendingAction === "delete") setIsDeleteModalOpen(true);
     setPendingAction(null);
   };
 
   // --- THE EXECUTORS (API CALLS) ---
-
-  // Execute the Transfer
-  const executeTransfer = async () => {
-    setIsTransferring(true);
-    try {
-      await api.post("/workspace/transfer", { email: transferEmail }, { skipAuthRedirect: true });
-      setIsTransferConfirmOpen(false); // Close the modal on success
-      setTransferFeedback({
-        type: "success",
-        message: `Ownership transfer invitation sent to ${transferEmail}.`,
-      });
-      setTransferEmail("");
-    } catch (err) {
-      console.error("Failed to initiate ownership transfer:", err);
-      setIsTransferConfirmOpen(false); // Close the modal on error too
-      setTransferFeedback({
-        type: "error",
-        message: "Failed to send transfer invitation. Please try again.",
-      });
-    } finally {
-      setIsTransferring(false);
-    }
-  };
 
   // Execute the Delete
   const handleConfirmDelete = async () => {
@@ -148,93 +90,13 @@ export const DangerZone: FC = () => {
                 Danger Zone
               </h1>
               <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">
-                Manage irreversible actions, workspace ownership transfers, and permanent data deletion.
+                Permanent, irreversible actions for this workspace.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Section 1: Transfer Ownership */}
-        <motion.section
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
-          className="rounded-2xl border border-red-200 dark:border-red-500/50 bg-white dark:bg-neutral-900/50 p-6 shadow-sm dark:shadow-lg dark:shadow-red-950/20 transition-all duration-300 hover:border-red-300 dark:hover:border-red-500 sm:p-8"
-        >
-          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-start">
-            <div className="space-y-2 md:max-w-xl">
-              <div className="flex items-center gap-2">
-                <UserCheck className="h-5 w-5 text-red-600 dark:text-red-400" />
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-white sm:text-xl">
-                  Transfer Ownership
-                </h2>
-              </div>
-              <p className="text-sm leading-relaxed text-slate-600 dark:text-neutral-400">
-                Transferring workspace ownership will grant full administrative and billing rights to another user. You will lose owner-level privileges immediately once the transfer is accepted.
-              </p>
-            </div>
-
-            <form
-              onSubmit={handleInitiateTransfer}
-              className="flex w-full flex-col gap-3 sm:flex-row md:w-auto md:min-w-[340px]"
-            >
-              <div className="flex-1">
-                <Label htmlFor="transfer-email" className="sr-only">
-                  Recipient Email
-                </Label>
-                <Input
-                  id="transfer-email"
-                  type="email"
-                  value={transferEmail}
-                  onChange={(e) => setTransferEmail(e.target.value)}
-                  placeholder="new.owner@company.com"
-                  className="h-10 w-full border-slate-300 dark:border-neutral-700 bg-white dark:bg-neutral-950/80 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-neutral-500 focus-visible:ring-red-500/50 shadow-sm"
-                  disabled={isTransferring}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={isTransferring}
-                className="h-10 whitespace-nowrap rounded-md px-5 font-semibold shadow-sm transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
-                style={{ backgroundColor: '#dc2626', color: '#ffffff', border: '1px solid #dc2626' }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#b91c1c'; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#dc2626'; }}
-              >
-                {isTransferring ? (
-                  <span className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Transferring...
-                  </span>
-                ) : "Transfer Workspace"}
-              </button>
-            </form>
-          </div>
-
-          {/* Feedback banner for transfer action */}
-          <AnimatePresence>
-            {transferFeedback.type && (
-              <motion.div
-                initial={{ opacity: 0, height: 0, marginTop: 0 }}
-                animate={{ opacity: 1, height: "auto", marginTop: 16 }}
-                exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                className={`flex items-center gap-2 rounded-lg p-3 text-sm ${
-                  transferFeedback.type === "success"
-                    ? "border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border border-red-200 dark:border-red-500/30 bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-300"
-                }`}
-              >
-                {transferFeedback.type === "success" ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                ) : (
-                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-                )}
-                <span>{transferFeedback.message}</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </motion.section>
-
-        {/* Section 2: Delete Workspace */}
+        {/* Delete Workspace (ownership transfer needs team members, which are off for now) */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}

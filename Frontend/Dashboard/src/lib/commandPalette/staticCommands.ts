@@ -186,18 +186,6 @@ function buildSettingsCommands(): PaletteCommand[] {
         close();
       },
     },
-    {
-      id: "settings-team",
-      title: "Team Members",
-      category: "settings",
-      icon: UserCircle,
-      keywords: ["team", "members", "invite", "staff", "colleagues"],
-      aliases: ["staff", "invite member"],
-      perform: ({ navigate, close }: CommandContext) => {
-        navigate("/dashboard/settings/team");
-        close();
-      },
-    },
   ];
 }
 
@@ -205,7 +193,7 @@ function buildSettingsCommands(): PaletteCommand[] {
  * Every settings page in the sidebar's Settings menu, so ⌘K reaches all of
  * them. Pages already covered by a hand-written intent above are skipped.
  */
-const HAND_WRITTEN_SETTINGS = new Set(["profile", "billing", "danger-zone", "team"]);
+const HAND_WRITTEN_SETTINGS = new Set(["profile", "billing", "danger-zone"]);
 function buildSettingsPageCommands(): PaletteCommand[] {
   return SETTINGS_NAV.flatMap((group) => group.items)
     .filter((item) => !HAND_WRITTEN_SETTINGS.has(item.id))

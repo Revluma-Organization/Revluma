@@ -6,7 +6,6 @@ import {
   Mail,
   Smartphone,
   ShieldAlert,
-  Users,
   CreditCard,
   BarChart3,
   CheckCircle2,
@@ -45,26 +44,6 @@ const NOTIFICATION_ITEMS: NotificationItem[] = [
     description:
       "Warnings when API keys, webhook signing secrets, or tokens are nearing expiration.",
     isEssential: true,
-  },
-
-  // Team & Workspace
-  {
-    id: "new-team-members",
-    categoryGroup: "Team & Workspace",
-    categoryGroupIcon: <Users className="h-4 w-4 text-sky-400" />,
-    title: "New Team Members",
-    description:
-      "Notifications when a staff member accepts an invitation or leaves your workspace.",
-    isEssential: false,
-  },
-  {
-    id: "role-permission-updates",
-    categoryGroup: "Team & Workspace",
-    categoryGroupIcon: <Users className="h-4 w-4 text-sky-400" />,
-    title: "Role Permission Updates",
-    description:
-      "Alerts when your workspace access tier or administrative privileges are modified.",
-    isEssential: false,
   },
 
   // Billing & Subscription
@@ -145,8 +124,6 @@ export const Notifications: FC = () => {
   >({
     "security-alerts": true,
     "api-expiration": true,
-    "new-team-members": true,
-    "role-permission-updates": false,
     "invoice-receipts": true,
     "usage-limits": true,
     "weekly-reports": true,
@@ -158,8 +135,6 @@ export const Notifications: FC = () => {
   >({
     "security-alerts": true,
     "api-expiration": true,
-    "new-team-members": true,
-    "role-permission-updates": true,
     "invoice-receipts": true,
     "usage-limits": true,
     "weekly-reports": true,

@@ -69,10 +69,10 @@ export interface RoleMeta {
 export function roleMetaFor(role: string | null | undefined): RoleMeta {
   const normalized = (role ?? "").trim().toLowerCase();
   if (normalized === "owner") {
-    return { role: "owner", label: "Owner", description: "Full control of the workspace, billing and members." };
+    return { role: "owner", label: "Owner", description: "Full control of the workspace and billing." };
   }
   if (normalized === "admin") {
-    return { role: "admin", label: "Admin", description: "Can manage members, integrations and workspace settings." };
+    return { role: "admin", label: "Admin", description: "Can manage integrations and workspace settings." };
   }
   return { role: "member", label: "Member", description: "Ask a workspace owner if you need a different role." };
 }

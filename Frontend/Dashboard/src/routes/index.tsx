@@ -8,17 +8,13 @@ import Customers from "../pages/Customers";
 import NotFound from "../pages/NotFound";
 import PlaceholderPage from "../pages/PlaceholderPage";
 import Checkout from "../pages/Checkout";
-import AcceptInvite from "../pages/auth/AcceptInvite";
 
 
 // Settings Pages
 import SettingsLayout, { SettingsIndex } from "../pages/settings/SettingsLayout";
 import Profile from "../pages/settings/Profile";
-import TeamManagement from "../pages/settings/TeamManagement";
 import DangerZone from "../pages/settings/DangerZone";
 import Organization from "../pages/settings/Organization";
-import TeamMembers from "../pages/settings/TeamMembers";
-import RolesPermissions from "../pages/settings/RolesPermissions";
 import Branding from "../pages/settings/Branding";
 import Notifications from "../pages/settings/Notifications";
 import ActiveSessions from "../pages/settings/ActiveSessions";
@@ -33,7 +29,6 @@ export function DashboardRoutes() {
   return (
     <Routes>
       <Route path="checkout" element={<Checkout />} />
-      <Route path="/auth/accept-invite" element={<AcceptInvite />} />
       <Route element={<DashboardLayout />}>
         <Route index element={<Navigate to="/dashboard/overview" replace />} />
         <Route path="overview"      element={<Overview />} />
@@ -60,8 +55,9 @@ export function DashboardRoutes() {
           
           {/* Workspace */}
           <Route path="organization" element={<Organization />} />
-          <Route path="team" element={<TeamMembers />} />
-          <Route path="roles" element={<RolesPermissions />} />
+          {/* Members and roles are not offered yet; old links land on Settings. */}
+          <Route path="team" element={<Navigate to="/dashboard/settings" replace />} />
+          <Route path="roles" element={<Navigate to="/dashboard/settings" replace />} />
           <Route path="branding" element={<Branding />} />
           
           {/* Billing */}

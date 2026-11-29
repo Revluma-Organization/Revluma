@@ -174,7 +174,7 @@ export const Organization: FC = () => {
               Workspace Logo
             </h2>
             <p className="text-sm text-slate-600 dark:text-neutral-400">
-              This logo will be displayed across dashboard reports, customer communications, and member invites.
+              This logo will be displayed across dashboard reports and customer communications.
             </p>
           </div>
 
