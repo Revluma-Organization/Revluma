@@ -8,7 +8,6 @@ const adminSyncCoverageController = require('../controller/adminSyncCoverageCont
 const adminUniversalCoverageController = require('../controller/adminUniversalCoverageController');
 const adminSchemaDriftController = require('../controller/adminSchemaDriftController');
 const adminReconciliationController = require('../controller/adminReconciliationController');
-const adminStoreLeakCheckController = require('../controller/adminStoreLeakCheckController');
 const { requireAdminKey } = require('../middlewares/adminAuth');
 
 // All admin routes require a valid admin key
@@ -55,9 +54,5 @@ router.get('/shopify/stores/:storeId/schema-drift', adminSchemaDriftController.g
 
 // Read-only source-vs-database reconciliation diagnostics (admin-only).
 router.get('/shopify/stores/:storeId/reconciliation', adminReconciliationController.getShopifyStoreReconciliation);
-
-// Internal prospecting aid: reads a Shopify store's PUBLIC storefront data and
-// drafts a value-first outreach message. Never touches our own merchants' data.
-router.post('/store-leak-check', adminStoreLeakCheckController.checkStore);
 
 module.exports = router;

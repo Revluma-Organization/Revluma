@@ -2,5 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /dashboard/
 Disallow: /auth/
-Disallow: /internal/
 Sitemap: https://getrevluma.com/sitemap.xml
