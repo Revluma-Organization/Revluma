@@ -69,8 +69,10 @@ Use that reference to correlate `shopify_callback_stage`,
 `shopify_callback_failed`, and token-exchange events in the backend logs. These
 events intentionally omit the authorization code, HMAC, state cookie, and
 access token.
-- `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, and
-  `SENDGRID_WEBHOOK_VERIFICATION_KEY`.
+- Email (see "Email delivery" below): `RESEND_API_KEY` and `EMAIL_FROM`, plus
+  `RESEND_WEBHOOK_SECRET` for cart-recovery delivery tracking. The SendGrid
+  variables (`SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`,
+  `SENDGRID_WEBHOOK_VERIFICATION_KEY`) are only needed as a fallback.
 - `BETA_AUTOMATION_KILL_SWITCH=true` for the initial deployment.
 - `REDIS_URL`, or the existing `REDIS_HOST` configuration, is required before
   the global beta action switch is deliberately set to `false`.
@@ -89,7 +91,7 @@ Sign in with Apple (optional; the Apple button stays hidden until it is set):
      and the return URL `https://getrevluma.com/auth/login` (or the
      `APPLE_REDIRECT_URI` value). Apple does not accept `localhost`.
   4. For emails to reach Hide My Email addresses, register the SendGrid
-     sending domain (`SENDGRID_FROM_EMAIL`'s domain) under
+     sending domain (`getrevluma.com`, the domain in `EMAIL_FROM`) under
      "Sign in with Apple for Email Communication" and pass SPF/DKIM.
 - No private key is required: the site uses Apple JS in popup mode and the
   backend verifies the identity token against Apple's public keys
@@ -105,6 +107,33 @@ amount and currency the server initiated before a plan is activated.
 Optional services retain their existing Paystack, Cloudinary, WooCommerce,
 logging, and scheduler interval variables. Redis remains optional only while
 real beta actions are globally disabled or for a single-process local setup.
+
+## Email delivery
+
+Every email (sign-up codes, password resets, security alerts, waitlist mail and
+cart recovery) goes through `src/utils/mailer.js`.
+
+| Variable | Example | Purpose |
+|---|---|---|
+| `RESEND_API_KEY` | `re_...` | Resend API key with sending access to `getrevluma.com`. |
+| `EMAIL_FROM` | `Revluma <hello@getrevluma.com>` | Sender for Resend. The domain must be verified in Resend. |
+| `EMAIL_REPLY_TO` | `support@getrevluma.com` | Optional reply-to address. Without it, replies go to `EMAIL_FROM`. |
+| `RESEND_WEBHOOK_SECRET` | `whsec_...` | Signing secret of the Resend webhook pointed at `/api/v1/message-webhooks/resend`. Needed only for cart-recovery delivery tracking. |
+
+- When `RESEND_API_KEY` and `EMAIL_FROM` are both set, Resend sends first.
+  If a Resend call fails and `SENDGRID_API_KEY` plus `SENDGRID_FROM_EMAIL` are
+  set, the same message is retried through SendGrid from `SENDGRID_FROM_EMAIL`
+  and an `email_provider_fallback` warning is logged.
+- Until the Resend variables are set, SendGrid is used exactly as before.
+- Resend's open and click tracking stay off for the domain: security links are
+  single-use and must not be rewritten.
+- Cart-recovery sends carry `sequence_send_id` and `action_key` tags so webhook
+  events find their send, and an `Idempotency-Key` of
+  `recovery-<sequence_send_id>` so a retry never reaches a shopper twice.
+- Receiving mail for `hello@`, `support@` and `security@getrevluma.com` is
+  handled by Cloudflare Email Routing, not by this backend. Resend's DNS
+  records live on `resend._domainkey`, `send` and `rsend`, so they do not
+  touch the routing MX records.
 
 ## Database migrations
 

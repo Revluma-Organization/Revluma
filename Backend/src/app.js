@@ -25,6 +25,7 @@ const memoryRoutes        = require("./route/memoryRoute");
 const internalRoutes      = require('./route/internalRoute');
 const commerceWebhookRoute = require('./route/commerceWebhookRoute');
 const messageWebhookRoute = require('./route/messageWebhookRoute');
+const { missingAutomationEmailConfig } = require('./utils/mailer');
 const commerceActionRoutes = require('./route/commerceActionRoute');
 const merchantCapabilityRoutes = require('./route/merchantCapabilityRoute');
 const subscriptionController = require('./controller/subscriptionController');
@@ -198,13 +199,11 @@ app.get('/ready', async (req, res) => {
     'SHOPIFY_API_SECRET',
     'SHOPIFY_REDIRECT_URI',
     'SHOPIFY_TOKEN_ENCRYPTION_KEY',
-    'SENDGRID_API_KEY',
-    'SENDGRID_FROM_EMAIL',
-    'SENDGRID_WEBHOOK_VERIFICATION_KEY',
   ];
+  // Email can come from Resend or SendGrid; ask only for what is still missing.
   const automationConfigMissing = requiredAutomationConfig.filter(
     (name) => !String(process.env[name] || '').trim()
-  );
+  ).concat(missingAutomationEmailConfig());
   const redisConfigured = Boolean(process.env.REDIS_URL || process.env.REDIS_HOST);
   const automationReady = automationEnabled &&
     automationConfigMissing.length === 0 &&

@@ -35,6 +35,68 @@ function verifySendGridSignature(rawBody, signature, timestamp, verificationKey)
   }
 }
 
+// Resend signs webhooks with Svix / Standard Webhooks: base64 HMAC-SHA256 over
+// "<id>.<timestamp>.<raw body>" using the bytes after "whsec_". The signature
+// header lists one or more "v1,<signature>" values separated by spaces.
+const RESEND_TOLERANCE_SECONDS = 5 * 60;
+
+function verifyResendSignature(rawBody, { id, timestamp, signature } = {}, secret, now = Date.now()) {
+  if (!rawBody || !id || !timestamp || !signature || !secret) return false;
+  const seconds = Number(timestamp);
+  if (!Number.isFinite(seconds) || Math.abs(now / 1000 - seconds) > RESEND_TOLERANCE_SECONDS) return false;
+  let key;
+  try {
+    key = Buffer.from(String(secret).replace(/^whsec_/, ''), 'base64');
+  } catch {
+    return false;
+  }
+  if (!key.length) return false;
+  const expected = crypto
+    .createHmac('sha256', key)
+    .update(Buffer.concat([Buffer.from(`${id}.${timestamp}.`, 'utf8'), rawBody]))
+    .digest('base64');
+  return String(signature)
+    .split(' ')
+    .map((entry) => entry.split(','))
+    .some(([version, value]) => version === 'v1' && safeCompare(value, expected));
+}
+
+// Resend event names mapped onto the provider-neutral names canonicalEvent
+// understands. "email.delivery_delayed" is a temporary retry, not a failure,
+// so it is deliberately left unmapped and ignored.
+const RESEND_EVENTS = {
+  'email.sent': 'processed',
+  'email.delivered': 'delivered',
+  'email.opened': 'opened',
+  'email.clicked': 'clicked',
+  'email.bounced': 'bounce',
+  'email.failed': 'dropped',
+  'email.suppressed': 'dropped',
+  'email.complained': 'spamreport',
+};
+
+function resendTag(tags, name) {
+  if (Array.isArray(tags)) return tags.find((tag) => tag?.name === name)?.value;
+  return tags && typeof tags === 'object' ? tags[name] : undefined;
+}
+
+/**
+ * Reshape one Resend webhook body into the payload recordMessageEvent reads.
+ * Returns null for events Revluma does not track (delays, contacts, domains).
+ */
+function normalizeResendEvent(payload, eventId) {
+  const event = RESEND_EVENTS[payload?.type];
+  if (!event) return null;
+  const data = payload?.data && typeof payload.data === 'object' ? payload.data : {};
+  return {
+    event,
+    sequence_send_id: resendTag(data.tags, 'sequence_send_id') || undefined,
+    external_message_id: data.email_id || undefined,
+    external_event_id: eventId ? `resend:${eventId}` : undefined,
+    occurred_at: payload?.created_at || data.created_at,
+  };
+}
+
 function canonicalEvent(provider, payload) {
   const event = payload.event || payload.type || payload.event_type;
   const mapping = {
@@ -128,8 +190,10 @@ async function recordMessageEvents({ provider, payloads }) {
 
 module.exports = {
   canonicalEvent,
+  normalizeResendEvent,
   recordMessageEvent,
   recordMessageEvents,
+  verifyResendSignature,
   verifySendGridSignature,
   verifySignature,
 };
