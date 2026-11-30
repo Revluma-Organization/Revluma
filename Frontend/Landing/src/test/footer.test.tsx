@@ -59,7 +59,7 @@ describe("Footer", () => {
       "Sign in": DEFAULT_CONFIG.signInHref,
       "Founding Merchants": DEFAULT_CONFIG.joinHref,
       FAQ: "#faq",
-      "Contact us": "mailto:hello@revluma.com",
+      "Contact us": "mailto:hello@getrevluma.com",
       "Privacy Policy": "/pages/privacyPolicy",
       "Terms of Service": "/pages/termsOfService",
     });

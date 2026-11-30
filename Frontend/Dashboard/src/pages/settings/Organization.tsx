@@ -266,7 +266,7 @@ export const Organization: FC = () => {
               </Label>
               <div className="flex h-11 w-full overflow-hidden rounded-lg border border-slate-300 bg-white dark:border-neutral-700 dark:bg-neutral-950/80 transition-all focus-within:border-sky-500 focus-within:ring-1 focus-within:ring-sky-500/30">
                 <span className="flex select-none items-center border-r border-slate-200 bg-slate-100 dark:border-neutral-800 dark:bg-neutral-900/80 px-3 font-mono text-sm text-slate-500 dark:text-neutral-400 sm:px-4">
-                  revluma.com/
+                  getrevluma.com/
                 </span>
                 <input
                   id="org-slug"

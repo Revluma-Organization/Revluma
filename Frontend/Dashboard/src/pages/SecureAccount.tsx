@@ -87,7 +87,7 @@ function Shell({ children }: { children: ReactNode }) {
         {children}
         <p className="mt-6 px-1 text-[12px] leading-5 text-ink-muted">
           Revluma will never ask for your password, a 2-step code or payment details by email. When in doubt, type
-          revluma.vercel.app into your browser yourself instead of following a link.
+          getrevluma.com into your browser yourself instead of following a link.
         </p>
       </div>
     </main>

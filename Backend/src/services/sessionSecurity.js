@@ -86,7 +86,7 @@ function createSessionSecurity({
   logger = null,
   geolocate = async () => ({ city: null, region: null, country: null, countryCode: null }),
   generateRefreshToken,
-  frontendUrl = process.env.FRONTEND_URL || 'https://revluma.vercel.app',
+  frontendUrl = process.env.FRONTEND_URL || 'https://getrevluma.com',
   now = () => Date.now(),
   defer = (task) => setImmediate(task),
 } = {}) {

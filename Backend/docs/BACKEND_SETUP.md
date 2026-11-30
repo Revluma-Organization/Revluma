@@ -85,8 +85,8 @@ Sign in with Apple (optional; the Apple button stays hidden until it is set):
   1. Create or reuse an App ID with the "Sign in with Apple" capability.
   2. Create a Services ID, enable "Sign in with Apple", and set it up with
      that App ID as the primary.
-  3. Under the Services ID's website URLs, add the domain `revluma.vercel.app`
-     and the return URL `https://revluma.vercel.app/auth/login` (or the
+  3. Under the Services ID's website URLs, add the domain `getrevluma.com`
+     and the return URL `https://getrevluma.com/auth/login` (or the
      `APPLE_REDIRECT_URI` value). Apple does not accept `localhost`.
   4. For emails to reach Hide My Email addresses, register the SendGrid
      sending domain (`SENDGRID_FROM_EMAIL`'s domain) under

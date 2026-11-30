@@ -25,7 +25,7 @@ export interface PlanDefinition {
   recommended?: boolean;
 }
 
-export const ENTERPRISE_CONTACT_HREF = "mailto:hello@revluma.com?subject=Revluma%20Enterprise";
+export const ENTERPRISE_CONTACT_HREF = "mailto:hello@getrevluma.com?subject=Revluma%20Enterprise";
 export const TRIAL_DAYS = 7;
 export const YEARLY_SAVING_LABEL = "Save 20%";
 

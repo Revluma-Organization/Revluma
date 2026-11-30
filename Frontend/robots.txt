@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /dashboard/
 Disallow: /auth/
-Sitemap: https://revluma.vercel.app/sitemap.xml
+Sitemap: https://getrevluma.com/sitemap.xml
