@@ -511,7 +511,7 @@ exports.login = async (req, res, next) => {
 
     // ── Account status check ──────────────────────────────────────────────────
     if (user.status === 'suspended') {
-      return res.status(403).json({ success: false, error: 'Account suspended. Contact support.' });
+      return res.status(403).json({ success: false, error: 'Account suspended. Contact support@getrevluma.com.' });
     }
     if (user.status === 'deleted') {
       return res.status(403).json({ success: false, error: 'Account not found.' });

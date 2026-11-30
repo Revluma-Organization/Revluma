@@ -70,7 +70,7 @@
             <p id="error-detail" role="alert">We could not verify your payment.</p>
             <div class="result-actions">
               <a href="/auth/choose-plan.html" class="btn-primary">Try Again <span class="rv-chip" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg></span></a>
-              <a href="mailto:hello@getrevluma.com?subject=Revluma%20payment" class="btn-secondary">Contact Support</a>
+              <a href="mailto:support@getrevluma.com?subject=Revluma%20payment" class="btn-secondary">Contact Support</a>
             </div>
           </div>
         </div>
@@ -139,10 +139,10 @@
           setTimeout(() => { document.getElementById('progress-bar').style.width = '100%'; }, 100);
           setTimeout(() => { window.location.href = '/dashboard/overview'; }, 3200);
         } else {
-          showError(data.error || 'Payment could not be verified. If you were charged, contact support and we will sort it out.');
+          showError(data.error || 'Payment could not be verified. If you were charged, email support@getrevluma.com and we will sort it out.');
         }
       } catch (err) {
-        showError('We lost the connection while checking your payment. If you were charged, your plan will still be confirmed. Refresh this page or contact support.');
+        showError('We lost the connection while checking your payment. If you were charged, your plan will still be confirmed. Refresh this page or email support@getrevluma.com.');
       }
     }
 
