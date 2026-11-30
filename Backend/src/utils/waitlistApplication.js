@@ -229,8 +229,6 @@ function stepColumns(step, data) {
     price_willingness: data.price_willingness,
     valuable_capabilities: data.capabilities,
     founding_interest: data.founding_interest,
-    // Kept in step with the legacy beta flag read by the lead dashboard.
-    interested_in_beta: data.founding_interest !== 'not_now',
   };
 }
 

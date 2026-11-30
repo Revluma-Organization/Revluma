@@ -208,16 +208,10 @@ exports.start = async (req, res, next) => {
         data: {
           id: crypto.randomUUID(),
           ...wl.stepColumns(1, data),
-          // Legacy NOT NULL profile columns this application does not collect.
-          industry: '',
-          country: '',
-          biggest_challenge: '',
           status: 'in_progress',
           current_step: 2,
           referred_by_code: referredBy,
           referral_count: 0,
-          lead_score: 0,
-          interested_in_beta: true,
           is_founding_member: false,
           welcome_email_sent: false,
           resume_token_hash: wl.hashToken(token),

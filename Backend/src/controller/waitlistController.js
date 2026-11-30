@@ -83,20 +83,20 @@ exports.checkReferralCode = async (req, res) => {
 
 exports.getWaitlistStats = async (req, res, next) => {
   try {
-    const stats = await prisma.waitlist_users.aggregate({
-      _count: true,
-      _avg: { lead_score: true },
-    });
+    const [total, submitted] = await Promise.all([
+      prisma.waitlist_users.count(),
+      prisma.waitlist_users.count({ where: { status: 'submitted' } }),
+    ]);
 
-    const topLeads = await prisma.waitlist_users.findMany({
+    // Most recent submitted applications, newest place in the queue first.
+    const latest = await prisma.waitlist_users.findMany({
       where: { status: 'submitted' },
-      orderBy: { lead_score: 'desc' },
+      orderBy: { waitlist_position: 'desc' },
       take: 10,
       select: {
         id: true,
         full_name: true,
         company_name: true,
-        lead_score: true,
         waitlist_position: true,
         referral_count: true,
         is_founding_member: true,
@@ -106,9 +106,9 @@ exports.getWaitlistStats = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: {
-        total_waitlist_count: stats._count,
-        average_lead_score: Math.round(stats._avg.lead_score || 0),
-        top_leads: topLeads,
+        total_waitlist_count: total,
+        submitted_count: submitted,
+        latest_applications: latest,
       },
     });
   } catch (error) {
