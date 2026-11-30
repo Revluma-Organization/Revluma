@@ -97,8 +97,8 @@ const row = {
 };
 assert.equal(row.company_name, 'Ada Threads');
 assert.equal(row.monthly_order_volume, '101_500');
-assert.equal(row.interested_in_beta, true);
-assert.equal(wl.stepColumns(3, { ...step3, founding_interest: 'not_now' }).interested_in_beta, false);
+assert.equal(row.founding_interest, step3.founding_interest);
+assert.equal('interested_in_beta' in row, false, 'legacy beta flag is no longer written');
 assert.equal(wl.firstIncompleteStep(row), null);
 assert.equal(wl.firstIncompleteStep({ ...row, problem_discovery: null }), 2);
 assert.equal(wl.firstIncompleteStep({ ...row, store_age: null }), 1);

@@ -203,37 +203,14 @@ model waitlist_users {
   full_name                  String
   work_email                 String    @unique
   phone_number               String?
-  twitter_handle             String?
-  tiktok_handle              String?
-  instagram_handle           String?
   /// Brand / store name.
   company_name               String
-  website_url                String?
   /// Normalised Shopify store address (https://host).
   store_url                  String?
-  industry                   String    @default("")
-  country                    String    @default("")
-  state_region               String?
-  team_size                  String?
-  monthly_revenue_range      String?
   /// Monthly orders range key (0_20, 21_100, 101_500, 501_2000, 2000_plus).
   monthly_order_volume       String?
-  ecommerce_platform         String?
-  email_platform             String?
-  analytics_platform         String?
-  support_platform           String?
-  ad_platform                String?
-  primary_goal               String?
-  biggest_challenge          String    @default("")
-  current_churn_problem      Boolean?  @default(false)
-  abandoned_cart_problem     Boolean?  @default(false)
-  retention_problem          Boolean?  @default(false)
-  revenue_visibility_problem Boolean?  @default(false)
-  why_join_waitlist          String?
-  interested_in_beta         Boolean?  @default(true)
   /// Place in the review queue, assigned when the application is submitted.
   waitlist_position          Int?
-  lead_score                 Int?      @default(0)
   /// in_progress | submitted | reviewed | accepted | rejected
   status                     String    @default("in_progress")
   welcome_email_sent         Boolean?  @default(false)
@@ -264,10 +241,7 @@ model waitlist_users {
   resume_code_attempts       Int       @default(0) @db.SmallInt
   start_key_hash             String?   @unique
 
-  @@index([country], map: "idx_waitlist_country")
   @@index([work_email], map: "idx_waitlist_email")
-  @@index([industry], map: "idx_waitlist_industry")
-  @@index([lead_score], map: "idx_waitlist_lead_score")
   @@index([waitlist_position], map: "idx_waitlist_position")
   @@index([status], map: "idx_waitlist_status")
 }
