@@ -5,6 +5,12 @@
   "cleanUrls": true,
   "redirects": [
     {
+      "source": "/:path*",
+      "has": [{ "type": "host", "value": "revluma.vercel.app" }],
+      "destination": "https://getrevluma.com/:path*?moved=1",
+      "permanent": true
+    },
+    {
       "source": "/company/about.html",
       "destination": "/",
       "permanent": true
