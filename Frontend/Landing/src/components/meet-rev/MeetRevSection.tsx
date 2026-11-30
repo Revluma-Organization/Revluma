@@ -704,7 +704,7 @@ export function MeetRevSection({ id }: { id?: string }) {
           </p>
           <h2
             id="mr-title"
-            className="fx-up mt-4 font-headline text-[clamp(1.6rem,6vw,2.1rem)] font-black leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2rem,3.6vw,2.6rem)]"
+            className="fx-up mt-4 font-headline text-[clamp(1.6rem,6vw,2.1rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2rem,3.6vw,2.6rem)]"
             style={vars({ "--i": 1 })}
           >
             <span className="block">{MEET_REV.headline.lead}</span>

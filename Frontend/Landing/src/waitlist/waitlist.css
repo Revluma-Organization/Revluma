@@ -51,7 +51,7 @@
   --wl-glow: rgba(116, 96, 255, 0.12);
   --wl-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --wl-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --wl-headline: "Arial Black", "Archivo Black", "Arial Bold", Gadget, "Helvetica Neue", Arial, sans-serif;
+  --wl-headline: "Schibsted Grotesk Variable", "Schibsted Grotesk", "Helvetica Neue", Arial, system-ui, sans-serif;
 
   position: relative;
   isolation: isolate;
@@ -316,7 +316,7 @@ html.dark .wl {
 }
 .wl-h1 {
   font-family: var(--wl-headline);
-  font-weight: 900;
+  font-weight: 700;
   font-synthesis: none;
   font-size: clamp(1.7rem, 5.4vw, 2.5rem);
   line-height: 1.08;
@@ -526,7 +526,7 @@ html.dark .wl-pass {
   gap: 8px;
   font-family: var(--wl-headline);
   font-size: 19px;
-  font-weight: 900;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 .wl-pass__label svg {
@@ -870,7 +870,7 @@ button.wl-rail__btn:hover:not(:disabled) {
 .wl-step__title {
   margin-top: 14px !important;
   font-family: var(--wl-headline);
-  font-weight: 900;
+  font-weight: 700;
   font-synthesis: none;
   font-size: 23px;
   line-height: 1.12;
@@ -1932,7 +1932,7 @@ html.dark .wl-choice.is-selected .wl-choice__mark--radio::after {
 }
 .wl-done__title {
   font-family: var(--wl-headline);
-  font-weight: 900;
+  font-weight: 700;
   font-synthesis: none;
   font-size: 25px;
   line-height: 1.15;

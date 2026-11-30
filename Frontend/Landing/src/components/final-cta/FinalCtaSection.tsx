@@ -23,7 +23,7 @@ export function FinalCtaSection({ id }: { id?: string }) {
       <div ref={wrap} className="relative mx-auto flex max-w-5xl flex-col items-center px-5 text-center sm:px-8">
         <h2
           id="fc-title"
-          className="fx-up font-headline text-[clamp(1.75rem,6.4vw,2.3rem)] font-black leading-[1.06] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2.2rem,3.8vw,2.9rem)]"
+          className="fx-up font-headline text-[clamp(1.75rem,6.4vw,2.3rem)] font-bold leading-[1.06] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2.2rem,3.8vw,2.9rem)]"
           style={vars({ "--i": 0 })}
         >
           <span className="block">{FINAL_CTA.headline.lead}</span>

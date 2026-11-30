@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "@/App";
@@ -78,6 +80,30 @@ describe("Landing hero", () => {
     expect(document.getElementById("mobile-menu")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(document.getElementById("mobile-menu")).not.toBeInTheDocument();
+  });
+
+  it("closes the mobile menu on a tap outside it, but not on a tap inside it", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Open menu" }));
+    const menu = document.getElementById("mobile-menu")!;
+    await user.pointer({ keys: "[MouseLeft]", target: menu });
+    expect(document.getElementById("mobile-menu")).toBeInTheDocument();
+    await user.pointer({ keys: "[MouseLeft]", target: document.body });
+    expect(document.getElementById("mobile-menu")).not.toBeInTheDocument();
+  });
+
+  // Regression: off-screen sections pause their animations. The nav lives in
+  // the hero's root, so once the hero scrolled away the menu's entrance
+  // animation was frozen at its first frame (opacity 0) and the menu button
+  // opened an invisible menu.
+  it("keeps the pinned nav and its menu out of the off-screen animation pause", () => {
+    render(<App />);
+    expect(document.querySelector("[data-rl-pinned]")?.querySelector("nav[aria-label='Primary']")).not.toBeNull();
+    const css = readFileSync(resolve(__dirname, "../motion/motion-system.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const pause = css.match(/:host\(\[data-rl-off\]\)[^{]*\{[^}]*paused[^}]*\}/);
+    expect(pause?.[0]).toContain(":not([data-rl-pinned])");
+    expect(pause?.[0]).toContain(":not([data-rl-pinned] *)");
   });
 
   it("labels the illustration and marks its demo content as a sample", () => {

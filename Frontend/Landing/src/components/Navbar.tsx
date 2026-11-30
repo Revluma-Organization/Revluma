@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import icon from "@/assets/revluma-icon.png";
 import { CTA } from "@/content";
@@ -23,19 +23,28 @@ const ON_DARK_FOCUS = "focus-visible:outline-white";
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
+  const layer = useRef<HTMLDivElement>(null);
   const { navLinks, signInHref, joinHref, onJoin } = useLandingConfig();
   const textLinks = [...navLinks, { label: "Sign In", href: signInHref }];
 
-  // Close the mobile menu on Escape and when the viewport grows to desktop.
+  // Close the mobile menu on Escape, on a tap anywhere outside the nav and
+  // menu, and when the viewport grows to desktop. The tap test reads the
+  // composed path, so it works from inside the embed's shadow root.
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    const onPointer = (event: PointerEvent) => {
+      const el = layer.current;
+      if (el && !event.composedPath().some((node) => node instanceof Node && el.contains(node) && node !== el)) setOpen(false);
+    };
     const media = window.matchMedia("(min-width: 1024px)");
     const onResize = () => media.matches && setOpen(false);
     window.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
     media.addEventListener("change", onResize);
     return () => {
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
       media.removeEventListener("change", onResize);
     };
   }, [open]);
@@ -43,7 +52,7 @@ export function Navbar() {
   return (
     <header className="relative h-20 lg:h-[clamp(4rem,9svh,5rem)]">
       <div className="rl-progress" aria-hidden="true" />
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-40 px-4 sm:px-8">
+      <div ref={layer} data-rl-pinned className="pointer-events-none fixed inset-x-0 top-0 z-40 px-4 sm:px-8">
         <div className="mx-auto flex h-20 max-w-page items-center justify-center lg:h-[clamp(4rem,9svh,5rem)]">
           <nav
             aria-label="Primary"
