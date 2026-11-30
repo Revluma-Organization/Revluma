@@ -228,6 +228,7 @@ INTENT_SOCIAL = "social"
 INTENT_KNOWLEDGE = "knowledge"
 INTENT_CLARIFY = "clarify"
 INTENT_UNSUPPORTED = "unsupported_question"
+INTENT_STOREFRONT = "storefront_review"
 
 # Whole-message acknowledgements and topic-change cues (conversation-experience
 # directive §4.1 B/K). Supports for the routing layer, not the intelligence.
@@ -266,6 +267,7 @@ INTENT_IDENTITY = "identity"
 INTENT_GENERAL = "general"
 
 INTENT_LABELS = {
+    INTENT_STOREFRONT: "Storefront review",
     INTENT_OVERVIEW: "Store overview",
     INTENT_REVENUE: "Revenue investigation",
     INTENT_CHECKOUT: "Checkout friction investigation",
@@ -4408,10 +4410,11 @@ def _conversation_result(message: str, classification: dict, *, investigation_id
         result["text"] = (
             "## What I can do\n"
             "I investigate your store using verified, read-only evidence.\n\n"
-            f"{capabilities}\n\n"
+            f"{capabilities}\n"
+            "- Storefront review: paste any store link, yours or a competitor's.\n\n"
             "## What I can't do yet\n"
-            "- I can't change prices, products, themes, orders, discounts or campaigns, and I "
-            "don't send emails or messages. I can explain and recommend; you make the change.\n"
+            "- I can't change prices, products or orders, or send messages. I explain and "
+            "recommend; you make the change.\n"
             "- I won't invent a number or a cause when the evidence isn't there.\n\n"
             "Ask me something like \"Why did my revenue change this week?\" to start."
         )
@@ -4490,6 +4493,129 @@ def select_response_mode(*, intent: str, status: str, tool_names: list,
     if len(verified) <= 2 and not hypotheses and status == "complete":
         return "insight", "one supported observation answers the question"
     return "investigation", "the answer combines several store checks"
+
+
+def _own_storefront_domain(organization_id: str, db) -> str | None:
+    """The merchant's public storefront host (custom domain first), org-scoped."""
+    rows, error = safe_query(db, """
+        SELECT s.shop_domain, sp.primary_domain_host
+        FROM stores s
+        LEFT JOIN store_profiles sp ON sp.store_id = s.id
+        WHERE s.organization_id = :org_id::uuid
+          AND s.status IN ('active', 'connected', 'syncing')
+        ORDER BY s.id
+        LIMIT 3
+    """, {"org_id": organization_id})
+    if error:
+        return None
+    for row in rows or []:
+        host = _get(row, "primary_domain_host") or _get(row, "shop_domain")
+        if isinstance(host, str) and host.strip():
+            return host.strip().lower()
+    return None
+
+
+STOREFRONT_STEP_LABELS = {
+    "read": "Reading the storefront: pages, products and policies",
+    "look": "Looking at photos and video, finding social profiles",
+    "think": "Reviewing it against ecommerce principles",
+}
+
+
+def storefront_reading_enabled() -> bool:
+    import os
+    return os.getenv("REV_STOREFRONT_READING", "on").strip().lower() not in {"0", "off", "false", "no"}
+
+
+def _storefront_result(message: str, request: dict, *, organization_id: str, db,
+                       investigation_id: str, store_context: dict, user_id: str, window: dict,
+                       correlation_id: str | None, emit: Callable[[dict], None],
+                       cancelled: Callable[[], bool] | None = None) -> dict:
+    """Read and review a public storefront (own store, competitor or pasted link).
+
+    Public pages only, read through the SSRF-safe fetcher; the merchant's
+    private store data is not sent anywhere by this path.
+    """
+    from ..intelligence.storefront import compose_review, review_payload, review_storefronts
+
+    result = _base_result(message=message, intent=INTENT_STOREFRONT, window=window,
+                          investigation_id=investigation_id, store_context=store_context,
+                          user_id=user_id)
+    result["response_type"] = "analysis"
+    result["response_mode"] = "insight"
+    result["mode_reason"] = "the answer reads the public storefront, not store records"
+    kind = request["kind"]
+    own_domain = None
+    if kind == "own" or request.get("compare_with_own"):
+        own_domain = _own_storefront_domain(organization_id, db)
+    targets: list[tuple[str, str]] = []
+    if kind == "own":
+        if own_domain:
+            targets.append(("yours", own_domain))
+    else:
+        targets.append(("theirs", request["urls"][0]))
+        if len(request["urls"]) > 1:
+            targets.append(("second", request["urls"][1]))
+        elif own_domain and request.get("compare_with_own"):
+            targets.append(("yours", own_domain))
+    if request.get("needs_link") or not targets:
+        result["investigation"]["status"] = "complete"
+        result["response_type"] = "chat"
+        result["text"] = (
+            "Paste the store's link (like brand.com) and I'll read it: the homepage, products, photos, video, "
+            "policies and public social profiles, then tell you what works and what doesn't."
+            if request.get("needs_link") else
+            "I couldn't find a connected store to read. Paste your store's link (like yourbrand.com) and I'll "
+            "review it: homepage, products, photos, video, policies and social profiles.")
+        result["storefront_review"] = {"kind": kind, "status": "needs_link"}
+        return result
+
+    steps = _plan_steps(list(STOREFRONT_STEP_LABELS), STOREFRONT_STEP_LABELS)
+    result["investigation"]["steps"] = steps
+    by_stage = {step["tool"]: step for step in steps}
+
+    def progress(stage: str, status: str) -> None:
+        step = by_stage.get(stage)
+        if step is not None:
+            step["status"] = status
+            emit({"event": "step", "data": dict(step)})
+
+    from . import model_gateway
+    from . import agent_gateway
+    search = None
+    try:
+        if agent_gateway.agent_capability_status().get("web_search"):
+            search = agent_gateway.web_search
+    except Exception:
+        search = None
+    output = review_storefronts(
+        targets, kind=kind, generate=model_gateway.generate, search=search,
+        deadline_seconds=72.0, correlation_id=correlation_id, execution_id=investigation_id,
+        progress=progress)
+    text = compose_review(output)
+    if narrative_guardrail_errors(text):
+        # Model lines are checked one by one; this is a last line of defence.
+        output["model"] = {"status": "guardrail_rejected", "attached": (output.get("model") or {}).get("attached")}
+        text = compose_review(output)
+    for step in steps:
+        if step["status"] != "completed":
+            step["status"] = "completed" if output["stores"][0]["review"] is not None else "skipped"
+    payload = review_payload(output)
+    result["text"] = text
+    result["storefront_review"] = payload
+    result["investigation"]["status"] = "complete"
+    result["investigation"]["tools_used"] = ["read_storefront"]
+    result["data_sources"] = [{"source": "public_storefront", "url": store["url"], "status": store["status"]}
+                              for store in payload["stores"] if store.get("url")]
+    result["meta"]["narrative_model"] = payload.get("model_status") == "ok"
+    if output["stores"][0]["review"] is None:
+        result["investigation_outcome"] = base_outcome(
+            outcome="partial_success", investigation_id=investigation_id, question=message,
+            intent=INTENT_STOREFRONT, organization_id=organization_id,
+            store_ids=store_context.get("store_ids") or [], period=window)
+    record_counter("rev_storefront_reviews_total", labels={
+        "kind": kind, "status": payload["stores"][0]["status"], "model": str(payload.get("model_status"))})
+    return result
 
 
 def _unsupported_result(message: str, decision: dict, *, investigation_id: str,
@@ -4757,6 +4883,27 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
         intent = INTENT_FINDINGS
         classification = {**classification, "intent": INTENT_FINDINGS,
                           "followup": selected_reference.get("selection_source") == "conversation_context"}
+
+    storefront_request = None
+    if intent != INTENT_READ_ONLY and storefront_reading_enabled():
+        from ..intelligence.storefront import detect_storefront_request
+        storefront_request = detect_storefront_request(message)
+    if storefront_request is not None:
+        # Public storefront reading (own store, a competitor or a pasted link)
+        # runs before the capability rules: reading a public site is supported
+        # even where private competitor or social metrics are not.
+        window = resolve_reporting_period(message, now, timezone_name=(store_context or {}).get("timezone") or "UTC")
+        result = _storefront_result(
+            message, storefront_request, organization_id=organization_id, db=db,
+            investigation_id=investigation_id, store_context=store_context, user_id=user_id,
+            window=window, correlation_id=(context_payload or {}).get("correlation_id"),
+            emit=_emit, cancelled=_cancelled)
+        intent = INTENT_STOREFRONT
+        result["understanding"] = {"intent": INTENT_STOREFRONT, "gate": "storefront",
+                                   "source": "storefront_detector", "confidence": None}
+        validate_response_guardrails(result)
+        _emit({"event": "final", "data": result})
+        return result
 
     knowledge_route = None
     memory_provenance = None
