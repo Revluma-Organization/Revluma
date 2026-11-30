@@ -1,9 +1,5 @@
-const sgMail = require('@sendgrid/mail');
 const logger = require('./logger');
-
-if (process.env.SENDGRID_API_KEY) {
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
-}
+const { isEmailConfigured, sendMail } = require('./mailer');
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -23,7 +19,6 @@ const emailService = {
       const position = Number.isInteger(userData.waitlist_position) && userData.waitlist_position > 0 ? userData.waitlist_position : null;
       const msg = {
         to: recipientEmail,
-        from: process.env.SENDGRID_FROM_EMAIL,
         subject: 'We received your Revluma Founding Merchants application',
         text: [
           `Hi ${userData.full_name},`,
@@ -58,7 +53,7 @@ const emailService = {
         `,
       };
 
-      await sgMail.send(msg);
+      await sendMail(msg, { kind: 'welcome' });
       logger.info('welcome_email_sent');
       return true;
     } catch (error) {
@@ -74,7 +69,6 @@ const emailService = {
   async sendWaitlistResumeCode(recipientEmail, { full_name, code }) {
     const msg = {
       to: recipientEmail,
-      from: process.env.SENDGRID_FROM_EMAIL,
       subject: `${code} is your code to continue your Revluma application`,
       text: `Hi ${full_name},\n\nUse this code to continue your Revluma Founding Merchants application: ${code}\n\nIt expires in 15 minutes and works once. If you did not ask for it, you can ignore this email.\n\nThe Revluma Team`,
       html: `
@@ -93,16 +87,16 @@ const emailService = {
         </html>
       `,
     };
-    await sgMail.send(msg);
+    await sendMail(msg, { kind: 'waitlist_resume_code' });
     logger.info('waitlist_resume_code_sent');
     return true;
   },
 
   async sendVerificationEmail(recipientEmail, userName, verificationCode) {
-    if (!process.env.SENDGRID_API_KEY || !process.env.SENDGRID_FROM_EMAIL) {
+    if (!isEmailConfigured()) {
       logger.error('verification_email_not_configured', {
-        api_key_configured: Boolean(process.env.SENDGRID_API_KEY),
-        from_email_configured: Boolean(process.env.SENDGRID_FROM_EMAIL),
+        resend_configured: Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
+        sendgrid_configured: Boolean(process.env.SENDGRID_API_KEY && process.env.SENDGRID_FROM_EMAIL),
       });
       return { success: false, message: 'Verification email service is not configured.' };
     }
@@ -110,7 +104,6 @@ const emailService = {
     try {
       const msg = {
         to: recipientEmail,
-        from: process.env.SENDGRID_FROM_EMAIL,
         subject: 'Verify Your Email Address',
         html: `
           <!DOCTYPE html>
@@ -141,9 +134,10 @@ const emailService = {
         `,
       };
 
-      const [providerResponse] = await sgMail.send(msg);
+      const providerResponse = await sendMail(msg, { kind: 'verification' });
       logger.info('verification_email_accepted_by_provider', {
-        provider_status: providerResponse?.statusCode || null,
+        provider: providerResponse.provider,
+        provider_status: providerResponse.statusCode || null,
       });
       return { success: true, message: 'Verification email accepted by provider.' };
     } catch (error) {
@@ -160,7 +154,6 @@ const emailService = {
     try {
       const msg = {
         to: recipientEmail,
-        from: process.env.SENDGRID_FROM_EMAIL,
         subject: 'Reset Your Revluma Password',
         html: `
           <!DOCTYPE html>
@@ -227,7 +220,7 @@ const emailService = {
           </html>
         `,
       };
-      await sgMail.send(msg);
+      await sendMail(msg, { kind: 'password_reset' });
       return true;
     } catch (error) {
       logger.error('password_reset_email_failed', {
@@ -241,7 +234,6 @@ const emailService = {
     try {
       const msg = {
         to: recipientEmail,
-        from: process.env.SENDGRID_FROM_EMAIL,
         subject: 'Your Revluma Password Was Changed',
         html: `
           <!DOCTYPE html>
@@ -295,7 +287,7 @@ const emailService = {
           </html>
         `,
       };
-      await sgMail.send(msg);
+      await sendMail(msg, { kind: 'password_changed' });
       return true;
     } catch (error) {
       logger.error('password_changed_email_failed', {
@@ -310,7 +302,6 @@ const emailService = {
     try {
       const msg = {
         to: recipientEmail,
-        from: process.env.SENDGRID_FROM_EMAIL,
         subject: subject,
         html: `
           <!DOCTYPE html>
@@ -352,7 +343,7 @@ const emailService = {
         `,
       };
 
-      await sgMail.send(msg);
+      await sendMail(msg, { kind: 'waitlist_notification' });
       logger.info('notification_email_sent');
       return true;
     } catch (error) {
@@ -450,21 +441,20 @@ function securityEmailText({ heading, greeting, intro, rows = [], primary = null
 }
 
 async function sendSecurityEmail(kind, to, subject, content) {
-  if (!process.env.SENDGRID_API_KEY || !process.env.SENDGRID_FROM_EMAIL) {
+  if (!isEmailConfigured()) {
     logger.warn('security_email_not_configured', { kind });
     return false;
   }
   try {
-    await sgMail.send({
+    await sendMail({
       to,
-      from: process.env.SENDGRID_FROM_EMAIL,
       subject,
       text: securityEmailText(content),
       html: securityEmailHtml(content),
       // Security mail is transactional: never click-tracked (rewritten links
       // look like phishing and would break the single-use token).
       trackingSettings: { clickTracking: { enable: false, enableText: false }, openTracking: { enable: false } },
-    });
+    }, { kind });
     logger.info('security_email_sent', { kind });
     return true;
   } catch (error) {

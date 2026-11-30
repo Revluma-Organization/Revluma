@@ -61,6 +61,10 @@ The canonical event names and envelope are defined in
 - `POST /api/v1/webhooks/shopify/:topic` verifies Shopify HMAC over raw bytes.
 - `POST /api/v1/webhooks/woocommerce/:topic` verifies the configured provider
   signature over raw bytes.
+- `POST /api/v1/message-webhooks/resend` verifies the Resend (Svix) HMAC
+  signature over `svix-id.svix-timestamp.raw body` with `RESEND_WEBHOOK_SECRET`,
+  rejects timestamps more than 5 minutes old, and accepts one event object.
+  `email.delivery_delayed` and non-email events are acknowledged and ignored.
 - `POST /api/v1/message-webhooks/sendgrid` verifies the SendGrid ECDSA signature
   and timestamp, then accepts the documented event array.
 
@@ -83,8 +87,9 @@ and fails closed: only the exact value `false` opens the global action gate.
 - `GET /health` reports process liveness.
 - `GET /ready` reports `200` only when PostgreSQL is reachable and Python
   reports all models loaded under an allowed release status. When the global
-  beta action gate is open, it additionally requires the complete Shopify and
-  SendGrid configuration plus connected shared Redis coordination.
+  beta action gate is open, it additionally requires the complete Shopify
+  configuration, a configured email provider (Resend or SendGrid) with that
+  provider's webhook secret, and connected shared Redis coordination.
 
 ## Internal integration
 

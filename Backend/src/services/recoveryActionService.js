@@ -1,7 +1,7 @@
 const crypto = require('crypto');
-const sgMail = require('@sendgrid/mail');
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
+const { isEmailConfigured, sendMail } = require('../utils/mailer');
 const { predictSendTime } = require('./mlService');
 const { shopifyGraphql } = require('./shopifyGraphql');
 
@@ -285,10 +285,11 @@ function safeRecoveryUrl(store, cart) {
 }
 
 async function sendRecoveryEmail(store, customer, cart, metadata, discount) {
-  if (!process.env.SENDGRID_API_KEY || !process.env.SENDGRID_FROM_EMAIL) {
-    throw new Error('sendgrid_not_configured');
+  if (!isEmailConfigured()) {
+    const error = new Error('email_not_configured');
+    error.code = 'email_not_configured';
+    throw error;
   }
-  sgMail.setApiKey(process.env.SENDGRID_API_KEY);
   const discountLine = discount
     ? `<p>Use code <strong>${discount.code}</strong> for ${Number(metadata.discount_pct)}% off.</p>`
     : '';
@@ -296,14 +297,18 @@ async function sendRecoveryEmail(store, customer, cart, metadata, discount) {
   const recoveryLink = recoveryUrl
     ? `<p><a href="${recoveryUrl.replace(/"/g, '&quot;')}">Return to your checkout</a></p>`
     : '<p>Return to the store to complete checkout.</p>';
-  const response = await sgMail.send({
+  const result = await sendMail({
     to: customer.email,
-    from: process.env.SENDGRID_FROM_EMAIL,
     subject: 'Your cart is waiting',
     html: `<p>You left items in your cart.</p>${discountLine}${recoveryLink}`,
     customArgs: { sequence_send_id: metadata.sequence_send_id, action_key: metadata.action_key },
-  });
-  return response?.[0]?.headers?.['x-message-id'] || `sendgrid:${metadata.action_key}`;
+    // A retried send for the same queued action must not reach the shopper twice.
+    idempotencyKey: `recovery-${metadata.sequence_send_id}`,
+  }, { kind: 'cart_recovery' });
+  return {
+    provider: result.provider,
+    messageId: result.messageId || `${result.provider}:${metadata.action_key}`,
+  };
 }
 
 async function processRecoverySend(send) {
@@ -329,7 +334,7 @@ async function processRecoverySend(send) {
   const discount = store.platform === 'shopify'
     ? await createShopifyDiscount(store, customer, metadata)
     : null;
-  const externalMessageId = await sendRecoveryEmail(store, customer, cart, {
+  const { provider, messageId: externalMessageId } = await sendRecoveryEmail(store, customer, cart, {
     ...metadata,
     sequence_send_id: send.id,
   }, discount);
@@ -353,7 +358,7 @@ async function processRecoverySend(send) {
         entity_type: 'sequence_send',
         entity_id: send.id,
         action: 'beta_recovery_sent',
-        context: { action_key: metadata.action_key, provider: 'sendgrid', discount_created: Boolean(discount) },
+        context: { action_key: metadata.action_key, provider, discount_created: Boolean(discount) },
       },
     }),
   ]);
