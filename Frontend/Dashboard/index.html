@@ -27,8 +27,14 @@
   function resolve(value) {
     return value === 'system' ? (media && media.matches ? 'dark' : 'light') : value;
   }
+  // A page can pin its appearance with <html data-theme-lock="light">. The
+  // sign-in, sign-up and waitlist pages are always light, whatever the saved
+  // dashboard preference or the device's dark mode.
+  var root = document.documentElement;
+  var lock = root.getAttribute('data-theme-lock');
+  var locked = lock === 'light' || lock === 'dark' ? lock : null;
   function apply() {
-    var theme = resolve(preference());
+    var theme = locked || resolve(preference());
     document.documentElement.classList.remove('light', 'dark');
     document.documentElement.classList.add(theme);
     document.documentElement.style.colorScheme = theme;
@@ -36,7 +42,7 @@
   window.RevlumaTheme = { preference: preference, resolve: resolve };
   apply();
   // After this synchronous bootstrap, next-themes alone owns dashboard classes.
-  if (document.documentElement.getAttribute('data-theme-owner') !== 'dashboard') {
+  if (!locked && document.documentElement.getAttribute('data-theme-owner') !== 'dashboard') {
     if (media && typeof media.addEventListener === 'function') media.addEventListener('change', apply);
     else if (media && typeof media.addListener === 'function') media.addListener(apply);
     window.addEventListener('storage', function (event) {

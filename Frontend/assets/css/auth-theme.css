@@ -8,9 +8,10 @@
  * Grotesk headlines, ink pill buttons with a round arrow chip, white
  * hairline cards and short fade-and-rise motion.
  *
- * theme.js runs first and sets html.light or html.dark from the saved or
- * system preference, so the dashboard hand-off stays consistent. Light is
- * the landing palette; dark is the same system on an ink canvas.
+ * Every auth page carries <html data-theme-lock="light">, so theme.js always
+ * sets html.light: these pages are white regardless of the dashboard
+ * preference or the device's dark mode. The html.dark rules below are kept
+ * (unused) so the dark palette can be restored by removing the lock.
  */
 
 *,
