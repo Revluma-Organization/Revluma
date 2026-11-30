@@ -1,244 +1,296 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme-lock="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#fbfaf8">
+  <meta name="color-scheme" content="light">
+  <title>Privacy Policy | Revluma</title>
+  <meta name="description" content="How Revluma collects, uses, shares and protects information about merchants, their teams and their stores' customers.">
+  <link rel="canonical" href="https://getrevluma.com/pages/privacyPolicy">
   <link rel="icon" href="../assets/images/Revluma-icon.png">
-  <title>Privacy Policy - Revluma</title>
-  <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #060608;
-      --surface: rgba(255, 255, 255, 0.028);
-      --border: rgba(255, 255, 255, 0.07);
-      --text: #f0f0f5;
-      --muted: #8b8b9d;
-      --accent: #f97316; /* Orange brand color */
-    }
-
-    body {
-      font-family: 'DM Sans', system-ui, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      -webkit-font-smoothing: antialiased;
-      scroll-behavior: smooth;
-    }
-
-    ::-webkit-scrollbar {
-      width: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #0a0a0a;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #333;
-      border-radius: 3px;
-    }
-
-    /* Ambient glow */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      opacity: 0.02;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-
-    /* Sidebar Links */
-    .toc-link {
-      transition: color 0.2s ease, padding-left 0.2s ease;
-      display: block;
-      padding: 6px 0 6px 12px;
-      color: var(--muted);
-      font-size: 0.9rem;
-      border-left: 2px solid transparent;
-    }
-    .toc-link:hover {
-      color: #fff;
-    }
-    .toc-link.active {
-      color: var(--accent);
-      border-left-color: var(--accent);
-      font-weight: 500;
-    }
-    .toc-h3 {
-      padding-left: 24px;
-      font-size: 0.85rem;
-    }
-
-    /* Content Typography */
-    .prose h2 {
-      font-size: 1.8rem;
-      font-weight: 700;
-      margin-top: 3rem;
-      margin-bottom: 1rem;
-      scroll-margin-top: 100px; /* Offset for sticky nav if any */
-      padding-bottom: 0.5rem;
-      border-bottom: 1px solid var(--border);
-    }
-    .prose h3 {
-      font-size: 1.3rem;
-      font-weight: 600;
-      margin-top: 2rem;
-      margin-bottom: 0.75rem;
-      scroll-margin-top: 100px;
-    }
-    .prose p {
-      color: #d1d1db;
-      line-height: 1.7;
-      margin-bottom: 1.25rem;
-    }
-  </style>
-
-  <!-- Clean URL Masking -->
-  <script>
-    if (window.location.pathname.endsWith('.html')) {
-      window.history.replaceState(null, '', window.location.pathname.replace('.html', '') + window.location.search);
-    }
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Schibsted+Grotesk:wght@600..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/legal.css">
+  <script src="../assets/js/legal.js"></script>
 </head>
-<body class="min-h-screen flex flex-col relative">
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
 
-  <!-- Minimal Header -->
-  <header class="w-full border-b border-white/10 bg-[#060608]/80 backdrop-blur-md sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-      <a href="/" class="flex items-center gap-3 hover:opacity-80 transition-opacity">
-        <img src="../assets/images/Revluma-icon.png" alt="Revluma" class="h-6 opacity-90 mix-blend-screen">
-        <span class="font-bold tracking-wide">Revluma</span>
+  <header class="lg-header">
+    <div class="lg-header__inner">
+      <a class="lg-brand" href="/">
+        <img src="../assets/images/Revluma-icon.png" alt="" width="28" height="28">
+        <span>Revluma</span>
       </a>
-      <a href="../auth/onboarding.html" class="text-sm font-medium text-zinc-400 hover:text-white transition-colors">Go to Dashboard</a>
+      <nav class="lg-nav" aria-label="Legal">
+        <a href="privacyPolicy.html" aria-current="page">Privacy</a>
+        <a href="termsOfService.html">Terms</a>
+        <a class="lg-nav__optional" href="/">Home</a>
+      </nav>
     </div>
   </header>
 
-  <main class="flex-1 max-w-7xl mx-auto w-full px-6 py-12 flex flex-col md:flex-row gap-12 relative">
-    
-    <!-- Main Content Area -->
-    <article class="flex-1 max-w-3xl prose" id="main-content">
-      <button onclick="if(window.history.length > 1) { window.history.back(); } else { window.location.href='/'; }" class="flex items-center gap-2 text-sm font-medium text-zinc-400 hover:text-white transition-colors mb-8 bg-white/5 hover:bg-white/10 px-4 py-2 rounded-full border border-white/10 w-fit">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-        Go Back
-      </button>
-      <h1 class="text-4xl font-bold mb-4">Privacy Policy</h1>
-      <p class="text-zinc-500 mb-12">Last updated: June 2026</p>
+  <main class="lg-main">
+    <article id="main-content" tabindex="-1">
+      <p class="lg-eyebrow">Legal</p>
+      <h1 class="lg-title">Privacy Policy</h1>
+      <p class="lg-meta">Effective 30 November 2026 &middot; Last updated 30 November 2026</p>
 
-      <section>
-        <h2>1. Information We Collect</h2>
-        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
-        <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
-      </section>
+      <aside class="lg-summary" aria-labelledby="summary-heading">
+        <h2 id="summary-heading">The short version</h2>
+        <ul>
+          <li>We collect what we need to run Revluma: your account details, the store data you connect, and security information about sign-ins.</li>
+          <li>We use it to give you revenue insights, answer your questions in Rev, keep your account safe and bill you. We never sell personal information and we do not use advertising trackers.</li>
+          <li>For your store's customers, we act on your behalf as your service provider. You stay in control of that data.</li>
+          <li>Wherever you are, you can ask to see, correct, export or delete your data by emailing <a href="mailto:support@getrevluma.com">support@getrevluma.com</a>.</li>
+        </ul>
+        <p>This summary is for convenience. The full policy below is what applies.</p>
+      </aside>
 
-      <section>
-        <h2>2. How We Use Your Information</h2>
-        <p>Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.</p>
-        
-        <h3>2.1 Personal Data</h3>
-        <p>Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt. Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet.</p>
-        
-        <h3>2.2 Usage Data</h3>
-        <p>Consectetur, adipisci velit, sed quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat voluptatem. Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam.</p>
-      </section>
+      <div class="lg-prose">
+        <section>
+          <h2 id="who-we-are">1. Who we are</h2>
+          <p>Revluma is an AI revenue intelligence platform for ecommerce merchants. Revluma was founded by Splendor O. Benjamin and is operated by Splendor O. Benjamin and the Revluma team, based in Nigeria ("<strong>Revluma</strong>", "<strong>we</strong>", "<strong>us</strong>" or "<strong>our</strong>").</p>
+          <p>This policy explains how we handle personal information when you visit getrevluma.com, join our waitlist, create an account, connect a store or otherwise use our services (together, the "<strong>Service</strong>"). It should be read together with our <a href="termsOfService.html">Terms of Service</a>.</p>
+          <p>Questions about privacy can be sent to <a href="mailto:support@getrevluma.com">support@getrevluma.com</a>. Security concerns can be sent to <a href="mailto:security@getrevluma.com">security@getrevluma.com</a>.</p>
+        </section>
 
-      <section>
-        <h2>3. Data Sharing and Disclosure</h2>
-        <p>At vero eos et accusamus et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque corrupti quos dolores et quas molestias excepturi sint occaecati cupiditate non provident.</p>
-        <p>Similique sunt in culpa qui officia deserunt mollitia animi, id est laborum et dolorum fuga. Et harum quidem rerum facilis est et expedita distinctio.</p>
-      </section>
+        <section>
+          <h2 id="our-roles">2. Our two roles</h2>
+          <p>Privacy laws treat us differently depending on whose information it is:</p>
+          <ul>
+            <li><strong>Merchants, their team members, waitlist applicants and website visitors.</strong> We decide how and why this information is used, so we are its "controller" (or "business" under California law). This policy fully applies.</li>
+            <li><strong>Your store's customers (shoppers).</strong> When you connect a store, we process information about the people who buy from you only to provide the Service to you and on your instructions. For this data we are your "processor" or "service provider", and you, the merchant, are the controller. Your own privacy policy governs how your shoppers' information is used. If you are a shopper, please contact the store you bought from. If you contact us, we will pass your request to that store.</li>
+          </ul>
+        </section>
 
-      <section>
-        <h2>4. Your Privacy Rights</h2>
-        <p>Nam libero tempore, cum soluta nobis est eligendi optio cumque nihil impedit quo minus id quod maxime placeat facere possimus, omnis voluptas assumenda est, omnis dolor repellendus.</p>
-        <h3>4.1 Opting Out</h3>
-        <p>Temporibus autem quibusdam et aut officiis debitis aut rerum necessitatibus saepe eveniet ut et voluptates repudiandae sint et molestiae non recusandae.</p>
-      </section>
+        <section>
+          <h2 id="information-we-collect">3. Information we collect</h2>
 
-      <section>
-        <h2>5. Security of Your Information</h2>
-        <p>Itaque earum rerum hic tenetur a sapiente delectus, ut aut reiciendis voluptatibus maiores alias consequatur aut perferendis doloribus asperiores repellat.</p>
-        <p>End of sample privacy policy content. Replace with your actual legal text.</p>
-      </section>
+          <h3>3.1 Information you give us</h3>
+          <ul>
+            <li><strong>Account details:</strong> your name, email address and password (stored only as a secure hash), your workspace or company name, and your role.</li>
+            <li><strong>Onboarding and waitlist answers:</strong> information about your business, such as your store platform, size and goals, and any answers you give in a Founding Merchants application.</li>
+            <li><strong>Profile picture:</strong> if you upload one.</li>
+            <li><strong>Conversations with Rev:</strong> the questions you ask, images you attach and feedback you give to Rev, our AI assistant.</li>
+            <li><strong>Voice input:</strong> if you choose to use voice features, your speech is converted to text. See section 5 for which provider handles it.</li>
+            <li><strong>Messages to us:</strong> anything you send when you email us or contact support.</li>
+          </ul>
+
+          <h3>3.2 Information from stores you connect</h3>
+          <p>When you connect a store (for example, through Shopify), you approve the specific access Revluma asks for. Depending on that access, we receive and store:</p>
+          <ul>
+            <li>store details, such as the shop name, domain, currency and settings;</li>
+            <li>products, variants, prices and inventory levels;</li>
+            <li>orders, refunds, discounts, fulfillment status and abandoned checkouts;</li>
+            <li>customer records, such as name, email address, phone number, addresses, order history and marketing consent status.</li>
+          </ul>
+          <p>Store access tokens are encrypted before they are saved.</p>
+
+          <h3>3.3 Storefront activity</h3>
+          <p>If a merchant adds Revluma's tracking to their storefront, we receive events about how shoppers use that store, such as page views, product views, items added to or removed from a cart, checkout steps, purchases, and when a checkout field is selected. Each event can include the page address, the referring page, the device type, the browser's user agent, a random session identifier and, if the shopper is known to the store, a customer identifier. We use this data only to provide insights and features to that merchant.</p>
+
+          <h3>3.4 Information collected automatically</h3>
+          <ul>
+            <li><strong>Sign-in and security data:</strong> your IP address, device and browser type, the time and method of each sign-in, and an approximate location (city, region and country) worked out from your IP address. We use it to show your active sessions, alert you about sign-ins from new devices and protect your account.</li>
+            <li><strong>Service logs:</strong> technical records of requests and errors, which we use to keep the Service reliable and secure.</li>
+            <li><strong>Cookies and local storage:</strong> see section 10.</li>
+          </ul>
+
+          <h3>3.5 Information from third parties</h3>
+          <ul>
+            <li><strong>Google and Apple:</strong> if you sign in with Google or Apple, we receive your name, email address and a unique account identifier. Apple may give us a private relay email address instead of your real one.</li>
+            <li><strong>Paystack:</strong> our payment processor tells us whether a payment succeeded, the amount, currency, plan and a transaction reference. We never receive or store your full card number.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="how-we-use-information">4. How we use information</h2>
+          <p>We use personal information to:</p>
+          <ul>
+            <li><strong>Provide the Service:</strong> sync your store data, generate findings and recommendations, answer your questions in Rev, and carry out actions you enable, such as creating discount codes or sending cart recovery emails.</li>
+            <li><strong>Keep accounts safe:</strong> verify your email, support 2-step verification, show active sessions, send new sign-in alerts, and detect and prevent fraud and abuse.</li>
+            <li><strong>Communicate with you:</strong> send verification codes, password resets, security alerts, billing notices and replies to your messages. If we send product news, you can unsubscribe at any time.</li>
+            <li><strong>Bill you:</strong> process subscriptions and keep records of payments.</li>
+            <li><strong>Improve Revluma:</strong> understand how features are used and fix problems. We may also use de-identified and aggregated data, which can no longer identify you, your store or your customers, to improve Revluma's features and models.</li>
+            <li><strong>Meet legal obligations:</strong> comply with laws, respond to lawful requests and enforce our Terms.</li>
+          </ul>
+
+          <h3>4.1 Legal bases</h3>
+          <p>Where laws such as the GDPR, the UK GDPR or the Nigeria Data Protection Act 2023 require a legal basis, we rely on:</p>
+          <ul>
+            <li><strong>contract:</strong> to provide the Service you signed up for;</li>
+            <li><strong>legitimate interests:</strong> to secure and improve the Service and communicate with you, where those interests are not outweighed by your rights;</li>
+            <li><strong>legal obligation:</strong> for tax, accounting and other legal duties;</li>
+            <li><strong>consent:</strong> where we ask for it. You can withdraw consent at any time.</li>
+          </ul>
+
+          <h3>4.2 What we do not do</h3>
+          <ul>
+            <li>We do not sell personal information, and we do not "share" it for cross-context behavioral advertising.</li>
+            <li>We do not use advertising or third-party analytics trackers on our website or app.</li>
+            <li>We do not use your store's data to make automated decisions that have legal or similarly significant effects on you.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="how-we-share-information">5. How we share information</h2>
+          <p>We share personal information only as described here.</p>
+
+          <h3>5.1 Service providers</h3>
+          <p>We use trusted companies to run the Service. They may process personal information only on our instructions and to provide their services to us.</p>
+          <div class="lg-table-wrap">
+            <table class="lg-table">
+              <thead>
+                <tr><th scope="col">Provider</th><th scope="col">What they do for us</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Supabase</td><td>Database hosting</td></tr>
+                <tr><td>Render</td><td>Application server hosting</td></tr>
+                <tr><td>Vercel</td><td>Website hosting</td></tr>
+                <tr><td>Cloudflare</td><td>Domain, DNS, security and forwarding of email sent to our addresses</td></tr>
+                <tr><td>Resend</td><td>Sending account and notification emails (Twilio SendGrid is used as a backup)</td></tr>
+                <tr><td>Paystack</td><td>Payment processing</td></tr>
+                <tr><td>Cloudinary</td><td>Storing profile pictures</td></tr>
+                <tr><td>Anthropic and Google (Gemini)</td><td>AI models that power Rev's answers, analysis and live voice features</td></tr>
+                <tr><td>Google and Apple</td><td>Sign in with Google and Sign in with Apple</td></tr>
+                <tr><td>GeoJS</td><td>Approximate location from an IP address, for sign-in alerts</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>When you use Rev, we send the AI provider your question and the store information needed to answer it. When you use voice dictation, your browser's built-in speech recognition may send audio to your browser's provider (for example, Google in Chrome) to turn it into text.</p>
+
+          <h3>5.2 Platforms you connect</h3>
+          <p>When you connect a store or enable an action, we exchange information with that platform (for example, Shopify) to do what you asked, such as reading orders or creating a discount code.</p>
+
+          <h3>5.3 Other situations</h3>
+          <ul>
+            <li><strong>Your team:</strong> other members of your workspace can see the workspace's data, according to their role.</li>
+            <li><strong>Legal reasons:</strong> if we believe in good faith that disclosure is required by law, or is needed to protect the rights, safety or property of Revluma, our users or others.</li>
+            <li><strong>Business changes:</strong> if Revluma is involved in a merger, acquisition, financing or sale of assets, information may be transferred as part of that deal, under this policy's protections.</li>
+            <li><strong>With your permission:</strong> in any other case where you ask us to or agree.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="international-transfers">6. International transfers</h2>
+          <p>Revluma is operated from Nigeria and serves merchants around the world. Our service providers store and process data in the United States, the European Union and other countries. Wherever your information is processed, we protect it as described in this policy. Where the law requires it, we rely on safeguards such as standard contractual clauses offered by our providers.</p>
+        </section>
+
+        <section>
+          <h2 id="data-retention">7. How long we keep information</h2>
+          <ul>
+            <li><strong>Account information</strong> is kept while your account is active. If you ask us to delete your account, we delete or anonymize your personal information within 30 days, except where we must keep it longer by law.</li>
+            <li><strong>Store data</strong> is kept while your store is connected. When you uninstall Revluma from Shopify, Shopify asks us to erase that store's data 48 hours later, and we do. We also act on Shopify requests to erase or export an individual customer's data.</li>
+            <li><strong>Billing records</strong> are kept for as long as tax and accounting laws require.</li>
+            <li><strong>Security logs and sign-in history</strong> are kept for as long as needed to protect accounts and investigate problems.</li>
+            <li><strong>Waitlist applications</strong> are kept while we review them and run the program. You can ask us to delete yours at any time.</li>
+            <li><strong>Backups</strong> are overwritten on a rolling schedule, so deleted data can remain in a backup for a short time before it disappears.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="security">8. Security</h2>
+          <p>We protect information with measures that include:</p>
+          <ul>
+            <li>encryption in transit (HTTPS);</li>
+            <li>hashed passwords and encrypted store access tokens;</li>
+            <li>optional 2-step verification, new sign-in alerts, and the ability to see and sign out of any session;</li>
+            <li>access to personal data limited to the people who need it.</li>
+          </ul>
+          <p>No system is perfectly secure. If a breach affects your personal information, we will notify you and the relevant authorities as the law requires. To report a vulnerability, email <a href="mailto:security@getrevluma.com">security@getrevluma.com</a>.</p>
+        </section>
+
+        <section>
+          <h2 id="your-rights">9. Your privacy rights</h2>
+          <p>We give everyone the following rights, wherever they live:</p>
+          <ul>
+            <li><strong>Access:</strong> ask for a copy of the personal information we hold about you.</li>
+            <li><strong>Correction:</strong> fix information that is wrong or incomplete.</li>
+            <li><strong>Deletion:</strong> ask us to delete your personal information.</li>
+            <li><strong>Portability:</strong> receive your data in a common, machine-readable format.</li>
+            <li><strong>Objection and restriction:</strong> object to, or ask us to limit, certain uses of your data.</li>
+            <li><strong>Withdraw consent:</strong> where we rely on your consent, withdraw it at any time.</li>
+            <li><strong>Marketing:</strong> unsubscribe from product emails. Account and security emails will continue while you have an account.</li>
+          </ul>
+          <p>To make a request, email <a href="mailto:support@getrevluma.com">support@getrevluma.com</a> from the address on your account, with "Privacy request" in the subject. We may need to verify your identity. We reply within 30 days, or sooner if your local law requires it. You can use an authorized agent, and we will never treat you differently for exercising your rights.</p>
+
+          <h3>9.1 Regional information</h3>
+          <ul>
+            <li><strong>European Economic Area, United Kingdom and Switzerland:</strong> you may complain to your local data protection authority.</li>
+            <li><strong>California and other US states:</strong> you have the right to know, delete and correct personal information, and to opt out of its sale or sharing. We do not sell or share personal information, and we do not use sensitive personal information to infer characteristics about you.</li>
+            <li><strong>Canada:</strong> you may contact the Office of the Privacy Commissioner of Canada.</li>
+            <li><strong>Nigeria:</strong> you may contact the Nigeria Data Protection Commission.</li>
+            <li><strong>Other countries:</strong> you have any additional rights your local law gives you.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="cookies">10. Cookies and similar technologies</h2>
+          <p>We use only the cookies and local storage needed to run the Service:</p>
+          <ul>
+            <li><strong>Sign-in:</strong> a secure cookie keeps you signed in and lets you sign out of sessions.</li>
+            <li><strong>Trusted devices:</strong> if you choose to remember a device for 2-step verification.</li>
+            <li><strong>Store connection:</strong> short-lived cookies that protect the process of connecting a store.</li>
+            <li><strong>Waitlist:</strong> a cookie that lets you resume an unfinished application.</li>
+            <li><strong>Preferences:</strong> local storage for settings such as light or dark mode.</li>
+          </ul>
+          <p>Our sign-in pages load Google and Apple sign-in, which may set their own cookies under their privacy policies. Our pages also load fonts from Google Fonts, which receives your IP address. We do not use advertising or analytics cookies.</p>
+        </section>
+
+        <section>
+          <h2 id="children">11. Children</h2>
+          <p>Revluma is a business tool for people aged 18 and over. It is not directed at children, and we do not knowingly collect personal information from anyone under 18. If you believe a child has given us information, contact us and we will delete it.</p>
+        </section>
+
+        <section>
+          <h2 id="merchant-responsibilities">12. For merchants: your shoppers' data</h2>
+          <p>Because you control your shoppers' data, you are responsible for:</p>
+          <ul>
+            <li>telling shoppers in your store's privacy policy that you use services like Revluma to analyze store activity;</li>
+            <li>getting any consent your local law requires, including for storefront tracking and marketing emails;</li>
+            <li>passing shopper privacy requests to us when you need our help.</li>
+          </ul>
+          <p>Revluma only sends cart recovery emails to shoppers whose records show they agreed to receive marketing emails, and only when you turn the feature on.</p>
+        </section>
+
+        <section>
+          <h2 id="changes">13. Changes to this policy</h2>
+          <p>We may update this policy as Revluma changes. When we do, we will change the "Last updated" date above. If a change is significant, we will tell you by email or in the app before it takes effect.</p>
+        </section>
+
+        <section>
+          <h2 id="contact">14. Contact us</h2>
+          <div class="lg-contact">
+            <p><strong>Revluma</strong>, founded by Splendor O. Benjamin</p>
+            <p>Privacy and general questions: <a href="mailto:support@getrevluma.com">support@getrevluma.com</a></p>
+            <p>Security issues: <a href="mailto:security@getrevluma.com">security@getrevluma.com</a></p>
+          </div>
+        </section>
+      </div>
     </article>
 
-    <!-- Sticky Sidebar -->
-    <aside class="hidden md:block w-64 flex-shrink-0">
-      <div class="sticky top-24">
-        <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-4 px-3">On this page</h4>
-        <nav id="toc-container" class="space-y-1 relative border-l border-white/10 ml-3">
-          <!-- JS will inject links here -->
-        </nav>
+    <nav class="lg-toc" aria-label="On this page">
+      <div class="lg-toc__inner">
+        <h2>On this page</h2>
+        <ol id="toc-list"></ol>
       </div>
-    </aside>
-
+    </nav>
   </main>
 
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      const mainContent = document.getElementById('main-content');
-      const tocContainer = document.getElementById('toc-container');
-      const headings = mainContent.querySelectorAll('h2, h3');
-      
-      if (headings.length === 0) return;
+  <footer class="lg-footer">
+    <div class="lg-footer__inner">
+      <span>&copy; 2026 Revluma</span>
+      <nav aria-label="Footer">
+        <a href="privacyPolicy.html">Privacy Policy</a>
+        <a href="termsOfService.html">Terms of Service</a>
+        <a href="mailto:support@getrevluma.com">support@getrevluma.com</a>
+      </nav>
+    </div>
+  </footer>
 
-      // 1. Generate Sidebar Links
-      headings.forEach((heading, index) => {
-        // Generate an ID if it doesn't have one
-        if (!heading.id) {
-          heading.id = heading.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        }
-
-        const link = document.createElement('a');
-        link.href = '#' + heading.id;
-        link.textContent = heading.textContent;
-        link.className = 'toc-link';
-        
-        if (heading.tagName.toLowerCase() === 'h3') {
-          link.classList.add('toc-h3');
-        }
-
-        tocContainer.appendChild(link);
-      });
-
-      // 2. Scroll Spy using Intersection Observer
-      const tocLinks = document.querySelectorAll('.toc-link');
-      
-      const observerOptions = {
-        root: null,
-        rootMargin: '-100px 0px -60% 0px', // Adjust offsets so highlighting triggers slightly below the header
-        threshold: 0
-      };
-
-      let activeIndex = 0;
-
-      const observerCallback = (entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            // Find index of the currently intersecting heading
-            const index = Array.from(headings).findIndex(h => h.id === entry.target.id);
-            if (index !== -1) {
-              // Remove active class from all links
-              tocLinks.forEach(link => link.classList.remove('active'));
-              // Add active class to corresponding link
-              tocLinks[index].classList.add('active');
-            }
-          }
-        });
-      };
-
-      const observer = new IntersectionObserver(observerCallback, observerOptions);
-
-      headings.forEach(heading => {
-        observer.observe(heading);
-      });
-
-      // Set first link as active initially
-      if (tocLinks.length > 0) {
-        tocLinks[0].classList.add('active');
-      }
-    });
-  </script>
   <script src="../assets/js/pageLoader.js"></script>
   <script src="/assets/js/domain-moved.js" defer></script>
 </body>

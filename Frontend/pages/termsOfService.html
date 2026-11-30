@@ -1,244 +1,238 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme-lock="light">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#fbfaf8">
+  <meta name="color-scheme" content="light">
+  <title>Terms of Service | Revluma</title>
+  <meta name="description" content="The terms that apply when you use Revluma, the AI revenue intelligence platform for ecommerce merchants.">
+  <link rel="canonical" href="https://getrevluma.com/pages/termsOfService">
   <link rel="icon" href="../assets/images/Revluma-icon.png">
-  <title>Revluma - Documentation</title>
-  <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg: #060608;
-      --surface: rgba(255, 255, 255, 0.028);
-      --border: rgba(255, 255, 255, 0.07);
-      --text: #f0f0f5;
-      --muted: #8b8b9d;
-      --accent: #f97316; /* Orange brand color */
-    }
-
-    body {
-      font-family: 'DM Sans', system-ui, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      -webkit-font-smoothing: antialiased;
-      scroll-behavior: smooth;
-    }
-
-    ::-webkit-scrollbar {
-      width: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #0a0a0a;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #333;
-      border-radius: 3px;
-    }
-
-    /* Ambient glow */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      opacity: 0.02;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-
-    /* Sidebar Links */
-    .toc-link {
-      transition: color 0.2s ease, padding-left 0.2s ease;
-      display: block;
-      padding: 6px 0 6px 12px;
-      color: var(--muted);
-      font-size: 0.9rem;
-      border-left: 2px solid transparent;
-    }
-    .toc-link:hover {
-      color: #fff;
-    }
-    .toc-link.active {
-      color: var(--accent);
-      border-left-color: var(--accent);
-      font-weight: 500;
-    }
-    .toc-h3 {
-      padding-left: 24px;
-      font-size: 0.85rem;
-    }
-
-    /* Content Typography */
-    .prose h2 {
-      font-size: 1.8rem;
-      font-weight: 700;
-      margin-top: 3rem;
-      margin-bottom: 1rem;
-      scroll-margin-top: 100px; /* Offset for sticky nav if any */
-      padding-bottom: 0.5rem;
-      border-bottom: 1px solid var(--border);
-    }
-    .prose h3 {
-      font-size: 1.3rem;
-      font-weight: 600;
-      margin-top: 2rem;
-      margin-bottom: 0.75rem;
-      scroll-margin-top: 100px;
-    }
-    .prose p {
-      color: #d1d1db;
-      line-height: 1.7;
-      margin-bottom: 1.25rem;
-    }
-  </style>
-
-  <!-- Clean URL Masking -->
-  <script>
-    if (window.location.pathname.endsWith('.html')) {
-      window.history.replaceState(null, '', window.location.pathname.replace('.html', '') + window.location.search);
-    }
-  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Schibsted+Grotesk:wght@600..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../assets/css/legal.css">
+  <script src="../assets/js/legal.js"></script>
 </head>
-<body class="min-h-screen flex flex-col relative">
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
 
-  <!-- Minimal Header -->
-  <header class="w-full border-b border-white/10 bg-[#060608]/80 backdrop-blur-md sticky top-0 z-50">
-    <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
-      <a href="/" class="flex items-center gap-3 hover:opacity-80 transition-opacity">
-        <img src="../assets/images/Revluma-icon.png" alt="Revluma" class="h-6 opacity-90 mix-blend-screen">
-        <span class="font-bold tracking-wide">Revluma</span>
+  <header class="lg-header">
+    <div class="lg-header__inner">
+      <a class="lg-brand" href="/">
+        <img src="../assets/images/Revluma-icon.png" alt="" width="28" height="28">
+        <span>Revluma</span>
       </a>
-      <a href="../auth/onboarding.html" class="text-sm font-medium text-zinc-400 hover:text-white transition-colors">Go to Dashboard</a>
+      <nav class="lg-nav" aria-label="Legal">
+        <a href="privacyPolicy.html">Privacy</a>
+        <a href="termsOfService.html" aria-current="page">Terms</a>
+        <a class="lg-nav__optional" href="/">Home</a>
+      </nav>
     </div>
   </header>
 
-  <main class="flex-1 max-w-7xl mx-auto w-full px-6 py-12 flex flex-col md:flex-row gap-12 relative">
-    
-    <!-- Main Content Area -->
-    <article class="flex-1 max-w-3xl prose" id="main-content">
-      <button onclick="if(window.history.length > 1) { window.history.back(); } else { window.location.href='/'; }" class="flex items-center gap-2 text-sm font-medium text-zinc-400 hover:text-white transition-colors mb-8 bg-white/5 hover:bg-white/10 px-4 py-2 rounded-full border border-white/10 w-fit">
-        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-        Go Back
-      </button>
-      <h1 class="text-4xl font-bold mb-4">Terms of Service</h1>
-      <p class="text-zinc-500 mb-12">Last updated: June 2026</p>
+  <main class="lg-main">
+    <article id="main-content" tabindex="-1">
+      <p class="lg-eyebrow">Legal</p>
+      <h1 class="lg-title">Terms of Service</h1>
+      <p class="lg-meta">Effective 30 November 2026 &middot; Last updated 30 November 2026</p>
 
-      <section>
-        <h2>1. Introduction</h2>
-        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
-        <p>Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.</p>
-      </section>
+      <aside class="lg-summary" aria-labelledby="summary-heading">
+        <h2 id="summary-heading">The short version</h2>
+        <ul>
+          <li>Revluma is a business tool for ecommerce merchants. You must be 18 or over and using it for your business.</li>
+          <li>Your store data stays yours. You let us use it to run Revluma for you.</li>
+          <li>Rev's insights are generated by AI and can be wrong. Check anything important before you act on it.</li>
+          <li>Paid plans are paid in advance. You can cancel at any time, your plan stays active until the end of the period you paid for, and we do not give refunds for partial periods.</li>
+        </ul>
+        <p>This summary is for convenience. The full terms below are what apply.</p>
+      </aside>
 
-      <section>
-        <h2>2. Use of Service</h2>
-        <p>Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo.</p>
-        
-        <h3>2.1 Account Security</h3>
-        <p>Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt. Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet.</p>
-        
-        <h3>2.2 Acceptable Use</h3>
-        <p>Consectetur, adipisci velit, sed quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat voluptatem. Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam.</p>
-      </section>
+      <div class="lg-prose">
+        <section>
+          <h2 id="agreement">1. About these terms</h2>
+          <p>These Terms of Service ("<strong>Terms</strong>") are an agreement between you and Revluma, founded by Splendor O. Benjamin and operated by Splendor O. Benjamin and the Revluma team ("<strong>Revluma</strong>", "<strong>we</strong>", "<strong>us</strong>" or "<strong>our</strong>"). They apply to getrevluma.com, the Revluma app, Rev (our AI assistant), our integrations and any related services (together, the "<strong>Service</strong>").</p>
+          <p>By creating an account, connecting a store or using the Service, you agree to these Terms and to our <a href="privacyPolicy.html">Privacy Policy</a>. If you use the Service for a company or other organization, you confirm that you have authority to accept these Terms for it, and "you" includes that organization.</p>
+          <p>You must be at least 18 years old and use the Service for business purposes, not as a consumer.</p>
+        </section>
 
-      <section>
-        <h2>3. Payment and Billing</h2>
-        <p>At vero eos et accusamus et iusto odio dignissimos ducimus qui blanditiis praesentium voluptatum deleniti atque corrupti quos dolores et quas molestias excepturi sint occaecati cupiditate non provident, similique sunt in culpa qui officia deserunt mollitia animi.</p>
-        <p>Id est laborum et dolorum fuga. Et harum quidem rerum facilis est et expedita distinctio. Nam libero tempore, cum soluta nobis est eligendi optio cumque nihil impedit quo minus id quod maxime placeat facere possimus.</p>
-      </section>
+        <section>
+          <h2 id="the-service">2. The Service</h2>
+          <p>Revluma connects to your online store, analyzes your store data and gives you findings, forecasts and recommendations to help you grow revenue. Depending on your plan, you can ask Rev questions about your business and turn on actions that Revluma carries out for you, such as creating discount codes or sending cart recovery emails.</p>
+          <p>We are always improving Revluma, so features may change, be added or be removed. Some features are labeled beta or early access. They are provided for evaluation, may be less reliable, and may change or end at any time.</p>
+        </section>
 
-      <section>
-        <h2>4. Data Privacy</h2>
-        <p>Temporibus autem quibusdam et aut officiis debitis aut rerum necessitatibus saepe eveniet ut et voluptates repudiandae sint et molestiae non recusandae. Itaque earum rerum hic tenetur a sapiente delectus.</p>
-        
-        <h3>4.1 Analytics Collection</h3>
-        <p>Ut aut reiciendis voluptatibus maiores alias consequatur aut perferendis doloribus asperiores repellat. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p>
-      </section>
-      
-      <section>
-        <h2>5. Termination</h2>
-        <p>Dicta sunt explicabo. Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt.</p>
-      </section>
+        <section>
+          <h2 id="accounts">3. Your account</h2>
+          <ul>
+            <li>Give accurate information when you sign up and keep it up to date.</li>
+            <li>Keep your sign-in details secure. We strongly recommend turning on 2-step verification.</li>
+            <li>You are responsible for everything that happens under your account and your workspace, including the actions of team members you invite.</li>
+            <li>Tell us straight away at <a href="mailto:security@getrevluma.com">security@getrevluma.com</a> if you think someone has accessed your account without permission.</li>
+          </ul>
+          <p>The owner of a workspace controls it, including who can access it and whether it is closed.</p>
+        </section>
+
+        <section>
+          <h2 id="connecting-your-store">4. Connecting your store</h2>
+          <p>When you connect a store, you authorize Revluma to access the store data covered by the permissions you approve, and to keep that data in sync. When you turn on an action, you authorize Revluma to carry it out in your store for you, within the limits you set.</p>
+          <p>You remain responsible for your store, your products, your prices and your dealings with your customers, and for following the terms of your ecommerce platform (for example, Shopify). You can stop Revluma's access at any time by disconnecting the store or uninstalling the app.</p>
+        </section>
+
+        <section>
+          <h2 id="your-data">5. Your data</h2>
+          <h3>5.1 You own your data</h3>
+          <p>As between you and us, you own the data you or your store provide to the Service ("<strong>Your Data</strong>"). You give Revluma permission to host, copy, process and display Your Data only as needed to provide, secure and support the Service for you.</p>
+
+          <h3>5.2 Aggregated data</h3>
+          <p>We may create de-identified and aggregated data from use of the Service, which does not identify you, your store or any person, and use it to operate and improve Revluma.</p>
+
+          <h3>5.3 Your shoppers' personal data</h3>
+          <p>When Your Data includes personal information about your customers, we process it on your behalf as described in our <a href="privacyPolicy.html">Privacy Policy</a>. You are responsible for having a lawful basis to share it with us, for giving your customers the required privacy notices, and for getting any consent the law requires, including for storefront tracking and marketing emails.</p>
+
+          <h3>5.4 What not to upload</h3>
+          <p>Do not upload payment card numbers, government identity numbers, health information or other sensitive information that the Service does not ask for.</p>
+        </section>
+
+        <section>
+          <h2 id="ai-features">6. AI features and recommendations</h2>
+          <p>Rev and other Revluma features use artificial intelligence to analyze Your Data and generate findings, forecasts, estimates and recommendations ("<strong>Outputs</strong>").</p>
+          <ul>
+            <li>Outputs can be inaccurate, incomplete or out of date. Check important figures and recommendations before relying on them.</li>
+            <li>Outputs are not financial, legal, tax or accounting advice.</li>
+            <li>Forecasts and estimates, including estimates of recoverable or recovered revenue, are not promises. We do not guarantee any particular business result.</li>
+            <li>You decide what to do with Outputs, and you are responsible for the business decisions you make.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="acceptable-use">7. Acceptable use</h2>
+          <p>You agree not to:</p>
+          <ul>
+            <li>use the Service for anything illegal, fraudulent or harmful, or to violate anyone's rights;</li>
+            <li>use the Service to send spam or messages people have not agreed to receive;</li>
+            <li>copy, reverse engineer or try to extract the source code or models of the Service, except where the law allows it;</li>
+            <li>access the Service by scraping or automated means we have not approved, or overload or disrupt it;</li>
+            <li>probe or test the Service's security without our written permission (we welcome responsible reports to <a href="mailto:security@getrevluma.com">security@getrevluma.com</a>);</li>
+            <li>upload malware or harmful code;</li>
+            <li>get around plan limits or access controls, share accounts, or resell the Service without our agreement;</li>
+            <li>use the Service to build a competing product.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="plans-and-billing">8. Plans, billing and cancellation</h2>
+          <h3>8.1 Prices and payment</h3>
+          <p>Prices are shown in US dollars when you choose a plan. Payments are processed by Paystack. Unless the law requires otherwise, prices do not include taxes, which you are responsible for.</p>
+
+          <h3>8.2 Free trials</h3>
+          <p>If your plan includes a free trial, you will not be charged during the trial. To keep using paid features after it ends, choose a paid plan. If you have added a payment method for automatic renewal, cancel before the trial ends if you do not want to be charged.</p>
+
+          <h3>8.3 Billing periods and renewal</h3>
+          <p>Paid plans are paid in advance for the monthly or yearly period you choose. If you set up automatic renewal, your plan renews for the same period and is charged at the start of each new period until you cancel. If a payment is not made or fails, we may pause or limit your access until it is paid.</p>
+
+          <h3>8.4 Cancellation and refunds</h3>
+          <p>You can cancel at any time by emailing <a href="mailto:support@getrevluma.com">support@getrevluma.com</a> or, where available, in your account settings. When you cancel, your plan stays active until the end of the period you have already paid for, and it will not renew.</p>
+          <p class="lg-note">Payments are non-refundable. We do not give refunds or credits for partial billing periods, unused time, or downgrades, except where the law requires it.</p>
+
+          <h3>8.5 Price changes</h3>
+          <p>We may change our prices. We will tell you at least 30 days before a price change affects you, and it will apply from your next renewal after that notice. If you do not agree, you can cancel before then.</p>
+        </section>
+
+        <section>
+          <h2 id="third-party-services">9. Third-party services</h2>
+          <p>The Service works with services we do not control, including ecommerce platforms such as Shopify, payment processing by Paystack, sign-in with Google or Apple, and the AI providers listed in our Privacy Policy. Your use of those services is governed by their own terms. We are not responsible for them, and changes they make may affect how the Service works.</p>
+        </section>
+
+        <section>
+          <h2 id="intellectual-property">10. Our intellectual property</h2>
+          <p>Revluma owns the Service, including its software, models, design, brand and content, apart from Your Data. These Terms give you a limited, non-exclusive, non-transferable right to use the Service for your business while your account is in good standing. We keep all rights not expressly given to you.</p>
+          <p>If you send us ideas or feedback, we may use them freely without paying you or owing you anything.</p>
+        </section>
+
+        <section>
+          <h2 id="suspension-and-termination">11. Suspension and termination</h2>
+          <p>You can stop using the Service and close your account at any time.</p>
+          <p>We may suspend or end your access if you seriously or repeatedly break these Terms, do not pay, create a security or legal risk, or if we are required to by law. Where reasonable, we will warn you first and give you a chance to fix the problem.</p>
+          <p>When your account ends, your right to use the Service stops. You can ask us for an export of Your Data within 30 days of closing your account. After that, we delete it as described in our Privacy Policy. Sections that by their nature should survive, such as payment obligations, disclaimers, limits of liability and dispute terms, continue to apply.</p>
+        </section>
+
+        <section>
+          <h2 id="disclaimers">12. Disclaimers</h2>
+          <p>We work hard to keep Revluma accurate, secure and available, but the Service is provided "as is" and "as available". To the fullest extent the law allows, we make no warranties of any kind, whether express or implied, including warranties of merchantability, fitness for a particular purpose, accuracy and non-infringement. We do not promise that the Service will be uninterrupted or error-free.</p>
+        </section>
+
+        <section>
+          <h2 id="limitation-of-liability">13. Limitation of liability</h2>
+          <p>To the fullest extent the law allows:</p>
+          <ul>
+            <li>Revluma will not be liable for any indirect, incidental, special, consequential or punitive damages, or for lost profits, revenue, sales, data or goodwill, even if we were told they were possible;</li>
+            <li>Revluma's total liability for all claims relating to the Service or these Terms is limited to the greater of the amount you paid us in the 12 months before the event giving rise to the claim, or 100 US dollars.</li>
+          </ul>
+          <p>Nothing in these Terms limits liability that cannot be limited by law, such as liability for fraud.</p>
+        </section>
+
+        <section>
+          <h2 id="indemnity">14. Indemnity</h2>
+          <p>You agree to defend and compensate Revluma for claims, losses and costs (including reasonable legal fees) arising from Your Data, your store and its dealings with customers, or your breach of these Terms or the law.</p>
+        </section>
+
+        <section>
+          <h2 id="changes">15. Changes to these terms</h2>
+          <p>We may update these Terms. If a change is significant, we will tell you by email or in the app at least 30 days before it takes effect. If you keep using the Service after that date, you accept the updated Terms. If you do not agree, you can cancel before then.</p>
+        </section>
+
+        <section>
+          <h2 id="governing-law-and-disputes">16. Governing law and disputes</h2>
+          <p>If you have a problem, please email <a href="mailto:support@getrevluma.com">support@getrevluma.com</a> first. Most issues can be solved quickly, and both of us agree to try in good faith to resolve any dispute informally for at least 30 days before starting formal proceedings.</p>
+          <p>These Terms are governed by the laws of the Federal Republic of Nigeria. Any dispute that cannot be resolved informally will be decided by the courts of the Federal Capital Territory, Abuja, Nigeria. Either of us may still ask any court for urgent relief to protect intellectual property or confidential information.</p>
+          <p>Nothing in these Terms removes any protection that the law of your country gives you and that cannot be changed by agreement.</p>
+        </section>
+
+        <section>
+          <h2 id="general">17. General</h2>
+          <ul>
+            <li><strong>Entire agreement:</strong> these Terms and the Privacy Policy are the whole agreement between us about the Service.</li>
+            <li><strong>Severability:</strong> if part of these Terms cannot be enforced, the rest still applies.</li>
+            <li><strong>No waiver:</strong> if we do not enforce a right straight away, we do not give it up.</li>
+            <li><strong>Assignment:</strong> you may not transfer these Terms without our written consent. We may transfer them as part of a merger, acquisition or sale of assets.</li>
+            <li><strong>Events outside our control:</strong> we are not responsible for delays or failures caused by events beyond our reasonable control, such as outages at our providers, natural disasters or changes in law.</li>
+            <li><strong>Notices:</strong> we may send you notices by email to the address on your account or in the app. You can send notices to <a href="mailto:support@getrevluma.com">support@getrevluma.com</a>.</li>
+            <li><strong>Language:</strong> these Terms are written in English. If they are translated, the English version applies.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="contact">18. Contact us</h2>
+          <div class="lg-contact">
+            <p><strong>Revluma</strong>, founded by Splendor O. Benjamin</p>
+            <p>Questions about these Terms: <a href="mailto:support@getrevluma.com">support@getrevluma.com</a></p>
+            <p>Security issues: <a href="mailto:security@getrevluma.com">security@getrevluma.com</a></p>
+          </div>
+        </section>
+      </div>
     </article>
 
-    <!-- Sticky Sidebar -->
-    <aside class="hidden md:block w-64 flex-shrink-0">
-      <div class="sticky top-24">
-        <h4 class="text-xs font-bold uppercase tracking-wider text-zinc-500 mb-4 px-3">On this page</h4>
-        <nav id="toc-container" class="space-y-1 relative border-l border-white/10 ml-3">
-          <!-- JS will inject links here -->
-        </nav>
+    <nav class="lg-toc" aria-label="On this page">
+      <div class="lg-toc__inner">
+        <h2>On this page</h2>
+        <ol id="toc-list"></ol>
       </div>
-    </aside>
-
+    </nav>
   </main>
 
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      const mainContent = document.getElementById('main-content');
-      const tocContainer = document.getElementById('toc-container');
-      const headings = mainContent.querySelectorAll('h2, h3');
-      
-      if (headings.length === 0) return;
+  <footer class="lg-footer">
+    <div class="lg-footer__inner">
+      <span>&copy; 2026 Revluma</span>
+      <nav aria-label="Footer">
+        <a href="privacyPolicy.html">Privacy Policy</a>
+        <a href="termsOfService.html">Terms of Service</a>
+        <a href="mailto:support@getrevluma.com">support@getrevluma.com</a>
+      </nav>
+    </div>
+  </footer>
 
-      // 1. Generate Sidebar Links
-      headings.forEach((heading, index) => {
-        // Generate an ID if it doesn't have one
-        if (!heading.id) {
-          heading.id = heading.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        }
-
-        const link = document.createElement('a');
-        link.href = '#' + heading.id;
-        link.textContent = heading.textContent;
-        link.className = 'toc-link';
-        
-        if (heading.tagName.toLowerCase() === 'h3') {
-          link.classList.add('toc-h3');
-        }
-
-        tocContainer.appendChild(link);
-      });
-
-      // 2. Scroll Spy using Intersection Observer
-      const tocLinks = document.querySelectorAll('.toc-link');
-      
-      const observerOptions = {
-        root: null,
-        rootMargin: '-100px 0px -60% 0px', // Adjust offsets so highlighting triggers slightly below the header
-        threshold: 0
-      };
-
-      let activeIndex = 0;
-
-      const observerCallback = (entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            // Find index of the currently intersecting heading
-            const index = Array.from(headings).findIndex(h => h.id === entry.target.id);
-            if (index !== -1) {
-              // Remove active class from all links
-              tocLinks.forEach(link => link.classList.remove('active'));
-              // Add active class to corresponding link
-              tocLinks[index].classList.add('active');
-            }
-          }
-        });
-      };
-
-      const observer = new IntersectionObserver(observerCallback, observerOptions);
-
-      headings.forEach(heading => {
-        observer.observe(heading);
-      });
-
-      // Set first link as active initially
-      if (tocLinks.length > 0) {
-        tocLinks[0].classList.add('active');
-      }
-    });
-  </script>
   <script src="../assets/js/pageLoader.js"></script>
   <script src="/assets/js/domain-moved.js" defer></script>
 </body>
