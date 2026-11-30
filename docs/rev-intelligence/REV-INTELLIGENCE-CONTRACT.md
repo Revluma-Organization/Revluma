@@ -327,3 +327,37 @@ conversational and knowledge responses, structured analysis, and
 evidence-grounded narratives. It does **not** grant permissions or replace
 deterministic routing, authorization, evidence checks, mutation guards, or
 output validation; those remain code-enforced.
+
+## 13. Storefront reading
+
+Rev reads public storefronts: the merchant's own (custom domain first, from
+`store_profiles.primary_domain_host`, org-scoped), a competitor's, or any
+pasted link (`python/src/intelligence/storefront/`).
+
+- **Routing.** `storefront.intent.detect_storefront_request` runs after routing
+  and before the capability rules. Store-data subjects (revenue, orders,
+  checkout, sync) stay with the evidence investigation; platform and
+  documentation hosts (shopify.com, shopify.dev, social networks) are never
+  treated as stores. A competitor request without a link asks for the link.
+  Intent: `storefront_review`. Switch off with `REV_STOREFRONT_READING=off`.
+- **Fetching.** `public_fetch.public_get`: https on 443 only, no credentials or
+  IP literals, every resolved address must be public, the connection is pinned
+  to the checked address (Host header and TLS SNI kept), every redirect hop is
+  re-validated, and bodies are size-capped while streaming.
+- **Reading.** Homepage, `/meta.json`, the `/products.json` catalogue (up to
+  1,000 products), product media (`/products/<handle>.js`), one product page,
+  refund and shipping policies, About, FAQ and contact pages, public social
+  links and detected apps. About 25 seconds at most.
+- **Judgement.** `principles.evaluate` gives deterministic, evidence-backed
+  issues and strengths (catalogue, product pages, homepage, trust, payments,
+  discovery). These never depend on a model.
+- **Seeing.** Up to 6 images, one product video and one audio clip go to one
+  multimodal model pass (`model_gateway.generate(media_parts=...)`); public
+  YouTube videos are passed by URL. Store content is fenced as untrusted, and
+  each model-authored line must pass `narrative_guardrail_errors` or it is
+  dropped. If the model is unavailable, the deterministic review still answers.
+- **Social.** Profiles linked from the site are reported as the store's;
+  profiles found only by public search are labelled as possibly not theirs.
+  No follower or performance data is claimed.
+- **Limits stated in every answer.** A storefront never shows sales, traffic
+  or conversion, so the review never infers them.

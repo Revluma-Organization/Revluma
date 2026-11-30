@@ -212,10 +212,17 @@ def _model_for(provider: str, role: str) -> str:
 
 def _gemini_request(model: str, prompt: str, *, role: str, max_tokens: int,
                     timeout: float, key: str, image_base64: str | None,
-                    image_media_type: str | None, web_search: bool) -> str:
-    parts = [{"text": prompt}]
+                    image_media_type: str | None, web_search: bool,
+                    media_parts: list[dict] | None = None) -> str:
+    parts: list[dict[str, Any]] = [{"text": prompt}]
     if image_base64 and image_media_type:
         parts.append({"inline_data": {"mime_type": image_media_type, "data": image_base64}})
+    for media in media_parts or []:
+        # Images, video and audio inline (base64) or by URI (public YouTube).
+        if media.get("data"):
+            parts.append({"inline_data": {"mime_type": media["mime_type"], "data": media["data"]}})
+        elif media.get("file_uri"):
+            parts.append({"file_data": {"file_uri": media["file_uri"]}})
     payload: dict[str, Any] = {"contents": [{"role": "user", "parts": parts}],
                                "generationConfig": gemini_generation_config(model, max_tokens, role=role)}
     if web_search:
@@ -266,7 +273,8 @@ def _gemini_request(model: str, prompt: str, *, role: str, max_tokens: int,
 
 def _anthropic_request(model: str, prompt: str, *, max_tokens: int, timeout: float,
                        key: str, image_base64: str | None,
-                       image_media_type: str | None) -> str:
+                       image_media_type: str | None,
+                       media_parts: list[dict] | None = None) -> str:
     if not MODEL_NAME.fullmatch(model):
         raise ModelProviderError("anthropic", "invalid_model", category="invalid_request")
     try:
@@ -277,6 +285,12 @@ def _anthropic_request(model: str, prompt: str, *, max_tokens: int, timeout: flo
     if image_base64 and image_media_type:
         blocks.insert(0, {"type": "image", "source": {
             "type": "base64", "media_type": image_media_type, "data": image_base64}})
+    # Claude reads images but not video or audio; those parts are skipped and
+    # callers learn which provider served the request from the metadata.
+    images = [media for media in media_parts or []
+              if media.get("data") and str(media.get("mime_type", "")).startswith("image/")]
+    blocks[0:0] = [{"type": "image", "source": {"type": "base64", "media_type": media["mime_type"],
+                                                "data": media["data"]}} for media in images[:8]]
     try:
         client = anthropic.Anthropic(api_key=key, timeout=httpx.Timeout(timeout, connect=min(5.0, timeout)))
         result = client.messages.create(model=model, max_tokens=max_tokens,
@@ -325,8 +339,13 @@ def _telemetry_model_call(provider: str, model: str | None, elapsed_ms: float, u
 def generate(prompt: str, *, role: str = "fast", max_tokens: int = 500,
              timeout: float = 30.0, image_base64: str | None = None,
              image_media_type: str | None = None, web_search: bool = False,
-             correlation_id: str | None = None, execution_id: str | None = None) -> str:
-    """Generate under one monotonic latency budget and no more than one retry."""
+             correlation_id: str | None = None, execution_id: str | None = None,
+             media_parts: list[dict] | None = None) -> str:
+    """Generate under one monotonic latency budget and no more than one retry.
+
+    ``media_parts`` carries several images, videos or audio clips as
+    ``{"mime_type", "data"}`` (base64) or ``{"mime_type", "file_uri"}``.
+    """
     _last_generation.set(None)
     _last_usage.set(None)
     primary = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
@@ -356,6 +375,7 @@ def generate(prompt: str, *, role: str = "fast", max_tokens: int = 500,
         raise error
     budget = min(max(float(timeout), 0.05), 120.0)
     deadline = time.monotonic() + budget
+    media_kwargs = {"media_parts": media_parts} if media_parts else {}
     last_error: ModelProviderError | None = None
     attempts_made = 0
     attempt_log: list[dict] = []
@@ -388,11 +408,12 @@ def generate(prompt: str, *, role: str = "fast", max_tokens: int = 500,
                 output = _gemini_request(model, prompt, role=role, max_tokens=max_tokens,
                                          timeout=attempt_timeout, key=os.environ["GEMINI_API_KEY"],
                                          image_base64=image_base64, image_media_type=image_media_type,
-                                         web_search=web_search)
+                                         web_search=web_search, **media_kwargs)
             else:
                 output = _anthropic_request(model, prompt, max_tokens=max_tokens,
                                             timeout=attempt_timeout, key=os.environ["ANTHROPIC_API_KEY"],
-                                            image_base64=image_base64, image_media_type=image_media_type)
+                                            image_base64=image_base64, image_media_type=image_media_type,
+                                            **media_kwargs)
         except ModelProviderError as exc:
             last_error = exc
             elapsed_ms = int((time.monotonic() - started) * 1000)
