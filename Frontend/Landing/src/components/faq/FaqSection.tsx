@@ -112,7 +112,7 @@ export function FaqSection({ id }: { id?: string }) {
         <div ref={intro} className="faq-intro">
           <h2
             id="faq-title"
-            className="fx-up font-headline text-[clamp(1.75rem,6.4vw,2.3rem)] font-black leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2.1rem,3.8vw,2.85rem)]"
+            className="fx-up font-headline text-[clamp(1.75rem,6.4vw,2.3rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2.1rem,3.8vw,2.85rem)]"
             style={vars({ "--i": 0 })}
           >
             <span className="block">{FAQ.headline.lead}</span>

@@ -102,7 +102,7 @@ export function HowItWorksSection({ id }: { id?: string }) {
           </p>
           <h2
             id="hiw-title"
-            className="fx-up mt-4 font-headline text-[clamp(1.5rem,6vw,2rem)] font-black leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(1.8rem,3vw,2.35rem)]"
+            className="fx-up mt-4 font-headline text-[clamp(1.5rem,6vw,2rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(1.8rem,3vw,2.35rem)]"
             style={vars({ "--i": 1 })}
           >
             <span className="block">{HOW_IT_WORKS.headline.lead}</span>

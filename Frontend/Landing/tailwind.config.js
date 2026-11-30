@@ -7,8 +7,9 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"Instrument Sans Variable"', "system-ui", "sans-serif"],
-        // Hero headline: Arial Black, with Archivo Black where it is not installed.
-        headline: ['"Arial Black"', '"Archivo Black"', '"Arial Bold"', "Gadget", '"Helvetica Neue"', "Arial", "sans-serif"],
+        // Headlines and titles: Schibsted Grotesk. The fallback metrics are
+        // close enough that the swap on first load barely moves the layout.
+        headline: ['"Schibsted Grotesk Variable"', '"Schibsted Grotesk"', '"Helvetica Neue"', "Arial", "system-ui", "sans-serif"],
       },
       colors: {
         canvas: "#FBFAF8",

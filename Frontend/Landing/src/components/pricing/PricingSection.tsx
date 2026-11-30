@@ -105,7 +105,7 @@ export function PricingSection({ id }: { id?: string }) {
         <div ref={head} className="mx-auto flex max-w-[52rem] flex-col items-center text-center">
           <h2
             id="pr-title"
-            className="fx-up font-headline text-[clamp(1.75rem,6.4vw,2.3rem)] font-black leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2.1rem,3.8vw,2.85rem)]"
+            className="fx-up font-headline text-[clamp(1.75rem,6.4vw,2.3rem)] font-bold leading-[1.08] tracking-[-0.03em] text-ink [font-synthesis:none] [text-wrap:balance] sm:text-[clamp(2.1rem,3.8vw,2.85rem)]"
             style={vars({ "--i": 0 })}
           >
             {PRICING.headline.lead} <span className="text-indigo-deep">{PRICING.headline.accent}</span>

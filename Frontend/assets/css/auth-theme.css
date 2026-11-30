@@ -4,8 +4,8 @@
  * One stylesheet for every page in /auth (login, signup, verify email,
  * forgotten password, onboarding, choose plan, payment result) so the flow
  * looks and moves like the landing page: warm #FBFAF8 canvas, ink #0C0A1D
- * type, Revluma indigo accents, Instrument Sans body copy, Arial Black /
- * Archivo Black headlines, ink pill buttons with a round arrow chip, white
+ * type, Revluma indigo accents, Instrument Sans body copy, Schibsted
+ * Grotesk headlines, ink pill buttons with a round arrow chip, white
  * hairline cards and short fade-and-rise motion.
  *
  * theme.js runs first and sets html.light or html.dark from the saved or
@@ -309,8 +309,8 @@ html .text-slate-400 {
 }
 .page-heading h1,
 .rv-h1 {
-  font-family: "Arial Black", "Archivo Black", "Arial Bold", Gadget, "Helvetica Neue", Arial, sans-serif;
-  font-weight: 900;
+  font-family: "Schibsted Grotesk", "Helvetica Neue", Arial, system-ui, sans-serif;
+  font-weight: 700;
   font-synthesis: none;
   font-size: clamp(1.7rem, 5.4vw, 2.3rem);
   line-height: 1.08;

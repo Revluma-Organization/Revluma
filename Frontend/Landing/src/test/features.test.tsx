@@ -21,7 +21,7 @@ describe("What Revluma does (features section)", () => {
     expect(within(el).getByText(FEATURES.description)).toBeInTheDocument();
   });
 
-  it("shows exactly four showcases, in order, each with a numbered step, benefit headline, description and visual", () => {
+  it("shows the four capabilities as a compact grid of cards, in order, each with a step, title, description and illustration", () => {
     const el = section();
     const titles = within(el)
       .getAllByRole("heading", { level: 3 })
@@ -32,39 +32,47 @@ describe("What Revluma does (features section)", () => {
       "Know what deserves your attention first.",
       "Turn business insights into measurable next steps.",
     ]);
-    const rows = el.querySelectorAll(".fx-show");
-    expect(rows).toHaveLength(4);
-    rows.forEach((row, i) => {
+    const cards = el.querySelectorAll(".fx-grid > .fx-card");
+    expect(cards).toHaveLength(4);
+    cards.forEach((card, i) => {
       const item = FEATURES.items[i];
-      expect(row.querySelector(".fx-show__eyebrow")?.textContent).toBe(`${String(i + 1).padStart(2, "0")}${item.step}`);
-      expect(within(row as HTMLElement).getByText(item.body)).toBeInTheDocument();
-      expect(row.querySelector(".fx-stage .fx-window")).not.toBeNull();
+      expect(card.querySelector(".fx-card__eyebrow")?.textContent).toBe(`${String(i + 1).padStart(2, "0")}${item.step}`);
+      expect(within(card as HTMLElement).getByText(item.body)).toBeInTheDocument();
+      // Copy comes first for assistive tech; the illustration is decorative.
+      const art = card.querySelector(".fx-art");
+      expect(art).toHaveAttribute("aria-hidden", "true");
     });
   });
 
-  it("alternates text and visual: 01 and 03 text first, 02 and 04 visual first", () => {
-    const rows = [...section().querySelectorAll(".fx-show")];
-    expect(rows.map((row) => row.classList.contains("fx-show--flip"))).toEqual([false, true, false, true]);
-    // Text stays first in the DOM (reading order); the flip is visual only.
-    rows.forEach((row) => expect(row.firstElementChild).toHaveClass("fx-show__text"));
+  // Visitor feedback: the old full-dashboard visuals were "too long and busy".
+  it("keeps every illustration small: no product windows, tables or long lists", () => {
+    const el = section();
+    expect(el.querySelector(".fx-window, table, [role='table']")).toBeNull();
+    el.querySelectorAll(".fx-art").forEach((art) => {
+      expect(art.querySelectorAll(".fx-mini").length).toBeLessThanOrEqual(2);
+      expect((art.textContent ?? "").length).toBeLessThan(160);
+    });
+    const css = readFileSync(resolve(__dirname, "../components/features/features.css"), "utf8");
+    const heights = [...css.matchAll(/\.fx-art\s*\{[^}]*?height:\s*(\d+)px/g)].map((m) => Number(m[1]));
+    expect(heights.length).toBeGreaterThan(0);
+    heights.forEach((h) => expect(h).toBeLessThanOrEqual(240));
   });
 
-  it("labels every visual as sample data and shows no money figures or percentages", () => {
+  it("says the illustrations use sample data and shows no money figures or percentages", () => {
     const el = section();
-    expect(el.querySelectorAll(".fx-window__sample")).toHaveLength(4);
+    expect(within(el).getByText("Illustrations use sample data.")).toBeInTheDocument();
     expect(el.textContent).not.toMatch(/[$€£₦]\s?\d|\d+(\.\d+)?\s?%|\b\d+(\.\d+)?k\b/i);
   });
 
-  it("separates verified facts, hypotheses and unknowns in the investigation", () => {
+  it("separates verified facts from hypotheses in the investigation", () => {
     const el = section();
-    expect(el.querySelector(".fx-finding--fact b")?.textContent?.trim()).toBe("Verified fact");
-    expect(el.querySelector(".fx-finding--hypothesis b")?.textContent?.trim()).toBe("Hypothesis");
-    expect(el.querySelector(".fx-finding--unknown b")?.textContent?.trim()).toBe("Unknown");
+    expect([...el.querySelectorAll(".fx-tag--fact")].map((t) => t.textContent)).toEqual(["Verified", "Verified"]);
+    expect(el.querySelector(".fx-tag--hypo")?.textContent).toBe("Hypothesis");
   });
 
   it("stays read-only: no automation, execution or recovery guarantees", () => {
     const text = section().textContent ?? "";
-    expect(text).toContain("Review only · Revluma will not change your store");
+    expect(text).toContain("Review only. Revluma never changes your store.");
     for (const pattern of [
       /automatic(ally)?/i,
       /\bauto-?(fix|apply|recover)/i,
@@ -77,21 +85,12 @@ describe("What Revluma does (features section)", () => {
     }
   });
 
-  it("draws each visual as the real product: workspace breadcrumb, worded statuses, calm motion", () => {
+  it("marks every status with a word, not colour alone, and uses calm, one-off motion", () => {
     const el = section();
-    const crumbs = [...el.querySelectorAll(".fx-window__crumbs b")].map((b) => b.textContent);
-    expect(crumbs).toEqual(["Command Center", "Rev Intelligence", "Command Center", "Rev Intelligence"]);
-    // Severity and lifecycle never rely on colour alone: every marker carries a word.
-    const marks = [...el.querySelectorAll(".fx-sev, .fx-state, .fx-mon__state")];
-    expect(marks.length).toBeGreaterThan(10);
-    marks.forEach((mark) => expect(mark.textContent?.trim()).toMatch(/^[A-Z][a-z]+/));
-    // Level meters announce their label and level to assistive tech.
-    el.querySelectorAll(".fx-meter").forEach((meter) =>
-      expect(meter.querySelector(".fx-sr")?.textContent).toMatch(/^(Impact|Urgency|Evidence): (Low|Medium|High)$/),
-    );
-    // No looping decorative animation (ux guideline: infinite motion is for loaders only).
+    el.querySelectorAll(".fx-level, .fx-tag, .fx-watch__state").forEach((mark) => expect(mark.textContent?.trim()).toMatch(/^[A-Z][a-z]+/));
     const css = readFileSync(resolve(__dirname, "../components/features/features.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).not.toMatch(/\binfinite\b/);
+    expect(css).toMatch(/prefers-reduced-motion: no-preference/);
   });
 
   it("replaces the old problem section on the homepage, before How It Works", () => {

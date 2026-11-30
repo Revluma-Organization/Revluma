@@ -351,7 +351,11 @@
 /* ---- 5. Off-screen sections pause ------------------------------------------- */
 /* The embed marks a section's host data-rl-off while it is well off screen,
    so its ambient loops stop costing frames. */
-/* (The progress line lives in the hero's root but tracks the whole page.) */
-:host([data-rl-off]) .rl-root *:not(.rl-progress) {
+/* Anything pinned to the viewport stays live: the progress line and the nav
+   (with its mobile menu) live in the hero's root but are on screen on every
+   section. Pausing them froze the menu's entrance at its first frame
+   (opacity 0), so after scrolling past the hero the menu button opened an
+   invisible menu. */
+:host([data-rl-off]) .rl-root *:not(.rl-progress):not([data-rl-pinned]):not([data-rl-pinned] *) {
   animation-play-state: paused !important;
 }
