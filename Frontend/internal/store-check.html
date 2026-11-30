@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en" data-theme-lock="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbfaf8">
+  <meta name="color-scheme" content="light">
+  <title>Store check | Revluma internal</title>
+  <link rel="icon" href="../assets/images/Revluma-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Schibsted+Grotesk:wght@600..900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #fbfaf8; --surface: #fff; --surface-md: #f4f2ee; --border: #e8e6e1;
+      --text: #0c0a1d; --soft: #3f3d4e; --muted: #5e5c6b;
+      --accent: #4438e8; --accent-deep: #1f06ac; --wash: #f0edff; --line: #d8d7fa;
+      --good: #0f7a4a; --good-wash: #e6f6ee; --warn: #8a5a00; --warn-wash: #fdf3dc; --bad: #b42318; --bad-wash: #fdecea;
+      color-scheme: light;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+    h1, h2, h3 { font-family: 'Schibsted Grotesk', 'Instrument Sans', sans-serif; letter-spacing: -0.02em; margin: 0; }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:hover { color: var(--accent-deep); }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+    header { border-bottom: 1px solid var(--border); background: rgba(251, 250, 248, .92); position: sticky; top: 0; backdrop-filter: blur(8px); z-index: 5; }
+    header .wrap { display: flex; align-items: center; justify-content: space-between; height: 58px; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 9px; font-family: 'Schibsted Grotesk', sans-serif; font-weight: 800; font-size: 17px; color: var(--text); text-decoration: none; }
+    .brand small { font: 600 11px/1 'Instrument Sans', sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); background: var(--wash); border: 1px solid var(--line); padding: 4px 7px; border-radius: 999px; }
+    .link-btn { background: none; border: 0; padding: 6px 4px; color: var(--muted); cursor: pointer; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+    .link-btn:hover { color: var(--text); }
+    main { padding: 28px 0 80px; }
+    .lead h1 { font-size: clamp(26px, 4vw, 34px); font-weight: 800; }
+    .lead p { color: var(--soft); margin: 6px 0 22px; max-width: 620px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; }
+    .card + .card { margin-top: 14px; }
+    label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 6px; }
+    .hint { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+    input[type=text], input[type=password], input[type=url], textarea {
+      width: 100%; border: 1px solid var(--border); background: #fff; border-radius: 10px; padding: 11px 12px; outline: none; transition: border-color .15s, box-shadow .15s;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--wash); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .url-row { display: flex; gap: 10px; }
+    .url-row input { flex: 1; font-size: 16px; padding: 13px 14px; }
+    .btn { border: 0; border-radius: 10px; padding: 11px 18px; font-weight: 600; cursor: pointer; background: var(--accent); color: #fff; white-space: nowrap; transition: background .15s, transform .05s; }
+    .btn:hover { background: var(--accent-deep); }
+    .btn:active { transform: translateY(1px); }
+    .btn[disabled] { opacity: .6; cursor: progress; }
+    .btn.ghost { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+    .btn.ghost:hover { background: var(--surface-md); }
+    .btn.sm { padding: 7px 12px; font-size: 13px; }
+    .check { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; margin-top: 10px; }
+    .status { margin-top: 14px; font-size: 14px; color: var(--soft); min-height: 1px; }
+    .status.error { color: var(--bad); background: var(--bad-wash); border-radius: 10px; padding: 10px 12px; }
+    .status.loading::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hidden { display: none !important; }
+    .store-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+    .store-head h2 { font-size: 22px; font-weight: 800; }
+    .meta { color: var(--muted); font-size: 13px; margin-top: 3px; }
+    .badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 5px 10px; border-radius: 999px; }
+    .badge.good { background: var(--good-wash); color: var(--good); }
+    .badge.thin { background: var(--warn-wash); color: var(--warn); }
+    .badge.healthy { background: var(--surface-md); color: var(--soft); }
+    .contacts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .chip { font-size: 13px; border: 1px solid var(--line); background: var(--wash); color: var(--accent-deep); border-radius: 999px; padding: 4px 10px; text-decoration: none; }
+    .chip:hover { background: #e6e1ff; }
+    .chip.none { background: var(--surface-md); border-color: var(--border); color: var(--muted); }
+    .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin: -4px -4px 14px; padding: 0 4px; }
+    .tab { background: none; border: 0; padding: 9px 12px; font-weight: 600; font-size: 13.5px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab[aria-selected=true] { color: var(--accent-deep); border-bottom-color: var(--accent); }
+    .msg-tools { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    .count { color: var(--muted); font-size: 12.5px; }
+    textarea { min-height: 300px; resize: vertical; line-height: 1.55; font-size: 14.5px; }
+    .subject { margin-bottom: 8px; }
+    .findings { list-style: none; padding: 0; margin: 0; }
+    .findings li { padding: 12px 0; border-top: 1px solid var(--border); }
+    .findings li:first-child { border-top: 0; padding-top: 0; }
+    .findings .used { font-size: 11px; font-weight: 700; color: var(--accent); background: var(--wash); border-radius: 6px; padding: 2px 6px; margin-right: 6px; }
+    .findings .fact { font-weight: 600; }
+    .findings .ev { font-size: 13px; margin-top: 4px; color: var(--muted); }
+    .card h3 { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+    .stat { background: var(--surface-md); border-radius: 10px; padding: 10px 12px; }
+    .stat b { display: block; font-family: 'Schibsted Grotesk', sans-serif; font-size: 20px; }
+    .stat span { font-size: 12px; color: var(--muted); }
+    .history { list-style: none; padding: 0; margin: 0; font-size: 13.5px; }
+    .history li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+    .history li:first-child { border-top: 0; }
+    .history button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
+    .history .when { color: var(--muted); white-space: nowrap; }
+    .keygen { margin-top: 12px; background: var(--surface-md); border-radius: 10px; padding: 12px; font-size: 13.5px; }
+    .keygen code { display: block; word-break: break-all; background: #fff; border: 1px solid var(--border); padding: 8px 10px; border-radius: 8px; margin: 8px 0; font-size: 13px; }
+    .keygen ol { margin: 8px 0 0; padding-left: 20px; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 13.5px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    .toast.show { opacity: 1; }
+    @media (max-width: 640px) { .row { grid-template-columns: 1fr; } .url-row { flex-direction: column; } textarea { min-height: 360px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="/"><img src="../assets/images/Revluma-icon.png" alt="" width="26" height="26"> Revluma <small>Internal</small></a>
+      <button type="button" class="link-btn hidden" id="signOut">Forget key on this device</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="lead">
+      <h1>Store check</h1>
+      <p>Paste a Shopify store. You get 2 or 3 specific things it could fix, plus a short message that gives that help first. Open the evidence links to double check before you send anything.</p>
+    </div>
+
+    <section class="card" id="keyCard" aria-labelledby="keyTitle">
+      <h3 id="keyTitle">Admin key</h3>
+      <form id="keyForm" autocomplete="off">
+        <label for="keyInput">Paste the ADMIN_API_KEY you set on Render</label>
+        <div class="url-row">
+          <input type="password" id="keyInput" autocomplete="off" spellcheck="false" required>
+          <button class="btn" type="submit">Save</button>
+        </div>
+        <label class="check"><input type="checkbox" id="remember" checked> Remember on this device</label>
+      </form>
+      <button type="button" class="link-btn" id="genKey" style="margin-top:8px;padding-left:0">No key yet? Generate one</button>
+      <div class="keygen hidden" id="keygen">
+        This key was made in your browser and has not been sent anywhere.
+        <code id="newKey"></code>
+        <button type="button" class="btn ghost sm" id="copyKey">Copy key</button>
+        <ol>
+          <li>Render dashboard, open the backend service, then <b>Environment</b>.</li>
+          <li>Add <b>ADMIN_API_KEY</b> with this value and save. Render redeploys in a minute or two.</li>
+          <li>Paste the same key in the box above and press Save.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="card hidden" id="checkCard" aria-label="Check a store">
+      <form id="checkForm" autocomplete="off">
+        <label for="storeUrl">Store URL</label>
+        <div class="url-row">
+          <input type="text" id="storeUrl" inputmode="url" placeholder="brandname.com or a product link" spellcheck="false" required>
+          <button class="btn" type="submit" id="runBtn">Check store</button>
+        </div>
+        <div class="row">
+          <div>
+            <label for="recipient">Their first name <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
+            <input type="text" id="recipient" maxlength="40" placeholder="Ada">
+          </div>
+          <div>
+            <label for="sender">Sign off as</label>
+            <input type="text" id="sender" maxlength="40" value="Splendor">
+          </div>
+        </div>
+      </form>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <div id="results" class="hidden">
+      <section class="card" style="margin-top:14px">
+        <div class="store-head">
+          <div>
+            <h2 id="storeName"></h2>
+            <div class="meta" id="storeMeta"></div>
+          </div>
+          <span class="badge" id="verdict"></span>
+        </div>
+        <div class="contacts" id="contacts"></div>
+      </section>
+
+      <section class="card" id="messageCard">
+        <div class="tabs" role="tablist" aria-label="Message">
+          <button class="tab" role="tab" data-tab="dm" aria-selected="true">DM</button>
+          <button class="tab" role="tab" data-tab="short" aria-selected="false">One-liner</button>
+          <button class="tab" role="tab" data-tab="email" aria-selected="false">Email</button>
+          <button class="tab" role="tab" data-tab="follow_up" aria-selected="false">If they reply</button>
+          <button class="tab" role="tab" data-tab="follow_up_with_link" aria-selected="false">If they say yes</button>
+        </div>
+        <input type="text" class="subject hidden" id="subject" aria-label="Email subject">
+        <textarea id="message" aria-label="Message to send" spellcheck="true"></textarea>
+        <div class="msg-tools">
+          <span class="count" id="count"></span>
+          <span style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn ghost sm" id="copyRow" title="Paste into the next empty row of the outreach tracker">Copy tracker row</button>
+            <button type="button" class="btn sm" id="copyMsg">Copy message</button>
+          </span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h3>What we found</h3>
+        <ul class="findings" id="findings"></ul>
+      </section>
+
+      <section class="card">
+        <h3>Catalogue at a glance</h3>
+        <div class="stats" id="stats"></div>
+      </section>
+    </div>
+
+    <section class="card hidden" id="historyCard" style="margin-top:14px">
+      <h3>Checked recently on this device</h3>
+      <ul class="history" id="history"></ul>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+  (function () {
+    'use strict';
+    var API = (window.REVLUMA_API_BASE || 'https://revluma-backend-lqve.onrender.com/api/v1').replace(/\/$/, '');
+    var KEY_STORE = 'revluma_admin_key';
+    var SENDER_STORE = 'revluma_check_sender';
+    var HISTORY_STORE = 'revluma_check_history';
+    var $ = function (id) { return document.getElementById(id); };
+    var state = { key: '', result: null, tab: 'dm', edits: {} };
+
+    var ERRORS = {
+      Unauthorized: 'That admin key was not accepted. Check it matches ADMIN_API_KEY on Render exactly (and that Render has finished redeploying).',
+      enter_a_store_url: 'Paste a store address first.',
+      not_a_valid_url: 'That does not look like a web address.',
+      not_a_valid_store_domain: 'That does not look like a store domain. Try something like brandname.com.',
+      store_url_not_allowed: 'That address is not a public website.',
+      store_domain_not_found: 'That domain does not exist. Check the spelling.',
+      not_a_shopify_store_or_catalogue_is_hidden: 'This is either not a Shopify store or it hides its product feed, so there is nothing to check. Skip it.',
+      store_is_password_protected: 'The store is password protected (not launched yet, or closed). Skip it for now.',
+      store_rate_limited_try_again_in_a_minute: 'Shopify asked us to slow down. Try again in a minute.',
+      store_took_too_long_to_respond: 'The store took too long to respond. Try again.',
+      store_check_failed: 'Something went wrong reading that store. Try again, or skip it.',
+    };
+
+    function toast(text) {
+      var el = $('toast'); el.textContent = text; el.classList.add('show');
+      clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.remove('show'); }, 1600);
+    }
+    function copy(text, done) {
+      var finish = function () { toast(done || 'Copied'); };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(finish, fallback);
+      } else fallback();
+      function fallback() {
+        var ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        try { document.execCommand('copy'); finish(); } catch (e) { toast('Copy failed, select and copy by hand'); }
+        document.body.removeChild(ta);
+      }
+    }
+    function el(tag, attrs, children) {
+      var node = document.createElement(tag);
+      Object.keys(attrs || {}).forEach(function (k) {
+        if (k === 'text') node.textContent = attrs[k]; else if (k === 'class') node.className = attrs[k]; else node.setAttribute(k, attrs[k]);
+      });
+      (children || []).forEach(function (c) { if (c) node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+      return node;
+    }
+    function store(kind) { try { return kind === 'local' ? window.localStorage : window.sessionStorage; } catch (e) { return null; } }
+    function readKey() {
+      var l = store('local'), s = store('session');
+      return (l && l.getItem(KEY_STORE)) || (s && s.getItem(KEY_STORE)) || '';
+    }
+
+    // ── Key handling ──────────────────────────────────────────────
+    function showSignedIn(on) {
+      $('keyCard').classList.toggle('hidden', on);
+      $('checkCard').classList.toggle('hidden', !on);
+      $('signOut').classList.toggle('hidden', !on);
+      if (on) setTimeout(function () { $('storeUrl').focus(); }, 0);
+      renderHistory();
+    }
+    $('keyForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var key = $('keyInput').value.trim();
+      if (!key) return;
+      state.key = key;
+      var target = store($('remember').checked ? 'local' : 'session');
+      if (target) target.setItem(KEY_STORE, key);
+      $('keyInput').value = '';
+      showSignedIn(true);
+    });
+    $('signOut').addEventListener('click', function () {
+      [store('local'), store('session')].forEach(function (s) { if (s) s.removeItem(KEY_STORE); });
+      state.key = ''; $('results').classList.add('hidden'); showSignedIn(false);
+    });
+    $('genKey').addEventListener('click', function () {
+      var bytes = new Uint8Array(32); window.crypto.getRandomValues(bytes);
+      var key = 'rvk_' + Array.prototype.map.call(bytes, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+      $('newKey').textContent = key; $('keygen').classList.remove('hidden');
+    });
+    $('copyKey').addEventListener('click', function () { copy($('newKey').textContent, 'Key copied'); });
+
+    // ── Running a check ───────────────────────────────────────────
+    function setStatus(text, kind) {
+      var s = $('status'); s.textContent = text || ''; s.className = 'status' + (kind ? ' ' + kind : '');
+    }
+    $('checkForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var url = $('storeUrl').value.trim();
+      if (!url) return;
+      var sender = $('sender').value.trim() || 'Splendor';
+      var ls = store('local'); if (ls) ls.setItem(SENDER_STORE, sender);
+      $('runBtn').disabled = true;
+      setStatus('Reading the store…', 'loading');
+      var slow = setTimeout(function () { setStatus('Still working. If the server was asleep this first check can take up to a minute.', 'loading'); }, 6000);
+      fetch(API + '/admin/store-leak-check', {
+        method: 'POST',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Key': state.key },
+        body: JSON.stringify({ url: url, sender_name: sender, recipient_name: $('recipient').value.trim() }),
+      }).then(function (res) {
+        return res.json().catch(function () { return { success: false, error: 'store_check_failed' }; }).then(function (body) {
+          if (res.status === 401) body.error = 'Unauthorized';
+          return body;
+        });
+      }).then(function (body) {
+        if (!body.success) {
+          setStatus(ERRORS[body.error] || ERRORS.store_check_failed, 'error');
+          if (body.error === 'Unauthorized') { [store('local'), store('session')].forEach(function (s) { if (s) s.removeItem(KEY_STORE); }); state.key = ''; setTimeout(function () { showSignedIn(false); }, 2500); }
+          return;
+        }
+        setStatus('Done in ' + (body.took_ms / 1000).toFixed(1) + 's.');
+        render(body);
+        remember(body);
+      }).catch(function () {
+        setStatus('Could not reach the Revluma server. Check your connection and try again.', 'error');
+      }).then(function () { clearTimeout(slow); $('runBtn').disabled = false; });
+    });
+
+    // ── Rendering ────────────────────────────────────────────────
+    var VERDICTS = {
+      good_prospect: ['good', 'Good to message'],
+      thin: ['thin', 'Only 1 finding, consider skipping'],
+      looks_healthy: ['healthy', 'Looks healthy, skip'],
+    };
+    var CONTACT_LINKS = {
+      instagram: function (h) { return ['Instagram @' + h, 'https://instagram.com/' + h]; },
+      tiktok: function (h) { return ['TikTok @' + h, 'https://www.tiktok.com/@' + h]; },
+      x: function (h) { return ['X @' + h, 'https://x.com/' + h]; },
+      facebook: function (h) { return ['Facebook ' + h, 'https://facebook.com/' + h]; },
+      email: function (h) { return [h, 'mailto:' + h]; },
+    };
+
+    function render(data) {
+      state.result = data; state.edits = {};
+      var s = data.store;
+      $('storeName').textContent = s.name;
+      var bits = [];
+      var place = [s.city, s.country].filter(Boolean).join(', ');
+      if (place) bits.push(place);
+      if (s.currency) bits.push(s.currency);
+      if (data.stats && data.stats.products) bits.push(data.stats.products + (s.catalogue_truncated ? '+' : '') + ' products');
+      var meta = $('storeMeta'); meta.textContent = '';
+      meta.appendChild(el('a', { href: s.url, target: '_blank', rel: 'noopener noreferrer', text: s.url.replace(/^https:\/\//, '') }));
+      if (bits.length) meta.appendChild(document.createTextNode(' · ' + bits.join(' · ')));
+      var v = VERDICTS[data.verdict] || VERDICTS.thin;
+      $('verdict').className = 'badge ' + v[0]; $('verdict').textContent = v[1];
+
+      var contacts = $('contacts'); contacts.textContent = '';
+      Object.keys(data.contacts || {}).forEach(function (kind) {
+        (data.contacts[kind] || []).forEach(function (h) {
+          var link = CONTACT_LINKS[kind] ? CONTACT_LINKS[kind](h) : [h, '#'];
+          contacts.appendChild(el('a', { class: 'chip', href: link[1], target: '_blank', rel: 'noopener noreferrer', text: link[0] }));
+        });
+      });
+      if (!contacts.childNodes.length) contacts.appendChild(el('span', { class: 'chip none', text: 'No social links found on the homepage. Try the footer, About page or Instagram search.' }));
+
+      var hasMessage = !!data.messages;
+      $('messageCard').classList.toggle('hidden', !hasMessage);
+      if (hasMessage) showTab(state.tab);
+
+      var list = $('findings'); list.textContent = '';
+      (data.findings || []).forEach(function (f, i) {
+        var ev = (f.evidence || []).slice(0, 3);
+        var evNode = ev.length ? el('div', { class: 'ev' }, ['Check: '].concat(ev.reduce(function (acc, e, j) {
+          if (j) acc.push(', ');
+          acc.push(el('a', { href: e.url, target: '_blank', rel: 'noopener noreferrer', text: e.title }));
+          return acc;
+        }, []))) : null;
+        list.appendChild(el('li', {}, [
+          el('div', {}, [i < 3 ? el('span', { class: 'used', text: 'IN MESSAGE' }) : null, el('span', { class: 'fact', text: cap(f.fact) + '.' })]),
+          el('div', { class: 'ev', text: cap(f.tip) }),
+          evNode,
+        ]));
+      });
+      if (!list.childNodes.length) list.appendChild(el('li', { text: 'Nothing worth raising. This store is in good shape, so a cold message would not have a strong hook. Move on to the next one.' }));
+
+      var st = data.stats || {};
+      var rows = [
+        [st.products, 'products live'], [st.sold_out_products, 'fully sold out'], [st.products_with_variant_gaps, 'with sold-out sizes or options'],
+        [st.products_with_one_or_no_photo, 'with 1 photo or none'], [st.thin_descriptions, 'with thin descriptions'], [st.on_sale, 'marked down'],
+        [st.typical_price, 'typical price'], [st.days_since_newest_product == null ? null : st.days_since_newest_product + 'd', 'since newest product'],
+      ];
+      var stats = $('stats'); stats.textContent = '';
+      rows.forEach(function (r) { if (r[0] !== null && r[0] !== undefined) stats.appendChild(el('div', { class: 'stat' }, [el('b', { text: String(r[0]) }), el('span', { text: r[1] })])); });
+      $('results').classList.remove('hidden');
+    }
+    function cap(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; }
+
+    function currentText(tab) {
+      var m = state.result && state.result.messages; if (!m) return '';
+      if (state.edits[tab] !== undefined) return state.edits[tab];
+      return tab === 'email' ? m.email.body : m[tab];
+    }
+    function showTab(tab) {
+      state.tab = tab;
+      Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.setAttribute('aria-selected', String(b.getAttribute('data-tab') === tab)); });
+      var isEmail = tab === 'email';
+      $('subject').classList.toggle('hidden', !isEmail);
+      if (isEmail) $('subject').value = state.edits.subject !== undefined ? state.edits.subject : state.result.messages.email.subject;
+      $('message').value = currentText(tab);
+      updateCount();
+    }
+    function updateCount() {
+      var n = $('message').value.length;
+      $('count').textContent = n + ' characters' + (state.tab === 'short' && n > 280 ? ' (long for X, trim if posting there)' : '');
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+      b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); });
+    });
+    $('message').addEventListener('input', function () { state.edits[state.tab] = $('message').value; updateCount(); });
+    $('subject').addEventListener('input', function () { state.edits.subject = $('subject').value; });
+    $('copyMsg').addEventListener('click', function () {
+      var text = $('message').value;
+      if (state.tab === 'email') text = 'Subject: ' + $('subject').value + '\n\n' + text;
+      copy(text, 'Message copied');
+    });
+    $('copyRow').addEventListener('click', function () {
+      var r = state.result; if (!r) return;
+      var top = r.findings && r.findings[0] ? cap(r.findings[0].fact) : '';
+      var channel = r.contacts && r.contacts.instagram ? 'Instagram' : r.contacts && r.contacts.email ? 'Email' : '';
+      var today = new Date().toISOString().slice(0, 10);
+      // Name, Store/company, Channel, Warm or cold, Date contacted, Personal detail used, Replied?, Follow-up sent, Applied?, Call booked, Notes
+      var row = [$('recipient').value.trim(), r.store.name + ' (' + r.store.url + ')', channel, 'Cold', today, top, '', '', '', '', 'Store check'];
+      copy(row.map(function (c) { return String(c).replace(/[\t\n]+/g, ' '); }).join('\t'), 'Row copied, paste into the tracker');
+    });
+
+    // ── History ─────────────────────────────────────────────────
+    function loadHistory() { try { return JSON.parse((store('local') || {}).getItem(HISTORY_STORE) || '[]'); } catch (e) { return []; } }
+    function remember(data) {
+      var list = loadHistory().filter(function (h) { return h.url !== data.store.url; });
+      list.unshift({ url: data.store.url, name: data.store.name, verdict: data.verdict, at: Date.now() });
+      var ls = store('local'); if (ls) ls.setItem(HISTORY_STORE, JSON.stringify(list.slice(0, 30)));
+      renderHistory();
+    }
+    function renderHistory() {
+      var list = loadHistory(); var ul = $('history'); ul.textContent = '';
+      $('historyCard').classList.toggle('hidden', !list.length || !state.key);
+      list.forEach(function (h) {
+        var btn = el('button', { type: 'button', text: h.name });
+        btn.addEventListener('click', function () { $('storeUrl').value = h.url; $('checkForm').requestSubmit(); });
+        var days = Math.floor((Date.now() - h.at) / 86400000);
+        ul.appendChild(el('li', {}, [btn, el('span', { class: 'when', text: (VERDICTS[h.verdict] || ['', ''])[1].split(',')[0] + ' · ' + (days ? days + 'd ago' : 'today') })]));
+      });
+    }
+
+    // ── Boot ────────────────────────────────────────────────────
+    var ls = store('local'); if (ls && ls.getItem(SENDER_STORE)) $('sender').value = ls.getItem(SENDER_STORE);
+    state.key = readKey();
+    showSignedIn(!!state.key);
+  })();
+  </script>
+</body>
+</html>
