@@ -383,7 +383,7 @@ exports.verify = async (req, res, next) => {
         where: { paystack_reference: reference },
         data:  { status: 'failed', paystack_event: 'amount_mismatch' },
       });
-      return res.status(402).json({ success: false, error: 'The payment did not match your plan. Contact support and we will sort it out.' });
+      return res.status(402).json({ success: false, error: 'The payment did not match your plan. Email support@getrevluma.com and we will sort it out.' });
     }
 
     // Re-validate the metadata against server state — do not trust client-supplied metadata

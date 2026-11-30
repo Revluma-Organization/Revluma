@@ -117,7 +117,7 @@ cart recovery) goes through `src/utils/mailer.js`.
 |---|---|---|
 | `RESEND_API_KEY` | `re_...` | Resend API key with sending access to `getrevluma.com`. |
 | `EMAIL_FROM` | `Revluma <hello@getrevluma.com>` | Sender for Resend. The domain must be verified in Resend. |
-| `EMAIL_REPLY_TO` | `support@getrevluma.com` | Optional reply-to address. Without it, replies go to `EMAIL_FROM`. |
+| `EMAIL_REPLY_TO` | (leave unset) | Optional reply-to address. Leave it unset so replies go to `EMAIL_FROM` (hello@, the primary contact). |
 | `RESEND_WEBHOOK_SECRET` | `whsec_...` | Signing secret of the Resend webhook pointed at `/api/v1/message-webhooks/resend`. Needed only for cart-recovery delivery tracking. |
 
 - When `RESEND_API_KEY` and `EMAIL_FROM` are both set, Resend sends first.
@@ -130,7 +130,10 @@ cart recovery) goes through `src/utils/mailer.js`.
 - Cart-recovery sends carry `sequence_send_id` and `action_key` tags so webhook
   events find their send, and an `Idempotency-Key` of
   `recovery-<sequence_send_id>` so a retry never reaches a shopper twice.
-- Receiving mail for `hello@`, `support@` and `security@getrevluma.com` is
+- Official contact addresses: `hello@getrevluma.com` is the primary contact
+  (general, privacy, legal and sales) and `support@getrevluma.com` is the
+  secondary one for account help, billing, payments and security. Receiving
+  mail for both is
   handled by Cloudflare Email Routing, not by this backend. Resend's DNS
   records live on `resend._domainkey`, `send` and `rsend`, so they do not
   touch the routing MX records.
