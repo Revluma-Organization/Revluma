@@ -71,9 +71,9 @@ const allowedOrigins = [
   'http://localhost:8080',
   'http://localhost:3000',
   'http://localhost:5173',
-  'https://revluma.com',
-  'https://app.revluma.com',
-  'https://www.revluma.com',
+  // revluma.com is owned by an unrelated third party: never allow it.
+  'https://getrevluma.com',
+  'https://www.getrevluma.com',
   'https://revluma.vercel.app',
   'https://revluma-git-main-revluma-organization.vercel.app',
   // Exact URL for *this* Vercel deployment only (not any *.vercel.app subdomain)

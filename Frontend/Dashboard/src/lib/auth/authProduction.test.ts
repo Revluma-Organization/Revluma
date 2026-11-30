@@ -120,7 +120,7 @@ describe('Sign in with Apple', () => {
   it('sends the raw nonce to Revluma while Apple only sees its SHA-256, and checks state', async () => {
     let initOptions: Record<string, string> = {};
     request.mockImplementation(async (url: string) => {
-      if (url.endsWith('/auth/apple/config')) return json({ success: true, data: { enabled: true, client_id: 'com.revluma.web', redirect_uri: 'https://revluma.vercel.app/auth/login', scope: 'name email' } });
+      if (url.endsWith('/auth/apple/config')) return json({ success: true, data: { enabled: true, client_id: 'com.revluma.web', redirect_uri: 'https://getrevluma.com/auth/login', scope: 'name email' } });
       return json({ success: true, data: { access_token: 'apple-access', user: { id: 'u1', onboarding_completed: false } } });
     });
     const win = await load('signup');
@@ -132,7 +132,7 @@ describe('Sign in with Apple', () => {
     };
     const result = await win.revlumaAuth.appleLogin();
     expect(result.success).toBe(true);
-    expect(initOptions).toMatchObject({ clientId: 'com.revluma.web', redirectURI: 'https://revluma.vercel.app/auth/login', usePopup: true });
+    expect(initOptions).toMatchObject({ clientId: 'com.revluma.web', redirectURI: 'https://getrevluma.com/auth/login', usePopup: true });
     const sent = bodyOf(callTo('/auth/apple')[0]);
     expect(sent).toMatchObject({ id_token: 'header.payload.signature', terms_agreed: true, user: { name: { firstName: 'Ada', lastName: 'Obi' } } });
     expect(sent.nonce).toMatch(/^[0-9a-f]{64}$/);

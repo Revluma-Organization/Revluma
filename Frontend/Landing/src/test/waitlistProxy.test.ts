@@ -59,8 +59,8 @@ describe("waitlist application proxy", () => {
       method: "POST",
       path: "start",
       headers: {
-        host: "revluma.vercel.app",
-        origin: "https://revluma.vercel.app",
+        host: "getrevluma.com",
+        origin: "https://getrevluma.com",
         cookie: "auth=secret; rv_wl_session=tok_123; theme=dark",
         "idempotency-key": "0f8b6c1e-6a7d-4f53-9a1c-2b0f6f0f2a11",
         "x-forwarded-for": "203.0.113.9, 10.0.0.1",
@@ -88,7 +88,7 @@ describe("waitlist application proxy", () => {
     const wrong = await call(handler, { method: "GET", path: "submit" });
     expect(wrong.status).toBe(405);
     expect(wrong.headers.allow).toBe("POST");
-    const cross = await call(handler, { method: "POST", path: "submit", headers: { host: "revluma.vercel.app", origin: "https://evil.example" }, body: {} });
+    const cross = await call(handler, { method: "POST", path: "submit", headers: { host: "getrevluma.com", origin: "https://evil.example" }, body: {} });
     expect(cross.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });

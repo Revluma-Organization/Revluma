@@ -283,7 +283,7 @@ const emailService = {
               <p>Hi ${escapeHtml(userName)},</p>
               <p>Your Revluma account password was just changed.</p>
               <div class="notice">
-                If you did not make this change, contact us immediately at support@revluma.com.
+                If you did not make this change, contact us immediately at support@getrevluma.com.
                 All other sessions have been signed out for your security.
               </div>
               <div class="footer">

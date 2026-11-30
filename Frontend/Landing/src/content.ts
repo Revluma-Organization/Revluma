@@ -441,7 +441,7 @@ export const PRICING = {
       cta: { label: "Contact our team", kind: "contact" },
     },
   ],
-  contactHref: "mailto:hello@revluma.com?subject=Revluma%20Enterprise",
+  contactHref: "mailto:hello@getrevluma.com?subject=Revluma%20Enterprise",
   trial: "Starter and Premium include a 7-day free trial. No credit card required.",
 } as const;
 
@@ -524,7 +524,7 @@ export const FOOTER = {
       title: "Support",
       links: [
         { label: "FAQ", href: "#faq" },
-        { label: "Contact us", href: "mailto:hello@revluma.com" },
+        { label: "Contact us", href: "mailto:hello@getrevluma.com" },
       ],
     },
     {

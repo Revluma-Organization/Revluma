@@ -155,7 +155,7 @@ function appleDisplayName(user) {
 function appleWebConfig() {
   const clientId = clientIds()[0] || null;
   if (!clientId) return { enabled: false };
-  const frontend = String(process.env.FRONTEND_URL || 'https://revluma.vercel.app').split(',')[0].trim().replace(/\/+$/, '');
+  const frontend = String(process.env.FRONTEND_URL || 'https://getrevluma.com').split(',')[0].trim().replace(/\/+$/, '');
   return {
     enabled: true,
     client_id: clientId,

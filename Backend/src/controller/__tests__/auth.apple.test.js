@@ -99,9 +99,9 @@ server.listen(0, '127.0.0.1', async () => {
 
     process.env.APPLE_CLIENT_ID = CLIENT_ID;
     process.env.APPLE_JWKS_URL = `http://127.0.0.1:${server.address().port}/auth/keys`;
-    process.env.FRONTEND_URL = 'https://revluma.vercel.app';
+    process.env.FRONTEND_URL = 'https://getrevluma.com';
     apple.resetAppleKeyCache();
-    assert.deepEqual(apple.appleWebConfig(), { enabled: true, client_id: CLIENT_ID, redirect_uri: 'https://revluma.vercel.app/auth/login', scope: 'name email' });
+    assert.deepEqual(apple.appleWebConfig(), { enabled: true, client_id: CLIENT_ID, redirect_uri: 'https://getrevluma.com/auth/login', scope: 'name email' });
     res = await call('appleConfig', {});
     assert.equal(res.body.data.client_id, CLIENT_ID);
 
