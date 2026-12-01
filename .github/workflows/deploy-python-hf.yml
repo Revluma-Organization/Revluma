@@ -1,0 +1,44 @@
+name: Rebuild Python Space on Hugging Face
+
+# Rebuilds the free Hugging Face Space that runs the Python service whenever
+# python/ changes on main. Setup: deploy/huggingface-python/README.md.
+# Does nothing until the HF_TOKEN secret and HF_SPACE_ID variable exist.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'python/**'
+      - 'deploy/huggingface-python/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-python-hf
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Factory rebuild the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE_ID" ]; then
+            echo "HF_TOKEN or HF_SPACE_ID not set; skipping."
+            exit 0
+          fi
+          status=$(curl -sS -o response.txt -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $HF_TOKEN" \
+            "https://huggingface.co/api/spaces/${HF_SPACE_ID}/restart?factory=true")
+          cat response.txt; echo
+          if [ "$status" -ge 300 ]; then
+            echo "Hugging Face returned HTTP $status"
+            exit 1
+          fi
+          echo "Rebuild started for $HF_SPACE_ID"
