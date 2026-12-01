@@ -512,6 +512,7 @@ export const FOOTER = {
         { label: "How it works", href: "#how-it-works" },
         { label: "Meet Rev", href: "#meet-rev" },
         { label: "Pricing", href: "#pricing" },
+        { label: "Updates", href: "/updates" },
       ],
     },
     {

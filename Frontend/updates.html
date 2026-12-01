@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en" data-theme-lock="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light">
+  <title>Updates: what we're building | Revluma</title>
+  <meta name="description" content="Revluma's public build log: what we shipped, what we learned from Shopify merchants, and what comes next. Updated as we build.">
+  <link rel="canonical" href="https://getrevluma.com/updates">
+  <link rel="icon" href="/assets/images/Revluma-icon.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Revluma">
+  <meta property="og:title" content="Revluma updates: what we're building">
+  <meta property="og:description" content="What we shipped, what we learned from Shopify merchants, and what comes next.">
+  <meta property="og:url" content="https://getrevluma.com/updates">
+  <meta property="og:image" content="https://getrevluma.com/assets/images/Revluma-logo.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:site" content="@Revluma">
+  <meta name="twitter:creator" content="@SplendorBen">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Schibsted+Grotesk:wght@600..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/updates.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Blog",
+    "name": "Revluma updates",
+    "url": "https://getrevluma.com/updates",
+    "description": "Revluma's public build log: what we shipped, what we learned from Shopify merchants, and what comes next.",
+    "publisher": { "@type": "Organization", "name": "Revluma", "url": "https://getrevluma.com", "logo": "https://getrevluma.com/assets/images/Revluma-logo.png", "sameAs": ["https://x.com/Revluma"] },
+    "author": { "@type": "Person", "name": "Splendor Benjamin", "jobTitle": "Founder", "sameAs": ["https://x.com/SplendorBen", "https://www.linkedin.com/in/splendor-benjamin-6b2497377"] },
+    "blogPost": [
+      { "@type": "BlogPosting", "headline": "Building in public, starting today", "datePublished": "2026-12-01", "url": "https://getrevluma.com/updates#building-in-public" },
+      { "@type": "BlogPosting", "headline": "Lesson: tell a mistake from a decision", "datePublished": "2026-12-01", "url": "https://getrevluma.com/updates#mistake-or-decision" },
+      { "@type": "BlogPosting", "headline": "Follow along from the waitlist", "datePublished": "2026-12-01", "url": "https://getrevluma.com/updates#waitlist-follow" },
+      { "@type": "BlogPosting", "headline": "Rev can read a public storefront", "datePublished": "2026-11-30", "url": "https://getrevluma.com/updates#storefront-reading" },
+      { "@type": "BlogPosting", "headline": "We collect less on the waitlist", "datePublished": "2026-11-30", "url": "https://getrevluma.com/updates#collect-less" },
+      { "@type": "BlogPosting", "headline": "A plain-language Privacy Policy and Terms", "datePublished": "2026-11-30", "url": "https://getrevluma.com/updates#legal-pages" },
+      { "@type": "BlogPosting", "headline": "New home: getrevluma.com", "datePublished": "2026-11-30", "url": "https://getrevluma.com/updates#new-domain" },
+      { "@type": "BlogPosting", "headline": "See every signed-in device", "datePublished": "2026-11-29", "url": "https://getrevluma.com/updates#active-sessions" },
+      { "@type": "BlogPosting", "headline": "Talk to Rev", "datePublished": "2026-11-28", "url": "https://getrevluma.com/updates#voice-calls" },
+      { "@type": "BlogPosting", "headline": "A rebuilt Rev chat", "datePublished": "2026-11-27", "url": "https://getrevluma.com/updates#rev-chat" },
+      { "@type": "BlogPosting", "headline": "Founding Merchant applications are open", "datePublished": "2026-11-26", "url": "https://getrevluma.com/updates#founding-merchants" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="up-header">
+    <div class="up-header__inner">
+      <a class="up-brand" href="/">
+        <img src="/assets/images/Revluma-icon.png" alt="" width="26" height="26">
+        <span>Revluma</span>
+      </a>
+      <nav class="up-nav" aria-label="Main">
+        <a class="up-nav__optional" href="/">Home</a>
+        <a href="/updates" aria-current="page">Updates</a>
+        <a class="up-nav__cta" href="/waitlist">Join waitlist</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="up-main">
+    <div id="main-content" tabindex="-1">
+      <p class="up-eyebrow">Build log</p>
+      <h1 class="up-title">Revluma updates</h1>
+      <p class="up-lede">What we shipped, what we learned from Shopify merchants, and what comes next. Revluma investigates your Shopify store data to uncover potential revenue leaks, explain the evidence behind them, and help you decide what to address first.</p>
+
+      <!-- Newest first. One <section class="up-day"> per day, one <article> per update.
+           Each article id is a permalink used in X posts: /updates#<id>. -->
+
+      <section class="up-day" aria-labelledby="d-2026-12-01">
+        <h2 class="up-day__date" id="d-2026-12-01"><time datetime="2026-12-01">1 December 2026</time></h2>
+
+        <article class="up-entry" id="building-in-public">
+          <h3 class="up-entry__title"><a href="#building-in-public">Building in public, starting today</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li class="is-blue">Company</li></ul>
+          <p>From today we post what we are building every day: on this page, on <a href="https://x.com/Revluma" rel="noopener" target="_blank">@Revluma</a> for product news, and on <a href="https://x.com/SplendorBen" rel="noopener" target="_blank">@SplendorBen</a>, where our founder shares the build itself, including the numbers and the mistakes.</p>
+          <p>Where we are: more than 500 merged pull requests, close to 200 Shopify stores reviewed by hand while we build, and our first Founding Merchant on the waitlist.</p>
+        </article>
+
+        <article class="up-entry" id="mistake-or-decision">
+          <h3 class="up-entry__title"><a href="#mistake-or-decision">Lesson: tell a mistake from a decision</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li>Lessons</li><li>Merchant outreach</li></ul>
+          <p>While we build, we review Shopify stores by hand and send merchants what we find. This week we told a store owner that every product in one of his markets showed "Sold out", and we called it urgent.</p>
+          <p>He replied that it was deliberate, and that his Google Merchant Center feed was set up to match. He was right, and we were wrong to call it urgent.</p>
+          <p>The lesson for the product: a finding is only useful if the merchant can see why it was raised. That is why Revluma shows the evidence behind every finding, so a merchant can tell a mistake from a decision in seconds.</p>
+        </article>
+
+        <article class="up-entry" id="waitlist-follow">
+          <h3 class="up-entry__title"><a href="#waitlist-follow">Follow along from the waitlist</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li>Product</li><li>Waitlist</li></ul>
+          <p>When you apply to become a Founding Merchant, the confirmation screen now shows where to follow us: X, TikTok, Instagram and LinkedIn. Major announcements land on X first.</p>
+          <p>The links are large and easy to tap, work with a keyboard, and tell screen readers that they open in a new tab.</p>
+        </article>
+      </section>
+
+      <section class="up-day" aria-labelledby="d-2026-11-30">
+        <h2 class="up-day__date" id="d-2026-11-30"><time datetime="2026-11-30">30 November 2026</time></h2>
+
+        <article class="up-entry" id="storefront-reading">
+          <h3 class="up-entry__title"><a href="#storefront-reading">Rev can read a public storefront</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li class="is-blue">Rev</li><li>Product</li></ul>
+          <p>Rev, the analyst inside Revluma, can now read a store's public pages, the same pages any shopper sees, and review them alongside the store's data. Many problems show up on the storefront before they show up in the numbers.</p>
+        </article>
+
+        <article class="up-entry" id="collect-less">
+          <h3 class="up-entry__title"><a href="#collect-less">We collect less on the waitlist</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li>Privacy</li><li>Waitlist</li></ul>
+          <p>We removed 23 fields from our waitlist records that we were storing but never used, going from 56 to 33. If we do not need it, we should not keep it.</p>
+        </article>
+
+        <article class="up-entry" id="legal-pages">
+          <h3 class="up-entry__title"><a href="#legal-pages">A plain-language Privacy Policy and Terms</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li>Privacy</li></ul>
+          <p>Our <a href="/pages/privacyPolicy">Privacy Policy</a> and <a href="/pages/termsOfService">Terms of Service</a> are now complete, with a short summary at the top of each. We never sell personal information and we do not use advertising trackers.</p>
+        </article>
+
+        <article class="up-entry" id="new-domain">
+          <h3 class="up-entry__title"><a href="#new-domain">New home: getrevluma.com</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li>Company</li></ul>
+          <p>Revluma now lives at getrevluma.com. Old revluma.vercel.app links still work and redirect here with a short notice.</p>
+        </article>
+      </section>
+
+      <section class="up-day" aria-labelledby="d-2026-11-29">
+        <h2 class="up-day__date" id="d-2026-11-29"><time datetime="2026-11-29">29 November 2026</time></h2>
+
+        <article class="up-entry" id="active-sessions">
+          <h3 class="up-entry__title"><a href="#active-sessions">See every signed-in device</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li>Security</li><li>Product</li></ul>
+          <p>Account settings now list every device signed in to your Revluma account, so you can sign any of them out. When a new device signs in, we email you.</p>
+        </article>
+      </section>
+
+      <section class="up-day" aria-labelledby="d-2026-11-28">
+        <h2 class="up-day__date" id="d-2026-11-28"><time datetime="2026-11-28">27 to 28 November 2026</time></h2>
+
+        <article class="up-entry" id="voice-calls">
+          <h3 class="up-entry__title"><a href="#voice-calls">Talk to Rev</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li class="is-blue">Rev</li><li>Product</li></ul>
+          <p>You can now have a live voice call with Rev and ask about your store out loud. The call is saved to your history like a typed chat. You can also dictate into the chat box, with punctuation added for you.</p>
+        </article>
+
+        <article class="up-entry" id="rev-chat">
+          <h3 class="up-entry__title"><a href="#rev-chat">A rebuilt Rev chat</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li class="is-blue">Rev</li><li>Design</li></ul>
+          <ul>
+            <li>Answers show the key numbers as evidence cards, and tables can be read as charts.</li>
+            <li>Attach an image, such as a screenshot of a product page, and ask Rev about it.</li>
+            <li>Dark mode now covers every screen of the dashboard.</li>
+          </ul>
+        </article>
+      </section>
+
+      <section class="up-day" aria-labelledby="d-2026-11-26">
+        <h2 class="up-day__date" id="d-2026-11-26"><time datetime="2026-11-26">26 November 2026</time></h2>
+
+        <article class="up-entry" id="founding-merchants">
+          <h3 class="up-entry__title"><a href="#founding-merchants">Founding Merchant applications are open</a></h3>
+          <ul class="up-tags" aria-label="Tags"><li class="is-blue">Waitlist</li></ul>
+          <p>Shopify merchants can now <a href="/waitlist">apply to become a Founding Merchant</a>. The application saves as you go, so you can stop and finish later. Founding Merchants get early access and help shape what we build.</p>
+          <p>We also added Sign in with Apple.</p>
+        </article>
+      </section>
+    </div>
+
+    <aside class="up-rail" aria-label="Follow Revluma">
+      <div class="up-rail__inner">
+        <div class="up-card">
+          <h2>Follow the build</h2>
+          <p>Daily updates on X. Major announcements land there first.</p>
+          <ul>
+            <li><a href="https://x.com/Revluma" rel="noopener" target="_blank">Revluma <span>@Revluma</span></a></li>
+            <li><a href="https://x.com/SplendorBen" rel="noopener" target="_blank">Splendor, founder <span>@SplendorBen</span></a></li>
+            <li><a href="https://www.linkedin.com/in/splendor-benjamin-6b2497377" rel="noopener" target="_blank">LinkedIn <span>Splendor Benjamin</span></a></li>
+          </ul>
+        </div>
+        <div class="up-card">
+          <h2>Founding Merchants</h2>
+          <p>Run a Shopify store? Help shape Revluma and get early access.</p>
+          <a class="up-btn" href="/waitlist">Apply to join</a>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="up-footer">
+    <div class="up-footer__inner">
+      <span>&copy; 2026 Revluma</span>
+      <nav aria-label="Footer">
+        <a href="/">Home</a>
+        <a href="/waitlist">Waitlist</a>
+        <a href="/pages/privacyPolicy">Privacy</a>
+        <a href="/pages/termsOfService">Terms</a>
+        <a href="mailto:hello@getrevluma.com">hello@getrevluma.com</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

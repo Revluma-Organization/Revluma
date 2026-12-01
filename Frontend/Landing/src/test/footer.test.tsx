@@ -24,7 +24,7 @@ describe("Footer", () => {
     const social = within(el).getByRole("list", { name: "Revluma on social media" });
     const accounts = within(social).getAllByRole("link");
     expect(accounts.map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual([
-      ["Revluma on X", "https://x.com/RevlumaAI"],
+      ["Revluma on X", "https://x.com/Revluma"],
       ["Revluma on TikTok", "https://www.tiktok.com/@revlumaai"],
       ["Revluma on YouTube", "https://youtube.com/@revluma"],
       ["Revluma on Instagram", "https://instagram.com/revluma.ai"],
@@ -55,6 +55,7 @@ describe("Footer", () => {
       "How it works": "#how-it-works",
       "Meet Rev": "#meet-rev",
       Pricing: "#pricing",
+      Updates: "/updates",
       "Start free trial": DEFAULT_CONFIG.signUpHref,
       "Sign in": DEFAULT_CONFIG.signInHref,
       "Founding Merchants": DEFAULT_CONFIG.joinHref,
@@ -67,6 +68,8 @@ describe("Footer", () => {
     for (const href of Object.values(hrefs)) if (href?.startsWith("#")) expect(homepage).toContain(`id="${href.slice(1)}"`);
     expect(readFileSync(resolve(__dirname, "../../../pages/privacyPolicy.html"), "utf8")).toMatch(/<h1[^>]*>Privacy Policy/);
     expect(readFileSync(resolve(__dirname, "../../../pages/termsOfService.html"), "utf8")).toMatch(/<h1[^>]*>Terms of Service/);
+    // /updates is served from Frontend/updates.html (vercel.json cleanUrls).
+    expect(readFileSync(resolve(__dirname, "../../../updates.html"), "utf8")).toMatch(/<h1[^>]*>Revluma updates/);
     fireEvent.click(within(nav).getByRole("link", { name: "Founding Merchants" }));
     expect(onJoin).toHaveBeenCalledTimes(1);
   });
