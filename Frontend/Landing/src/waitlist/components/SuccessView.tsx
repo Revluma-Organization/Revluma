@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Check, Copy, Mail } from "lucide-react";
 import type { Application } from "../api";
 import { Burst } from "./Burst";
+import { FollowUs } from "./FollowUs";
 
 const STATUS: Record<string, { label: string; body: string }> = {
   submitted: {
@@ -91,6 +92,8 @@ export function SuccessView({ app, justSubmitted }: { app: Application; justSubm
           </p>
         </div>
       ) : null}
+
+      <FollowUs />
 
       <a className="wl-btn wl-btn--ghost wl-done__home" href="/">
         Back to Revluma

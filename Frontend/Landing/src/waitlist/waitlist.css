@@ -2014,6 +2014,131 @@ html.dark .wl-choice.is-selected .wl-choice__mark--radio::after {
   margin-top: 10px;
 }
 
+/* Follow along: the success screen's last block. Four large brand tiles in one
+   row at every width (WCAG target size is met many times over), X first and
+   filled like the primary button because it carries the major updates. */
+.wl-follow {
+  width: 100%;
+  max-width: 30rem;
+  margin-top: 14px !important;
+  padding: 16px;
+  border: 1px solid var(--wl-line);
+  border-radius: 16px;
+  background: var(--wl-surface-2);
+  text-align: left;
+}
+.wl-follow__title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.wl-follow__list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wl-follow__tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 72px;
+  border: 1px solid var(--wl-line);
+  border-radius: 14px;
+  background: var(--wl-surface);
+  color: var(--wl-ink);
+  text-decoration: none;
+  transition:
+    background-color 0.25s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.25s ease,
+    transform 0.2s var(--wl-spring);
+}
+.wl-follow__mark {
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+.wl-follow__tile:hover {
+  border-color: var(--wl-accent-line);
+  background: var(--wl-accent-wash);
+  color: var(--wl-accent-deep);
+  box-shadow: var(--wl-pop-shadow);
+  transform: translateY(-2px);
+}
+.wl-follow__tile:active {
+  transform: scale(0.97);
+}
+.wl-follow .is-featured .wl-follow__tile {
+  border-color: transparent;
+  background: var(--wl-btn);
+  color: var(--wl-btn-text);
+}
+.wl-follow .is-featured .wl-follow__tile:hover {
+  background: var(--wl-btn-hover);
+  color: var(--wl-btn-text);
+}
+/* Words appear on the X tile only once it is wide enough to hold them. */
+.wl-follow__text {
+  display: none;
+  min-width: 0;
+  line-height: 1.2;
+}
+.wl-follow__name {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.wl-follow__note {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0.72;
+  white-space: nowrap;
+}
+.wl-done.is-fresh .wl-follow__list > li {
+  animation: wl-rise 0.55s var(--wl-ease) both;
+  animation-delay: calc(0.55s + var(--i, 0) * 70ms);
+}
+@container card (min-width: 420px) {
+  .wl-follow {
+    padding: 18px;
+  }
+  .wl-follow__list {
+    gap: 10px;
+  }
+  .wl-follow__tile {
+    height: 88px;
+    border-radius: 16px;
+  }
+  .wl-follow__mark {
+    width: 44px;
+    height: 44px;
+  }
+}
+@container card (min-width: 560px) {
+  .wl-follow__list {
+    grid-template-columns: minmax(0, 1.75fr) repeat(3, minmax(0, 1fr));
+  }
+  .wl-follow__mark {
+    width: 40px;
+    height: 40px;
+  }
+  .wl-follow li:not(.is-featured) .wl-follow__mark {
+    width: 44px;
+    height: 44px;
+  }
+  .wl-follow__text {
+    display: block;
+  }
+}
+
 /* ── Resume, loading, load error ─────────────────────────────────────── */
 .wl-code {
   max-width: 220px;
@@ -2298,6 +2423,10 @@ html.dark .wl-choice.is-selected .wl-choice__mark--radio::after {
   }
   .wl-burst {
     display: none;
+  }
+  .wl-follow__tile:hover,
+  .wl-follow__tile:active {
+    transform: none;
   }
 }
 

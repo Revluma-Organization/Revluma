@@ -4,6 +4,8 @@
 //  - No invented metrics, testimonials, logos, or setup-time claims.
 //  - Revluma reads merchant-authorised data; it does not change the store.
 
+import { SOCIAL } from "./social";
+
 export const SIGN_IN_URL = "/auth/login";
 export const SIGN_UP_URL = "/auth/signup";
 
@@ -535,12 +537,7 @@ export const FOOTER = {
       ],
     },
   ],
-  social: [
-    { icon: "x", label: "Revluma on X", href: "https://x.com/RevlumaAI" },
-    { icon: "tiktok", label: "Revluma on TikTok", href: "https://www.tiktok.com/@revlumaai" },
-    { icon: "youtube", label: "Revluma on YouTube", href: "https://youtube.com/@revluma" },
-    { icon: "instagram", label: "Revluma on Instagram", href: "https://instagram.com/revluma.ai" },
-  ],
+  social: (["x", "tiktok", "youtube", "instagram"] as const).map((icon) => ({ icon, label: SOCIAL[icon].label, href: SOCIAL[icon].href })),
   // The scene's watching eye (Rev's orb as the iris) sits in the sky and looks
   // at one part of the store at a time. Positions are fractions of the image;
   // each label is Shopify data Revluma actually reads.
