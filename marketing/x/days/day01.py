@@ -30,12 +30,12 @@ POSTS = [
     },
     {
         "account": "founder", "slug": "deliberate", "time": "12:30", "kind": "Story / lesson",
-        "text": "I emailed a Shopify merchant:\n\n\"Urgent: every US tee on your store shows Sold out.\"\n\nHe replied: that's deliberate, and his Merchant Center feed is set up to match.\n\nHe was right. I was wrong to call it urgent.\n\nThe lesson for what I'm building \U0001F447",
+        "text": "I emailed a Shopify merchant: every US tee on his store showed Sold out.\n\nHe said it was deliberate. I apologised for the alarm.\n\nHours later he wrote back: it wasn't. His print provider couldn't ship to the US, so Shopify had nothing to sell there.\n\nThe lesson \U0001F447",
         "thread": [
-            "A finding is only useful if you can see why it was raised.\n\nSo Revluma shows the evidence behind every finding. A merchant should be able to tell a mistake from a decision in seconds.\n\nFull write-up: getrevluma.com/updates#mistake-or-decision",
+            "I backed down too fast. He dug deeper.\n\nWhat found the cause was the evidence, not either of our opinions.\n\nSo Revluma shows the evidence behind every finding, and keeps it there until the cause is clear.\n\nWrite-up: getrevluma.com/updates#mistake-or-decision",
         ],
-        "card": {"type": "quote", "eyebrow": "Lesson", "quote": "That's deliberate.",
-                 "note": "A merchant's reply to my \"urgent\" email. He was right. Show the evidence, not just the alarm."},
+        "card": {"type": "quote", "eyebrow": "Lesson", "quote": "It wasn't deliberate.",
+                 "note": "The merchant's second email, hours after the first. Keep the evidence visible until the cause is found."},
         "note": "Anonymised on purpose. Never name the store or the merchant.",
     },
     {
@@ -45,7 +45,7 @@ POSTS = [
             "1. AI-written image alt text nobody checked.\n\nI've seen product photos described as something they clearly aren't. That text is what Google and screen readers get, not the picture.",
             "2. Seasonal banners left up.\n\nA sale or season that ended weeks ago, still on the homepage. It tells shoppers nobody is minding the store.",
             "3. Descriptions that contradict the product.\n\nCopy that says \"available now\" above a variant that says Coming soon. Shoppers trust the button, then trust you less.",
-            "4. Sold out by accident.\n\nPrint-on-demand products with Track quantity on and 0 stock. Shopify blocks the sale.\n\n(Unless it's deliberate. I learned that one the hard way.)",
+            "4. Sold out by accident.\n\nPrint-on-demand products with Track quantity on and 0 stock. Shopify blocks the sale.\n\n(Even when it looks deliberate, check. I learned that one this week.)",
             "None of these show up as a red number on a dashboard.\n\nThat's the gap I'm building Revluma for. Founding Merchants: getrevluma.com/waitlist",
         ],
         "card": {"type": "list", "eyebrow": "From ~200 store reviews", "title": "4 problems your analytics won't flag",
