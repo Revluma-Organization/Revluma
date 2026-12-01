@@ -316,7 +316,7 @@ describe("/waitlist application", () => {
     expect(follow.textContent).toContain("Major announcements land on X first");
     const tiles = within(follow).getAllByRole("link");
     const expected: [string, string][] = [
-      ["Follow on X for Revluma's major updates (opens in a new tab)", "https://x.com/RevlumaAI"],
+      ["Follow on X for Revluma's major updates (opens in a new tab)", "https://x.com/Revluma"],
       ["Revluma on TikTok (opens in a new tab)", "https://www.tiktok.com/@revlumaai"],
       ["Revluma on Instagram (opens in a new tab)", "https://instagram.com/revluma.ai"],
       ["Splendor Benjamin, Revluma's founder, on LinkedIn (opens in a new tab)", "https://www.linkedin.com/in/splendor-benjamin-6b2497377"],

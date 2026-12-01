@@ -5,7 +5,7 @@
  * Kept free of other landing content so the /waitlist bundle stays small.
  */
 export const SOCIAL = {
-  x: { name: "X", handle: "@RevlumaAI", label: "Revluma on X", href: "https://x.com/RevlumaAI" },
+  x: { name: "X", handle: "@Revluma", label: "Revluma on X", href: "https://x.com/Revluma" },
   tiktok: { name: "TikTok", handle: "@revlumaai", label: "Revluma on TikTok", href: "https://www.tiktok.com/@revlumaai" },
   youtube: { name: "YouTube", handle: "@revluma", label: "Revluma on YouTube", href: "https://youtube.com/@revluma" },
   instagram: { name: "Instagram", handle: "@revluma.ai", label: "Revluma on Instagram", href: "https://instagram.com/revluma.ai" },
