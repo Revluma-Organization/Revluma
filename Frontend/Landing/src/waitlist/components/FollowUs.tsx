@@ -7,7 +7,7 @@ import { SocialIcon } from "@/components/social/SocialIcon";
  * and an email from us. X comes first and is featured, because that is where
  * major updates are announced. Each tile is one large, labelled link.
  */
-const ORDER: readonly SocialNetwork[] = ["x", "tiktok", "instagram", "linkedin"];
+const ORDER: readonly SocialNetwork[] = ["x", "linkedin", "tiktok", "instagram"];
 const FEATURED: SocialNetwork = "x";
 
 export function FollowUs() {
