@@ -2014,6 +2014,71 @@ html.dark .wl-choice.is-selected .wl-choice__mark--radio::after {
   margin-top: 10px;
 }
 
+/* The other way in: under the quick join it offers the full application, and
+   at the top of step 1 it offers the quick join. Quiet, so the form leads. */
+.wl-alt {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--wl-line);
+  border-radius: 14px;
+  background: var(--wl-surface-2);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--wl-ink-soft);
+}
+.wl-alt > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--wl-accent);
+}
+.wl-alt strong {
+  color: var(--wl-ink);
+}
+.wl-alt .wl-link {
+  display: inline;
+  min-height: 24px;
+}
+
+/* After a quick join: the optional full application, the one next step. */
+.wl-next {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 14px;
+  width: 100%;
+  max-width: 30rem;
+  margin-top: 14px !important;
+  padding: 16px;
+  border: 1px solid var(--wl-accent-line);
+  border-radius: 16px;
+  background: var(--wl-accent-wash);
+  text-align: left;
+}
+.wl-next__icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--wl-surface);
+  color: var(--wl-accent);
+}
+.wl-next__title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--wl-ink);
+}
+.wl-next__copy .wl-hint {
+  margin-top: 4px;
+}
+.wl-next__go {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  justify-content: center;
+  min-height: 48px;
+}
+
 /* Follow along: the success screen's last block. Four large brand tiles in one
    row at every width (WCAG target size is met many times over), X first and
    filled like the primary button because it carries the major updates. */

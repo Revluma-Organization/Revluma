@@ -14,6 +14,7 @@ const TIMEOUT_MS = 15000;
 // action -> allowed methods. Anything else is a 404 / 405 here.
 const ROUTES = {
   start: ['POST'],
+  join: ['POST'],
   'steps/1': ['PUT'],
   'steps/2': ['PUT'],
   'steps/3': ['PUT'],

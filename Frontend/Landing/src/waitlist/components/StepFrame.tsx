@@ -24,6 +24,14 @@ type Props = {
   onBack?: () => void;
   onContinue: () => void;
   continueLabel: string;
+  /** Replaces "Step N of M" (the quick join is not a numbered step). */
+  countLabel?: string;
+  /** The button text while saving (default "Saving"). */
+  busyLabel?: string;
+  /** Shown where Back would be when there is no Back. */
+  footStart?: ReactNode;
+  /** Prefix for the heading id, so two frames never share one. */
+  idBase?: string;
   children: ReactNode;
 };
 
@@ -82,8 +90,13 @@ export function StepFrame({
   onBack,
   onContinue,
   continueLabel,
+  countLabel,
+  busyLabel = "Saving",
+  footStart,
+  idBase,
   children,
 }: Props) {
+  const titleId = `${idBase ?? `wl-step-${step}`}-title`;
   const heading = useRef<HTMLHeadingElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   const saving = save.kind === "saving";
@@ -106,17 +119,21 @@ export function StepFrame({
   };
 
   return (
-    <form className="wl-step" noValidate onSubmit={submit} aria-labelledby={`wl-step-${step}-title`} aria-busy={saving || undefined}>
+    <form className="wl-step" noValidate onSubmit={submit} aria-labelledby={titleId} aria-busy={saving || undefined}>
       <header className="wl-step__head">
         <div className="wl-step__badge-row">
           <span className="wl-step__badge" aria-hidden="true">
             <Icon size={20} strokeWidth={2} />
           </span>
-          <p className="wl-step__count wl-step__count--step">
-            Step {step} of {total}
-          </p>
+          {countLabel ? (
+            <p className="wl-step__count">{countLabel}</p>
+          ) : (
+            <p className="wl-step__count wl-step__count--step">
+              Step {step} of {total}
+            </p>
+          )}
         </div>
-        <h2 id={`wl-step-${step}-title`} ref={heading} tabIndex={-1} className="wl-step__title">
+        <h2 id={titleId} ref={heading} tabIndex={-1} className="wl-step__title">
           {title}
         </h2>
         <p className="wl-step__desc">{description}</p>
@@ -130,7 +147,7 @@ export function StepFrame({
             Back
           </button>
         ) : (
-          <span />
+          (footStart ?? <span />)
         )}
         <div className="wl-step__go">
           <SaveStatus save={save} />
@@ -138,7 +155,7 @@ export function StepFrame({
             {saving ? (
               <>
                 <Loader2 className="wl-spin" size={16} strokeWidth={2.4} aria-hidden="true" />
-                Saving
+                {busyLabel}
               </>
             ) : failed ? (
               <>

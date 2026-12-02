@@ -1,10 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Copy, Mail } from "lucide-react";
+import { ArrowUpRight, Check, ClipboardList, Copy, Mail } from "lucide-react";
 import type { Application } from "../api";
 import { Burst } from "./Burst";
 import { FollowUs } from "./FollowUs";
+import { ArrowChip } from "./StepFrame";
 
 const STATUS: Record<string, { label: string; body: string }> = {
+  joined: {
+    label: "On the waitlist",
+    body: "Your store has a place on the Founding Merchants waitlist. We review every store ourselves and will contact you by email.",
+  },
   submitted: {
     label: "Received",
     body: "You're being considered for Founding Merchant access. We review every application ourselves and will contact you by email.",
@@ -15,11 +20,17 @@ const STATUS: Record<string, { label: string; body: string }> = {
 };
 
 /** After submit (and on every later visit): what happens next. No promises, no invented numbers. */
-export function SuccessView({ app, justSubmitted }: { app: Application; justSubmitted: boolean }) {
+export function SuccessView({ app, justSubmitted, onFinish }: { app: Application; justSubmitted: boolean; onFinish?: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [copied, setCopied] = useState(false);
   const status = STATUS[app.status] ?? STATUS.submitted;
-  const firstName = app.answers.full_name.split(" ")[0];
+  const joined = app.status === "joined";
+  const firstName = (app.answers.full_name ?? "").split(" ")[0];
+  const title = joined
+    ? "You're on the waitlist"
+    : app.status === "submitted"
+      ? `Application received${firstName ? `, ${firstName}` : ""}`
+      : "Your application";
   const shareUrl = app.referral_code ? `${window.location.origin}/waitlist?ref=${encodeURIComponent(app.referral_code)}` : null;
 
   useEffect(() => {
@@ -51,7 +62,7 @@ export function SuccessView({ app, justSubmitted }: { app: Application; justSubm
         {status.label}
       </p>
       <h2 ref={heading} tabIndex={-1} className="wl-done__title">
-        {app.status === "submitted" ? `Application received${firstName ? `, ${firstName}` : ""}` : "Your application"}
+        {title}
       </h2>
       <p className="wl-done__body">{status.body}</p>
 
@@ -75,6 +86,24 @@ export function SuccessView({ app, justSubmitted }: { app: Application; justSubm
           </div>
         ) : null}
       </div>
+
+      {joined && onFinish ? (
+        <div className="wl-next">
+          <span className="wl-next__icon" aria-hidden="true">
+            <ClipboardList size={20} strokeWidth={2} />
+          </span>
+          <div className="wl-next__copy">
+            <p className="wl-next__title">Optional: help us review your store</p>
+            <p className="wl-hint">
+              Three short steps about your store, challenges and priorities. About four minutes, saved as you go. Your place in the queue stays the same.
+            </p>
+          </div>
+          <button type="button" className="wl-btn wl-btn--primary wl-next__go" onClick={onFinish}>
+            {app.current_step > 1 ? "Continue your application" : "Finish your application"}
+            <ArrowChip />
+          </button>
+        </div>
+      ) : null}
 
       {shareUrl ? (
         <div className="wl-share">

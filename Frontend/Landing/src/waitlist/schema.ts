@@ -194,6 +194,16 @@ export function validateStep(step: StepNumber, a: Answers): Errors {
   return errors;
 }
 
+/** Quick join: the two answers that put a store on the waitlist (same rules as step 1). */
+export const JOIN_FIELDS = ["work_email", "store_url"] as const;
+
+export function validateJoin(a: Answers): Errors {
+  const all = validateStep(1, a);
+  const errors: Errors = {};
+  for (const field of JOIN_FIELDS) if (all[field]) errors[field] = all[field];
+  return errors;
+}
+
 /** The request body for a step (what the API expects). */
 export function stepPayload(step: StepNumber, a: Answers): Record<string, unknown> {
   if (step === 1) {

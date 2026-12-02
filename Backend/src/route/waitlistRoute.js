@@ -22,6 +22,13 @@ const application = require('../controller/waitlistApplicationController');
 // row for this application and sets the resume cookie. Honors Idempotency-Key.
 router.post('/application/start', waitlistApplicationLimiter, application.start);
 
+// POST /api/v1/waitlist/application/join
+// Quick join: work email and store address put a store on the waitlist with a
+// place straight away (and set the resume cookie, so the full application can
+// follow later). A browser that started the full form joins with its answers.
+// Honors Idempotency-Key.
+router.post('/application/join', waitlistApplicationLimiter, application.join);
+
 // PUT /api/v1/waitlist/application/steps/:step  (1, 2 or 3)
 // Saves one step. Confirmed by the response before the page moves on.
 router.put('/application/steps/:step', waitlistApplicationLimiter, application.saveStep);

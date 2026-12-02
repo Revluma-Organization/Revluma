@@ -79,6 +79,27 @@ describe("waitlist application proxy", () => {
     expect(out.headers["cache-control"]).toBe("no-store");
   });
 
+  it("forwards the quick join (POST only) with its idempotency key", async () => {
+    const fetchMock = vi.fn(async () => upstream(201, { success: true }, ["rv_wl_session=abc; Path=/api; HttpOnly; SameSite=Strict"]));
+    vi.stubGlobal("fetch", fetchMock);
+    const handler = load();
+    const out = await call(handler, {
+      method: "POST",
+      path: "join",
+      headers: { host: "getrevluma.com", origin: "https://getrevluma.com", "idempotency-key": "0f8b6c1e-6a7d-4f53-9a1c-2b0f6f0f2a11" },
+      body: { work_email: "amina@kanothreads.com", store_url: "kanothreads", source: "email" },
+    });
+    expect(out.status).toBe(201);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit & { headers: Record<string, string> }];
+    expect(url).toBe("https://backend.test/api/v1/waitlist/application/join");
+    expect(init.headers["Idempotency-Key"]).toBe("0f8b6c1e-6a7d-4f53-9a1c-2b0f6f0f2a11");
+    expect(JSON.parse(String(init.body))).toEqual({ work_email: "amina@kanothreads.com", store_url: "kanothreads", source: "email" });
+    expect(out.headers["set-cookie"]).toEqual(["rv_wl_session=abc; Path=/api; HttpOnly; SameSite=Strict"]);
+    const wrong = await call(handler, { method: "GET", path: "join" });
+    expect(wrong.status).toBe(405);
+    expect(wrong.headers.allow).toBe("POST");
+  });
+
   it("rejects unknown actions, wrong methods and writes from other sites", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

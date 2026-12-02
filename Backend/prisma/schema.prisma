@@ -209,9 +209,9 @@ model waitlist_users {
   store_url                  String?
   /// Monthly orders range key (0_20, 21_100, 101_500, 501_2000, 2000_plus).
   monthly_order_volume       String?
-  /// Place in the review queue, assigned when the application is submitted.
+  /// Place in the review queue, assigned at the quick join or on submission (whichever comes first).
   waitlist_position          Int?
-  /// in_progress | submitted | reviewed | accepted | rejected
+  /// in_progress | joined | submitted | reviewed | accepted | rejected
   status                     String    @default("in_progress")
   welcome_email_sent         Boolean?  @default(false)
   ip_address                 String?
@@ -240,10 +240,15 @@ model waitlist_users {
   resume_code_expires_at     DateTime? @db.Timestamptz(6)
   resume_code_attempts       Int       @default(0) @db.SmallInt
   start_key_hash             String?   @unique
+  /// The ?src= tag of the link the applicant arrived from (email, x, ...).
+  source                     String?
+  /// When the store joined the waitlist through the quick join.
+  joined_at                  DateTime? @db.Timestamptz(6)
 
   @@index([work_email], map: "idx_waitlist_email")
   @@index([waitlist_position], map: "idx_waitlist_position")
   @@index([status], map: "idx_waitlist_status")
+  @@index([source], map: "idx_waitlist_source")
 }
 
 /// Connected Shopify or WooCommerce store for a merchant organization.

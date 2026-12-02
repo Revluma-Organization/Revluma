@@ -64,13 +64,59 @@ const emailService = {
     }
   },
 
+  // Confirmation for a quick join (email and store only). Says the store is
+  // on the waitlist and that the full application is optional. Like the
+  // application email, it promises no acceptance, access date or pricing.
+  async sendWaitlistJoinedEmail(recipientEmail, { waitlist_position }) {
+    const position = Number.isInteger(waitlist_position) && waitlist_position > 0 ? waitlist_position : null;
+    const link = 'https://getrevluma.com/waitlist';
+    const msg = {
+      to: recipientEmail,
+      subject: "You're on the Revluma Founding Merchants waitlist",
+      text: [
+        'Hi there,',
+        '',
+        'Thanks for joining the Revluma Founding Merchants waitlist. Your store is on the list.',
+        ...(position ? [`Your place in the review queue: #${position}. A place is not a guarantee of access.`] : []),
+        '',
+        `Optional: tell us a little more about your store (about three minutes) so we can review it properly: ${link}`,
+        '',
+        'We will contact you at this email address about next steps.',
+        '',
+        'The Revluma Team',
+      ].join('\n'),
+      html: `
+        <!DOCTYPE html>
+        <html>
+          <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+          <body style="margin:0;padding:32px 12px;background:#fbfaf8;font-family:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#0c0a1d;">
+            <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e6e1;border-radius:20px;padding:36px 32px;">
+              <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-bottom:28px;">Revluma</div>
+              <h1 style="margin:0 0 14px;font-size:24px;line-height:1.2;letter-spacing:-0.02em;">You're on the waitlist</h1>
+              <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">Thanks for joining the Revluma Founding Merchants waitlist. Your store is on the list.</p>
+              ${position ? `<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #e8e6e1;border-radius:14px;background:#f4f2ee;font-size:14px;color:#3f3d4e;">Your place in the review queue: <strong style="color:#0c0a1d;">#${position}</strong>. A place is not a guarantee of access.</div>` : ''}
+              <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#3f3d4e;">Optional: tell us a little more about your store (about three minutes) so we can review it properly.</p>
+              <p style="margin:0 0 24px;"><a href="${link}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#0c0a1d;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Finish your application</a></p>
+              <p style="margin:0;font-size:15px;line-height:1.6;color:#3f3d4e;">The Revluma Team</p>
+              <hr style="border:0;border-top:1px solid #eeece7;margin:28px 0 16px;">
+              <p style="margin:0;font-size:12.5px;line-height:1.5;color:#6b6977;">Questions? Reply to this email. We only use your answers to review your store and shape Revluma.</p>
+            </div>
+          </body>
+        </html>
+      `,
+    };
+    await sendMail(msg, { kind: 'waitlist_joined' });
+    logger.info('waitlist_joined_email_sent');
+    return true;
+  },
+
   // One-time code to continue a Founding Merchants application on another
   // device. The code is never logged.
   async sendWaitlistResumeCode(recipientEmail, { full_name, code }) {
     const msg = {
       to: recipientEmail,
       subject: `${code} is your code to continue your Revluma application`,
-      text: `Hi ${full_name},\n\nUse this code to continue your Revluma Founding Merchants application: ${code}\n\nIt expires in 15 minutes and works once. If you did not ask for it, you can ignore this email.\n\nThe Revluma Team`,
+      text: `Hi ${full_name || 'there'},\n\nUse this code to continue your Revluma Founding Merchants application: ${code}\n\nIt expires in 15 minutes and works once. If you did not ask for it, you can ignore this email.\n\nThe Revluma Team`,
       html: `
         <!DOCTYPE html>
         <html>
@@ -78,7 +124,7 @@ const emailService = {
           <body style="margin:0;padding:32px 12px;background:#fbfaf8;font-family:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#0c0a1d;">
             <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e8e6e1;border-radius:20px;padding:36px 32px;">
               <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-bottom:28px;">Revluma</div>
-              <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">Hi <strong>${escapeHtml(full_name)}</strong>, use this code to continue your Founding Merchants application:</p>
+              <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">Hi <strong>${escapeHtml(full_name || 'there')}</strong>, use this code to continue your Founding Merchants application:</p>
               <div style="margin:22px 0;padding:16px 0;border-radius:14px;background:#eeebff;color:#1f06ac;font-size:30px;font-weight:700;letter-spacing:8px;text-align:center;">${escapeHtml(code)}</div>
               <p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#5e5c6b;">It expires in 15 minutes and works once. If you did not ask for it, you can ignore this email.</p>
               <p style="margin:0;font-size:15px;line-height:1.6;color:#3f3d4e;">The Revluma Team</p>
