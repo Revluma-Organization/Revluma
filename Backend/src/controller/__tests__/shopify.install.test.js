@@ -98,24 +98,24 @@ const createAccessToken = (userId) => jwt.sign({
   process.env.SHOPIFY_API_VERSION =
     `${currentDate.getUTCFullYear()}-${String(currentReleaseMonth).padStart(2, '0')}`;
 
-  let callbackResponse = null;
+  // A callback without Shopify's parameters sends the merchant back to the
+  // Dashboard with a reason and a log reference, never a raw JSON page.
+  let callbackRedirect = null;
   const callbackRes = {
-    status(code) {
-      return {
-        json(payload) {
-          callbackResponse = { code, payload };
-          return callbackResponse;
-        },
-      };
-    },
+    redirect(url) { callbackRedirect = url; return this; },
+    status() { throw new Error('callback rejections must redirect to the Dashboard'); },
   };
   await shopifyController.shopifyCallback(
-    { query: {}, cookies: {}, signedCookies: {} },
+    { query: {}, cookies: {}, signedCookies: {}, headers: {} },
     callbackRes
   );
-  assert.strictEqual(callbackResponse.code, 400);
-  assert.strictEqual(callbackResponse.payload.stage, 'callback_parameters');
-  assert.ok(callbackResponse.payload.reference, 'callback failures must include a log reference');
+  const callbackFailure = new URL(callbackRedirect);
+  assert.strictEqual(callbackFailure.origin, new URL(process.env.FRONTEND_URL).origin);
+  assert.strictEqual(callbackFailure.pathname, '/dashboard/integrations');
+  assert.strictEqual(callbackFailure.searchParams.get('shopify'), 'error');
+  assert.strictEqual(callbackFailure.searchParams.get('reason'), 'invalid_callback');
+  assert.strictEqual(callbackFailure.searchParams.get('stage'), 'callback_parameters');
+  assert.ok(callbackFailure.searchParams.get('reference'), 'callback failures must include a log reference');
 
   const state = generateState('user-456');
   const decoded = decodeState(state);

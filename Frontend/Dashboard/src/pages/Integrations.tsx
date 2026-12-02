@@ -9,6 +9,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { api, ApiError } from "@/lib/api";
 import type { DataHealthSummary } from "@/lib/revStoreContext";
+import { shopifyCallbackFailure } from "@/lib/shopifyCallbackMessages";
 import { capabilityLabel, startCapabilityAuthorization } from "@/lib/shopifyAuthorization";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { DESIGN_TOKENS } from "@/lib/DesignConstants";
@@ -243,32 +244,46 @@ export default function Integrations() {
 
 
   // Fetch initial statuses
-  const fetchStatuses = useCallback(async (): Promise<ConnectedStore[] | null> => {
+  // A newer request (the URL cleanup after a Shopify callback re-runs the
+  // effects, and setup polling runs every 2 s) aborts the older one. Callers
+  // of a superseded request get the newest request's result, not null, so the
+  // callback check never reports "could not be verified" just because the list
+  // was refreshed underneath it.
+  const latestStatusesRef = useRef<Promise<ConnectedStore[] | null> | null>(null);
+  const fetchStatuses = useCallback((): Promise<ConnectedStore[] | null> => {
     const request = ++storeRequestRef.current;
     storeAbortRef.current?.abort();
     const controller = new AbortController();
     storeAbortRef.current = controller;
-    setLoading(true);
-    try {
-      const res = await api.get<{ success: boolean; data: { stores: ConnectedStore[] } }>("/stores", undefined, { signal: controller.signal });
-      const stores = res.data?.data?.stores?.filter(store => store.platform === "shopify");
-      if (request !== storeRequestRef.current || controller.signal.aborted || !mountedRef.current) return null;
-      if (res.data?.success !== true || !Array.isArray(stores)) {
-        throw new Error("The store list response was invalid.");
+    const superseded = (): Promise<ConnectedStore[] | null> | null => {
+      const latest = latestStatusesRef.current;
+      return mountedRef.current && latest && latest !== promise ? latest : null;
+    };
+    const promise = (async (): Promise<ConnectedStore[] | null> => {
+      setLoading(true);
+      try {
+        const res = await api.get<{ success: boolean; data: { stores: ConnectedStore[] } }>("/stores", undefined, { signal: controller.signal });
+        const stores = res.data?.data?.stores?.filter(store => store.platform === "shopify");
+        if (request !== storeRequestRef.current || controller.signal.aborted || !mountedRef.current) return superseded();
+        if (res.data?.success !== true || !Array.isArray(stores)) {
+          throw new Error("The store list response was invalid.");
+        }
+        setStores(stores);
+        setStoreLoadError(false);
+        return stores;
+      } catch (error) {
+        if (request !== storeRequestRef.current || controller.signal.aborted || !mountedRef.current) return superseded();
+        const status = typeof error === "object" && error !== null && "status" in error
+          ? (error as { status?: unknown }).status : undefined;
+        console.error("Failed to fetch store statuses", { status });
+        setStoreLoadError(true);
+        return null;
+      } finally {
+        if (request === storeRequestRef.current && mountedRef.current) setLoading(false);
       }
-      setStores(stores);
-      setStoreLoadError(false);
-      return stores;
-    } catch (error) {
-      if (request !== storeRequestRef.current || controller.signal.aborted || !mountedRef.current) return null;
-      const status = typeof error === "object" && error !== null && "status" in error
-        ? (error as { status?: unknown }).status : undefined;
-      console.error("Failed to fetch store statuses", { status });
-      setStoreLoadError(true);
-      return null;
-    } finally {
-      if (request === storeRequestRef.current && mountedRef.current) setLoading(false);
-    }
+    })();
+    latestStatusesRef.current = promise;
+    return promise;
   }, []);
 
   useEffect(() => {
@@ -301,7 +316,7 @@ export default function Integrations() {
       searchParams.has("connected");
     if (connectionAttempt) {
       const callbackShop = searchParams.get("shop");
-      const failureStage = searchParams.get("stage");
+      const failureReason = searchParams.get("reason");
       const failureReference = searchParams.get("reference");
       const authorizationOutcome = searchParams.get("authorization");
       const approvedCapabilities = (searchParams.get("capabilities") || "").split(",").map((item) => item.trim()).filter(Boolean);
@@ -314,13 +329,16 @@ export default function Integrations() {
         if (!result) {
           showStatusCard("error", "Connection Could Not Be Verified", "Revluma could not confirm the saved Shopify connection. Refresh the page or try again.");
         } else if (!shopifyStore) {
-          showStatusCard(
-            "error",
-            "Shopify Connection Not Found",
-            callbackStatus === "error"
-              ? `The connection could not be completed${failureStage ? ` during ${failureStage.replace(/_/g, " ")}` : ""}.${failureReference ? ` Reference: ${failureReference}.` : ""} Please try connecting again.`
-              : "Shopify returned to Revluma, but no saved connection was found for this store in your account. Please try connecting again.",
-          );
+          if (callbackStatus === "error") {
+            const failure = shopifyCallbackFailure(failureReason, failureReference);
+            showStatusCard("error", failure.title, failure.message);
+          } else {
+            showStatusCard(
+              "error",
+              "Shopify Connection Not Found",
+              "Shopify returned to Revluma, but no saved connection was found for this store in your account. Please try connecting again.",
+            );
+          }
         } else if (authorizationOutcome === "approved" || authorizationOutcome === "partially_granted") {
           // Capability approval: the registry was updated from the scopes
           // Shopify actually granted and retrieval resumed server-side.

@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const { isFirstPartyApiHost, requestHostname } = require("./publicApiHost");
+const { firstPartyApiHosts, requestHostname } = require("./publicApiHost");
 
 function getShopifyApiVersion() {
   const now = new Date();
@@ -157,16 +157,37 @@ const generateState = (userId) => {
  * a programming error and is refused rather than sent to Shopify.
  */
 /**
- * Shopify must send the merchant back to the hostname that set the OAuth
- * state cookies, or the callback cannot read them. A connect started through
- * the first-party API domain returns there; anything else uses the
- * configured SHOPIFY_REDIRECT_URI. Both must be in the app's allowed
- * redirection URLs.
+ * The hostnames Shopify may send a merchant back to. Every one of them must be
+ * listed in the app's "Allowed redirection URL(s)":
+ * - the configured SHOPIFY_REDIRECT_URI host,
+ * - the BACKEND_URL host (the onrender.com name),
+ * - the first-party API hosts (api.getrevluma.com).
  */
-function redirectUriForRequest(configuredRedirectUri, req) {
-  if (!req || !isFirstPartyApiHost(req)) return configuredRedirectUri;
+function callbackHosts(configuredRedirectUri, env = process.env) {
+  const hosts = new Set(firstPartyApiHosts(env));
+  for (const value of [configuredRedirectUri, env.BACKEND_URL]) {
+    try {
+      const url = new URL(value);
+      if (url.protocol === 'https:') hosts.add(url.hostname.toLowerCase());
+    } catch {
+      // Unset or invalid: getShopifyOAuthConfig reports configuration errors.
+    }
+  }
+  return hosts;
+}
+
+/**
+ * Shopify must send the merchant back to the hostname that set the OAuth state
+ * cookies, or the callback cannot read them. A connect returns to the host it
+ * started on when that host is a known callback host; anything else uses the
+ * configured SHOPIFY_REDIRECT_URI.
+ */
+function redirectUriForRequest(configuredRedirectUri, req, env = process.env) {
+  const hostname = requestHostname(req);
+  if (!hostname || !callbackHosts(configuredRedirectUri, env).has(hostname)) return configuredRedirectUri;
   const configured = new URL(configuredRedirectUri);
-  return `https://${requestHostname(req)}${configured.pathname}`;
+  if (configured.hostname.toLowerCase() === hostname && configured.protocol === 'https:') return configuredRedirectUri;
+  return `https://${hostname}${configured.pathname}`;
 }
 
 const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
@@ -258,5 +279,6 @@ module.exports = {
   getShopifyOAuthConfig,
   buildInstallUrl,
   redirectUriForRequest,
+  callbackHosts,
   verifyHmac,
 };

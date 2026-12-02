@@ -97,7 +97,7 @@ scenario(71, 'OAuth callback binds initiating organization cookie', () => assert
 // instances). Behaviour is exercised in shopify.callback.test.js and
 // coordination.test.js; these assert the controller still wires it.
 scenario(72, 'OAuth callback consumes state atomically', () => assert.match(callback, /coordination\.claimOnce\(`shopify:oauth:consumed:\$\{stateDigest\}`/));
-scenario(73, 'OAuth duplicate callback rejected', () => assert.match(callback, /if \(!replayClaim\) \{[\s\S]*?oauth_state_replayed[\s\S]*?409/));
+scenario(73, 'OAuth duplicate callback rejected', () => assert.match(callback, /if \(!replayClaim\) \{\s*return rejectCallback\(409, 'already_processed'/));
 scenario(74, 'OAuth cancellation returns safe frontend route', () => assert.match(callback, /access_denied[\s\S]*shopify=cancelled/));
 scenario(75, 'OAuth success distinguished from synchronization', () => assert.match(callback, /shopify', webhookSetupComplete \? 'authorized' : 'recovery_pending'/));
 scenario(76, 'OAuth code never included in frontend redirect', () => assert.doesNotMatch(callback, /searchParams.set\(['"]code/));

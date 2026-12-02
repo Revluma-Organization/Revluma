@@ -152,6 +152,19 @@ function callbackHmac(query) {
   return crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRET).update(message).digest('hex');
 }
 
+function rejection(response) {
+  assert.ok(response.redirectUrl, 'a rejected callback returns the merchant to the Dashboard, never a raw JSON page');
+  assert.strictEqual(response.payload, null);
+  const url = new URL(response.redirectUrl);
+  assert.strictEqual(url.pathname, '/dashboard/integrations');
+  assert.strictEqual(url.searchParams.get('shopify'), 'error');
+  assert.ok(url.searchParams.get('reference'), 'a support reference is always included');
+  assert.strictEqual(url.searchParams.has('code'), false, 'the authorization code never reaches the Dashboard URL');
+  assert.strictEqual(url.searchParams.has('hmac'), false);
+  assert.strictEqual(url.searchParams.has('state'), false);
+  return url.searchParams;
+}
+
 function callbackRequest(query, signedCookies = {}) {
   const response = { statusCode: null, payload: null, redirectUrl: null, clearedCookies: [] };
   const res = {
@@ -213,7 +226,7 @@ async function verifyReplayedCallbackIsRejectedWithoutSecondExchange() {
   assert.strictEqual(tokenExchangeCalls, before + 1);
   const replay = callbackRequest(query, cookies);
   await replay.invoke();
-  assert.strictEqual(replay.response.statusCode, 409, 'a replayed OAuth state must be rejected');
+  assert.strictEqual(rejection(replay.response).get('reason'), 'already_processed', 'a replayed OAuth state must be rejected');
   assert.strictEqual(tokenExchangeCalls, before + 1, 'a replayed state must never reach token exchange');
   const digest = crypto.createHash('sha256').update(state).digest('hex');
   assert.ok(leases.has(`shopify:oauth:consumed:${digest}`), 'state consumption is a durable Postgres claim');
@@ -231,7 +244,7 @@ async function verifyReplayStoreOutageFailsClosed() {
   } finally {
     leaseStoreDown = false;
   }
-  assert.strictEqual(callback.response.statusCode, 503, 'an unanswerable replay store must fail closed');
+  assert.strictEqual(rejection(callback.response).get('reason'), 'verification_unavailable', 'an unanswerable replay store must fail closed');
   assert.strictEqual(tokenExchangeCalls, before, 'no code exchange while replay protection is unavailable');
 }
 
@@ -251,7 +264,7 @@ async function verifyInvalidHmacAndStateAreRejected() {
     shopify_shop: 'revluma-test-store.myshopify.com',
   });
   await invalidHmac.invoke();
-  assert.strictEqual(invalidHmac.response.statusCode, 400);
+  assert.strictEqual(rejection(invalidHmac.response).get('reason'), 'invalid_callback');
   assert.strictEqual(tokenExchangeCalls, 1, 'invalid HMAC must be rejected before token exchange');
 
   const invalidState = callbackRequest(query, {
@@ -260,8 +273,36 @@ async function verifyInvalidHmacAndStateAreRejected() {
     shopify_shop: 'revluma-test-store.myshopify.com',
   });
   await invalidState.invoke();
-  assert.strictEqual(invalidState.response.statusCode, 400);
+  assert.strictEqual(rejection(invalidState.response).get('reason'), 'session_replaced');
   assert.strictEqual(tokenExchangeCalls, 1, 'invalid OAuth state must be rejected before token exchange');
+
+  // Cookies missing (expired after 30 minutes, another browser, or a reload
+  // of the success page after they were cleared).
+  const noCookies = callbackRequest(query, {});
+  await noCookies.invoke();
+  const expired = rejection(noCookies.response);
+  assert.strictEqual(expired.get('reason'), 'session_expired');
+  assert.strictEqual(expired.get('shop'), 'revluma-test-store.myshopify.com', 'the Dashboard can check whether this store is in fact connected');
+  assert.strictEqual(tokenExchangeCalls, 1, 'a callback without its session cookies never reaches token exchange');
+
+  const otherShop = callbackRequest(query, { shopify_state: state, shopify_user: 'merchant-123', shopify_shop: 'another-store.myshopify.com' });
+  await otherShop.invoke();
+  assert.strictEqual(rejection(otherShop.response).get('reason'), 'shop_mismatch');
+
+  const otherUser = callbackRequest(query, { shopify_state: state, shopify_user: 'merchant-999', shopify_shop: 'revluma-test-store.myshopify.com' });
+  await otherUser.invoke();
+  assert.strictEqual(rejection(otherUser.response).get('reason'), 'session_expired');
+
+  const missingParameters = callbackRequest({ shop: 'revluma-test-store.myshopify.com' }, {});
+  await missingParameters.invoke();
+  assert.strictEqual(rejection(missingParameters.response).get('reason'), 'invalid_callback');
+
+  const badShop = callbackRequest({ ...query, shop: 'evil.example.com' }, {});
+  await badShop.invoke();
+  const badShopParams = rejection(badShop.response);
+  assert.strictEqual(badShopParams.get('reason'), 'invalid_callback');
+  assert.strictEqual(badShopParams.has('shop'), false, 'an invalid shop is never echoed');
+  assert.strictEqual(tokenExchangeCalls, 1);
 }
 
 async function verifyPersistenceFailureReportsStageWithoutSecrets() {
@@ -282,6 +323,7 @@ async function verifyPersistenceFailureReportsStageWithoutSecrets() {
   const redirect = new URL(callback.response.redirectUrl);
   assert.strictEqual(redirect.searchParams.get('shopify'), 'error');
   assert.strictEqual(redirect.searchParams.get('stage'), 'store_persistence');
+  assert.strictEqual(redirect.searchParams.get('reason'), 'connection_failed');
   assert.ok(redirect.searchParams.get('reference'));
   assert.strictEqual(redirect.searchParams.has('code'), false);
 }
@@ -412,6 +454,59 @@ async function verifyFailedWebhookDeliveryCanRetryOnce() {
   assert.strictEqual(await claimDelivery('shopify', 'delivery-123', 'store-123', 'orders/create'), null);
 }
 
+
+async function verifyConnectStartsReturnToTheirOwnHostAndCanBeRetried() {
+  const storeId = '11111111-1111-4111-8111-111111111111';
+  const shop = 'revluma-test-store.myshopify.com';
+  const originalFindFirst = mockPrisma.stores.findFirst;
+  const originalBackendUrl = process.env.BACKEND_URL;
+  process.env.BACKEND_URL = 'https://revluma-backend-lqve.onrender.com';
+  mockPrisma.stores.findFirst = async () => ({ id: storeId, organization_id: 'org-123', platform: 'shopify', shop_domain: shop, status: 'active' });
+  const start = async ({ host = 'api.getrevluma.com', signedCookies = {}, query = { shop, mode: 'reconnect', store_id: storeId } } = {}) => {
+    const result = { code: null, payload: null, cookies: {} };
+    const res = {
+      cookie(name, value, options) { result.cookies[name] = { value, options }; },
+      status(code) { result.code = code; return { json(payload) { result.payload = payload; return result; } }; },
+    };
+    await shopifyController.installShopify({ query, signedCookies, headers: { host }, user: { id: 'merchant-123' } }, res, (error) => { throw error; });
+    return result;
+  };
+  const callbackOf = (result) => new URL(result.payload.redirectUrl).searchParams.get('redirect_uri');
+  try {
+    // A connect started through api.getrevluma.com comes back there; one
+    // started through the onrender.com name comes back there. Either way the
+    // callback can read the state cookies set by the same host.
+    const viaApi = await start({ query: { shop } });
+    assert.strictEqual(viaApi.code, 200);
+    assert.strictEqual(callbackOf(viaApi), 'https://api.getrevluma.com/api/v1/shopify/callback');
+    assert.strictEqual(viaApi.cookies.shopify_state.options.maxAge, 30 * 60 * 1000, 'merchants have 30 minutes to sign in to Shopify and approve');
+    const viaRender = await start({ host: 'revluma-backend-lqve.onrender.com', query: { shop } });
+    assert.strictEqual(callbackOf(viaRender), 'https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback');
+    const viaUnknownHost = await start({ host: 'attacker.example', query: { shop } });
+    assert.strictEqual(callbackOf(viaUnknownHost), process.env.SHOPIFY_REDIRECT_URI);
+
+    // Reconnect, abandon (close the Shopify tab), click again in the same browser.
+    const first = await start();
+    assert.strictEqual(first.code, 200);
+    const attempt = first.cookies.shopify_reconnect_attempt.value;
+    assert.ok(attempt.startsWith(`${storeId}.`));
+    const retry = await start({ signedCookies: { shopify_reconnect_attempt: attempt } });
+    assert.strictEqual(retry.code, 200, 'retrying an abandoned reconnect must not be blocked');
+    assert.notStrictEqual(retry.cookies.shopify_reconnect_attempt.value, attempt, 'the retry owns a fresh session');
+
+    // A concurrent attempt from somewhere without that proof is still refused,
+    // and a stale proof cannot release the newer session.
+    const elsewhere = await start({ signedCookies: { shopify_reconnect_attempt: attempt } });
+    assert.strictEqual(elsewhere.code, 409);
+    const noProof = await start();
+    assert.strictEqual(noProof.code, 409);
+  } finally {
+    mockPrisma.stores.findFirst = originalFindFirst;
+    process.env.BACKEND_URL = originalBackendUrl;
+    leases.delete(`shopify:oauth:session:${storeId}`);
+  }
+}
+
 (async () => {
   await verifyCallbackSurvivesDeferredSetupFailure();
   await verifyInvalidHmacAndStateAreRejected();
@@ -423,6 +518,7 @@ async function verifyFailedWebhookDeliveryCanRetryOnce() {
   await verifyHistoricalFailuresDoNotOverrideActiveWebhooks();
   await verifyTimestampAloneDoesNotClaimCompletedSetup();
   await verifyFailedWebhookDeliveryCanRetryOnce();
+  await verifyConnectStartsReturnToTheirOwnHostAndCanBeRetried();
   console.log('shopify.callback.test.js: all assertions passed');
 })().catch((error) => {
   console.error(error);

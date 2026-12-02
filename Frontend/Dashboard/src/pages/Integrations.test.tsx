@@ -197,6 +197,29 @@ describe('Shopify integrations store list (failure + retry)', () => {
     expect(get.mock.calls.filter(([path]) => path === '/shopify/install')).toHaveLength(1);
   });
 
+  it('explains a rejected Shopify callback in plain language with a reference', async () => {
+    mockApi({ stores: [] });
+    render(<MemoryRouter initialEntries={['/dashboard/integrations?shopify=error&reason=session_expired&stage=oauth_state_validation&reference=0f8fad5b-d9cb-469f-a165-70867728950e&shop=shop.myshopify.com']}><Integrations /></MemoryRouter>);
+    expect(await screen.findByText('Shopify Connection Timed Out')).toBeInTheDocument();
+    expect(screen.getByText(/Nothing was changed\. Click Connect Shopify to try again\. Reference: 0f8fad5b-d9cb-469f-a165-70867728950e\./)).toBeInTheDocument();
+    expect(screen.queryByText(/oauth state validation/i)).not.toBeInTheDocument();
+  });
+
+  it('confirms a successful Shopify return even though the URL cleanup refreshes the store list', async () => {
+    const get = mockApi({ stores: [connectedStore], states: [canonicalState('connected')] });
+    render(<MemoryRouter initialEntries={['/dashboard/integrations?shopify=authorized&shop=shop.myshopify.com']}><Integrations /></MemoryRouter>);
+    expect(await screen.findByText('Shopify Store Connected')).toBeInTheDocument();
+    expect(screen.queryByText('Connection Could Not Be Verified')).not.toBeInTheDocument();
+    expect(get.mock.calls.filter(([path]) => path === '/stores').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows success, not an error, when a reloaded callback finds the store connected', async () => {
+    mockApi({ stores: [connectedStore], states: [canonicalState('connected')] });
+    render(<MemoryRouter initialEntries={['/dashboard/integrations?shopify=error&reason=already_processed&reference=0f8fad5b-d9cb-469f-a165-70867728950e&shop=shop.myshopify.com']}><Integrations /></MemoryRouter>);
+    expect(await screen.findByText('Shopify Store Connected')).toBeInTheDocument();
+    expect(screen.queryByText('This Approval Was Already Used')).not.toBeInTheDocument();
+  });
+
   it('never restores cached connected UI after a failed reconnect callback', async () => {
     vi.spyOn(api, 'get').mockResolvedValue(storesResponse([{ ...disconnectedStore, connection_state: 'reconnect_failed', diagnostic: { ...disconnectedStore.diagnostic, reason_code: 'TOKEN_EXCHANGE_FAILED' } }]));
     render(<MemoryRouter initialEntries={['/dashboard/integrations?shopify=reconnect_failed&shop=revluma-test-store-v1.myshopify.com']}><Integrations /></MemoryRouter>);

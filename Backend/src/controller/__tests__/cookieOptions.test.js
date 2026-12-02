@@ -38,15 +38,27 @@ function run() {
   }
 
   // Shopify returns the merchant to the hostname that set the state cookies.
-  const { redirectUriForRequest } = require('../../utils/shopify');
-  const configured = 'https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback';
-  assert.strictEqual(
-    redirectUriForRequest(configured, { headers: { host: 'api.getrevluma.com' } }),
-    'https://api.getrevluma.com/api/v1/shopify/callback'
-  );
-  assert.strictEqual(redirectUriForRequest(configured, { headers: { host: 'revluma-backend-lqve.onrender.com' } }), configured);
-  assert.strictEqual(redirectUriForRequest(configured, { headers: { host: 'attacker.example' } }), configured);
-  assert.strictEqual(redirectUriForRequest(configured, null), configured);
+  const { redirectUriForRequest, callbackHosts } = require('../../utils/shopify');
+  const env = { BACKEND_URL: 'https://revluma-backend-lqve.onrender.com' };
+  const viaRender = { headers: { host: 'revluma-backend-lqve.onrender.com' } };
+  const viaApi = { headers: { host: 'api.getrevluma.com' } };
+  for (const configured of [
+    'https://api.getrevluma.com/api/v1/shopify/callback',
+    'https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback',
+  ]) {
+    assert.strictEqual(redirectUriForRequest(configured, viaApi, env), 'https://api.getrevluma.com/api/v1/shopify/callback');
+    assert.strictEqual(redirectUriForRequest(configured, viaRender, env), 'https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback');
+    // Unknown hosts never choose the callback.
+    assert.strictEqual(redirectUriForRequest(configured, { headers: { host: 'attacker.example' } }, env), configured);
+    assert.strictEqual(redirectUriForRequest(configured, { headers: { host: 'api.getrevluma.com.attacker.example' } }, env), configured);
+    assert.strictEqual(redirectUriForRequest(configured, { headers: {} }, env), configured);
+    assert.strictEqual(redirectUriForRequest(configured, null, env), configured);
+  }
+  assert.deepStrictEqual([...callbackHosts('https://api.getrevluma.com/api/v1/shopify/callback', env)].sort(),
+    ['api.getrevluma.com', 'revluma-backend-lqve.onrender.com']);
+  // Local development keeps its configured http callback.
+  assert.strictEqual(redirectUriForRequest('http://localhost:8000/api/v1/shopify/callback', { headers: { host: 'localhost:8000' } }, {}),
+    'http://localhost:8000/api/v1/shopify/callback');
 
   console.log('cookieOptions tests passed');
 }

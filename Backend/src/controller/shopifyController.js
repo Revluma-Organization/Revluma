@@ -20,7 +20,11 @@ const coordination = require('../services/coordination');
 // (coordination.js) so a Redis outage can no longer block merchants from
 // connecting or re-authorizing a store.
 const OAUTH_SESSION_TTL_SECONDS = 600;
-const OAUTH_STATE_REPLAY_TTL_SECONDS = 900;
+// How long a merchant has to finish on Shopify (sign in, 2-step, approve).
+// The replay claim must outlive the state cookie so a state can never be
+// accepted after its consumption record has expired.
+const OAUTH_COOKIE_MAX_AGE_MS = 30 * 60 * 1000;
+const OAUTH_STATE_REPLAY_TTL_SECONDS = 60 * 60;
 const OAUTH_COOKIES = ['shopify_state', 'shopify_user', 'shopify_shop', 'oauth_user', 'shopify_organization',
   'shopify_reconnect_store', 'shopify_reconnect_attempt', 'shopify_reauth_store'];
 const CAPABILITY_ID = /^[a-z][a-z0-9_]{1,40}$/;
@@ -111,6 +115,15 @@ exports.installShopify = async (req, res, next) => {
         scopePlan = reauthorizationScopes(reconnectStore.granted_scopes, authorization.requests.map(row => row.capability));
       }
 
+      // A merchant who abandoned an attempt (closed the Shopify tab) and clicks
+      // again must not be locked out until the lease expires. The signed
+      // attempt cookie proves the previous lease is theirs; release it first.
+      const previousAttempt = req.signedCookies?.shopify_reconnect_attempt;
+      const [previousStoreId, previousOwner] = typeof previousAttempt === 'string' ? previousAttempt.split('.') : [];
+      if (previousStoreId === reconnectStore.id && previousOwner) {
+        await coordination.releaseLease({ key: oauthSessionKey(reconnectStore.id), owner: previousOwner }).catch(() => false);
+      }
+
       try {
         sessionLease = await coordination.acquireLease(oauthSessionKey(reconnectStore.id), {
           ttlSeconds: OAUTH_SESSION_TTL_SECONDS, purpose: `oauth_${mode}`, metadata: { attempt_id: reconnectAttemptId },
@@ -134,7 +147,7 @@ exports.installShopify = async (req, res, next) => {
     const state = generateState(userId);
     const cookieOptions = {
       ...buildCookieOptions(req),
-      maxAge: 10 * 60 * 1000,
+      maxAge: OAUTH_COOKIE_MAX_AGE_MS,
       signed: true,
     };
 
@@ -192,7 +205,7 @@ exports.startShopify = async (req, res, next) => {
     res.cookie("oauth_user", req.user.id, {
       signed: true,
       ...buildCookieOptions(req),
-      maxAge: 10 * 60 * 1000,
+      maxAge: OAUTH_COOKIE_MAX_AGE_MS,
     });
 
     return res.status(200).json({
@@ -285,6 +298,25 @@ exports.shopifyCallback = async (req, res, next) => {
     });
   };
 
+  // A rejected callback sends the merchant back to the Dashboard with a reason
+  // instead of leaving them on a raw JSON page. Nothing is exchanged or saved
+  // on these paths, and the Dashboard first checks whether the store is in
+  // fact connected (for example a reloaded success page) before showing the
+  // reason with a way to try again.
+  const rejectCallback = (status, reason, body) => {
+    logStage('failed', { reason });
+    if (!frontendOrigin) return res.status(status).json({ success: false, ...body, stage, reference: requestId });
+    const frontendUrl = new URL('/dashboard/integrations', frontendOrigin);
+    frontendUrl.searchParams.set('shopify', 'error');
+    frontendUrl.searchParams.set('reason', reason);
+    frontendUrl.searchParams.set('stage', stage);
+    frontendUrl.searchParams.set('reference', requestId);
+    if (typeof req.query?.shop === 'string' && isValidShopDomain(req.query.shop)) {
+      frontendUrl.searchParams.set('shop', req.query.shop.toLowerCase());
+    }
+    return res.redirect(frontendUrl.toString());
+  };
+
   try {
     logStage('started');
     const { redirectUri, apiVersion, backendHost, frontendUrl: configuredFrontendUrl } = getShopifyOAuthConfig();
@@ -330,13 +362,7 @@ exports.shopifyCallback = async (req, res, next) => {
     stage = 'callback_parameters';
     logStage('started', { query_keys: Object.keys(req.query || {}) });
     if (!code || !shop || !state || !hmac) {
-      logStage('failed', { reason: 'required_parameter_missing' });
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required Shopify callback parameters',
-        stage,
-        reference: requestId,
-      });
+      return rejectCallback(400, 'invalid_callback', { error: 'Missing required Shopify callback parameters' });
     }
     logStage('completed');
 
@@ -344,13 +370,7 @@ exports.shopifyCallback = async (req, res, next) => {
     stage = 'shop_domain_validation';
     logStage('started');
     if (!isValidShopDomain(shop)) {
-      logStage('failed', { reason: 'invalid_shop_domain' });
-      return res.status(400).json({
-        success: false,
-        error: "Invalid Shopify shop domain",
-        stage,
-        reference: requestId,
-      });
+      return rejectCallback(400, 'invalid_callback', { error: 'Invalid Shopify shop domain' });
     }
     const normalizedShop = shop.toLowerCase();
     logStage('completed', { shop_domain: normalizedShop });
@@ -359,13 +379,7 @@ exports.shopifyCallback = async (req, res, next) => {
     stage = 'hmac_validation';
     logStage('started', { api_secret_configured: Boolean(process.env.SHOPIFY_API_SECRET) });
     if (!verifyHmac(req.query)) {
-      logStage('failed', { reason: 'hmac_mismatch' });
-      return res.status(400).json({
-        success: false,
-        error: "Invalid Shopify HMAC",
-        stage,
-        reference: requestId,
-      });
+      return rejectCallback(400, 'invalid_callback', { error: 'Invalid Shopify HMAC' });
     }
     logStage('completed');
 
@@ -376,40 +390,21 @@ exports.shopifyCallback = async (req, res, next) => {
     const decodedUserId = stateContext.decodedState?.userId;
 
     if (!storedState) {
-      logStage('failed', { reason: 'stored_state_missing' });
-      return res.status(400).json({
-        success: false,
-        error: "OAuth session expired",
-        stage,
-        reference: requestId,
-      });
+      return rejectCallback(400, 'session_expired', { error: 'OAuth session expired' });
     }
 
     if (!userId || !decodedUserId || decodedUserId !== userId) {
-      logStage('failed', { reason: 'user_cookie_missing_or_state_account_mismatch' });
-      return res.status(400).json({
-        success: false,
-        error: "OAuth session expired",
-        stage,
-        reference: requestId,
-      });
+      return rejectCallback(400, 'session_expired', { error: 'OAuth session expired' });
     }
 
     // Bind this authorization attempt to the exact shop that initiated it.
     if (req.signedCookies?.shopify_shop !== normalizedShop) {
-      logStage('failed', { reason: 'shop_mismatch' });
-      return res.status(400).json({ success: false, error: 'Invalid OAuth shop', stage, reference: requestId });
+      return rejectCallback(400, 'shop_mismatch', { error: 'Invalid OAuth shop' });
     }
 
-    // Verify OAuth state
+    // Verify OAuth state (a newer attempt in another tab replaces the cookie).
     if (!isStateAccepted(storedState, state)) {
-      logStage('failed', { reason: 'state_mismatch' });
-      return res.status(400).json({
-        success: false,
-        error: "Invalid OAuth state",
-        stage,
-        reference: requestId,
-      });
+      return rejectCallback(400, 'session_replaced', { error: 'Invalid OAuth state' });
     }
     logStage('completed', { user_id_present: true });
 
@@ -417,8 +412,7 @@ exports.shopifyCallback = async (req, res, next) => {
     stage = 'organization_lookup';
     const organization = await getOrganizationByUser(userId, req.signedCookies?.shopify_organization || undefined);
     if (!organization) {
-      logStage('failed', { reason: 'organization_not_found' });
-      return res.status(404).json({ success: false, error: 'Organization not found', stage, reference: requestId });
+      return rejectCallback(404, 'workspace_not_found', { error: 'Organization not found' });
     }
 
     // Atomically consume OAuth state across backend instances (one Postgres
@@ -432,12 +426,11 @@ exports.shopifyCallback = async (req, res, next) => {
         ttlSeconds: OAUTH_STATE_REPLAY_TTL_SECONDS, purpose: 'oauth_state', metadata: { request_id: requestId },
       });
     } catch (replayStoreError) {
-      logStage('failed', { reason: 'replay_store_unavailable', error_type: replayStoreError?.code || replayStoreError?.name });
-      return res.status(503).json({ success: false, error: 'OAuth verification temporarily unavailable', stage, reference: requestId });
+      logger.warn('shopify_oauth_replay_store_unavailable', { request_id: requestId, error_type: replayStoreError?.code || replayStoreError?.name });
+      return rejectCallback(503, 'verification_unavailable', { error: 'OAuth verification temporarily unavailable' });
     }
     if (!replayClaim) {
-      logStage('failed', { reason: 'oauth_state_replayed' });
-      return res.status(409).json({ success: false, error: 'OAuth authorization already processed', stage, reference: requestId });
+      return rejectCallback(409, 'already_processed', { error: 'OAuth authorization already processed' });
     }
 
     // Exchange authorization code for access token
@@ -591,10 +584,11 @@ exports.shopifyCallback = async (req, res, next) => {
       }
       const frontendUrl = new URL('/dashboard/integrations', frontendOrigin);
       frontendUrl.searchParams.set('shopify', 'error');
+      frontendUrl.searchParams.set('reason', 'connection_failed');
       frontendUrl.searchParams.set('stage', stage);
       frontendUrl.searchParams.set('reference', requestId);
       if (typeof req.query?.shop === 'string' && isValidShopDomain(req.query.shop)) {
-        frontendUrl.searchParams.set('shop', req.query.shop);
+        frontendUrl.searchParams.set('shop', req.query.shop.toLowerCase());
       }
       return res.redirect(frontendUrl.toString());
     }
