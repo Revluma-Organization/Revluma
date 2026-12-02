@@ -1,0 +1,66 @@
+# Payout report (done-for-you service)
+
+Turns a merchant's Shopify Payments transactions export into a PDF payout
+report with **their** company name, company registration number and VAT
+number in the header of every page. Built for merchants whose accountant
+wants payout reports that carry the company's details.
+
+Everything runs locally. Merchant files stay in `clients/` and finished
+reports in `out/`. Both folders are git-ignored, so real data never goes in
+the repo.
+
+## One-time setup
+
+```bash
+pip install -r tools/payout-report/requirements.txt   # add --break-system-packages if pip refuses
+```
+
+## Per merchant
+
+1. Ask the merchant for:
+   - legal company name, org.nr / company reg. no., VAT no., address
+   - optional: their own logo (PNG). **Never use Shopify's logo.**
+2. Copy `sample/company.json` to `clients/<store>/company.json` and fill it in.
+3. The merchant exports the data and emails you the CSV:
+   Shopify admin > **Finance > Payouts > View transactions > Export >
+   Items by date** (CSV). You never need their password.
+
+## Make a report
+
+```bash
+cd tools/payout-report
+python3 payout_report.py \
+  --company clients/<store>/company.json \
+  --transactions clients/<store>/<export>.csv \
+  --from 2026-11-23 --to 2026-11-29 \
+  --lang sv \
+  --out out/<store>-2026-11-23_2026-11-29.pdf
+```
+
+- `--lang sv` for Swedish labels, `en` for English.
+- `--from`/`--to` filter by **payout date**, so the report matches the
+  bank statement.
+- `--include-pending` adds transactions that are not in a payout yet
+  (normally leave this off).
+- `--no-detail` skips the transaction list pages.
+
+## Before you send it
+
+- Read the **Reconciliation checks** box. Anything marked "Check" (or a
+  `warning:` printed in the terminal) needs a look first.
+- Open Shopify admin with the merchant's numbers, or ask them for one bank
+  statement line, and spot-check one payout ID and amount.
+- Mixed currencies: run one report per currency.
+
+## What the report says about its source
+
+It never claims to be issued by Shopify. The footer box names the export
+file, prints its SHA-256 fingerprint, says who prepared it, and tells the
+accountant where to verify each payout (Shopify admin > Finance > Payouts,
+and the bank statement).
+
+## Tests
+
+```bash
+python3 -m pytest tools/payout-report -q
+```

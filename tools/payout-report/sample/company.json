@@ -1,0 +1,12 @@
+{
+  "legal_name": "Exempel Silver AB",
+  "org_number": "559000-0000",
+  "vat_number": "SE559000000001",
+  "address": ["Storgatan 1", "111 22 Stockholm", "Sweden"],
+  "store_url": "exempelsilver.se",
+  "email": "info@exempelsilver.se",
+  "currency": "SEK",
+  "report_prefix": "ES",
+  "prepared_by": "Splendor Benjamin, Revluma (getrevluma.com)",
+  "logo": ""
+}

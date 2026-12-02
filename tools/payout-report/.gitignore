@@ -1,0 +1,3 @@
+# Real merchant data and finished reports never go in git.
+clients/
+out/
