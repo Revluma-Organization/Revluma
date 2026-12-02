@@ -25,3 +25,10 @@ describe("resolveSectionTitle", () => {
     expect(resolveSectionTitle("/dashboard/unknown", null)).toBe("Overview");
   });
 });
+
+describe('DashboardLayout pricing modal', () => {
+  it('never mounts the removed in-app pricing modal', async () => {
+    const source = await import('./DashboardLayout.tsx?raw');
+    expect(source.default).not.toMatch(/OnboardingPaywallModal|Unlock full revenue potential/);
+  });
+});
