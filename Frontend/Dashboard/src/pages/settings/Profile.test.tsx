@@ -21,13 +21,18 @@ const apiMock = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => {
   class ApiError extends Error {
     status: number;
-    constructor(status: number, message: string) {
+    body: unknown;
+    constructor(status: number, message: string, body?: unknown) {
       super(message);
       this.status = status;
+      this.body = body;
     }
   }
   return { api: apiMock, ApiError };
 });
+
+const logoutMock = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/auth/logout", () => ({ performLogout: logoutMock }));
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
@@ -97,7 +102,10 @@ describe("profile settings helpers", () => {
     expect(roleMetaFor("Owner").label).toBe("Owner");
     expect(roleMetaFor("unknown").label).toBe("Member");
     expect(passwordRequirements("Abcdef1!").every((rule) => rule.met)).toBe(true);
-    expect(passwordRequirements("Abcdef1#").find((rule) => rule.id === "symbol")?.met).toBe(false);
+    // Any symbol counts, matching the API policy (it used to be only @ $ ! % * ? &).
+    expect(passwordRequirements("Abcdef1#").find((rule) => rule.id === "symbol")?.met).toBe(true);
+    expect(passwordRequirements("Abcdefg1").find((rule) => rule.id === "symbol")?.met).toBe(false);
+    expect(passwordRequirements(`Aa1#${"x".repeat(200)}`).find((rule) => rule.id === "length")?.met).toBe(false);
   });
 });
 
@@ -257,6 +265,49 @@ describe("Profile settings page", () => {
     });
     expect(await within(dialog).findByText("Invalid verification code")).toBeInTheDocument();
     expect(screen.getByTestId("profile-2fa-status")).toHaveTextContent("Off");
+  });
+
+  it("asks for the current password before showing a 2-step secret", async () => {
+    apiMock.post.mockImplementation(async (path: string, body?: { current_password?: string }) => {
+      if (path !== "/auth/2fa/setup") return { data: {} };
+      if (!body?.current_password) {
+        throw new ApiError(403, "Enter your current password to continue.", { code: "REAUTH_REQUIRED", reauth: "password", error: "Enter your current password to continue." });
+      }
+      if (body.current_password !== "Right-Pass-1!") {
+        throw new ApiError(403, "That password is not correct.", { code: "REAUTH_FAILED", reauth: "password", error: "That password is not correct." });
+      }
+      return { data: { qrCode: "data:image/png;base64,AAAA", secret: "JBSWY3DPEHPK3PXP" } };
+    });
+    await renderLoaded();
+    fireEvent.click(screen.getByRole("button", { name: /Set up/ }));
+    const dialog = await screen.findByRole("dialog");
+    const password = await within(dialog).findByLabelText("Confirm your password");
+    expect(within(dialog).queryByText("JBSW Y3DP EHPK 3PXP")).not.toBeInTheDocument();
+
+    fireEvent.change(password, { target: { value: "wrong" } });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Continue" })); });
+    expect(await within(dialog).findByText("That password is not correct.")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("Confirm your password"), { target: { value: "Right-Pass-1!" } });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Continue" })); });
+    expect(await within(dialog).findByText("JBSW Y3DP EHPK 3PXP")).toBeInTheDocument();
+    expect(apiMock.post).toHaveBeenLastCalledWith("/auth/2fa/setup", { current_password: "Right-Pass-1!" });
+  });
+
+  it("sends Google-only accounts to sign in again when their session is not fresh", async () => {
+    apiMock.post.mockImplementation(async (path: string) => {
+      if (path === "/auth/2fa/setup") {
+        throw new ApiError(403, "Sign in again", { code: "REAUTH_REQUIRED", reauth: "sign_in", error: "For your security, sign out and sign in again, then turn on 2-step verification within 15 minutes." });
+      }
+      return { data: {} };
+    });
+    await renderLoaded();
+    fireEvent.click(screen.getByRole("button", { name: /Set up/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/sign out and sign in again/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("Confirm your password")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /Sign in again/ }));
+    expect(logoutMock).toHaveBeenCalled();
   });
 
   it("falls back to cached details with a retry when the profile request fails", async () => {

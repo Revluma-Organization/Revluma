@@ -52,7 +52,7 @@ describe("performLogout", () => {
 
     expect(postMock).toHaveBeenCalledWith(
       "/auth/logout",
-      { refresh_token: "refresh-xyz" },
+      {},
       { skipAuthRedirect: true, accessToken: 'tok' },
     );
     expect(localStorage.getItem("rv-auth")).toBeNull();
@@ -92,7 +92,7 @@ describe("performLogout", () => {
     await performLogout({ allSessions: true, skipRedirect: true });
     expect(postMock).toHaveBeenCalledWith(
       "/auth/logout-all",
-      { refresh_token: "refresh-xyz" },
+      {},
       { skipAuthRedirect: true, accessToken: 'tok' },
     );
   });
@@ -116,6 +116,6 @@ describe("performLogout", () => {
     localStorage.removeItem('rv-auth');
     postMock.mockResolvedValue({ ok: true, status: 200, data: {} });
     await performLogout({ allSessions: true, skipRedirect: true, accessToken: 'captured-token' });
-    expect(postMock).toHaveBeenCalledWith('/auth/logout-all', { refresh_token: 'refresh-xyz' }, { skipAuthRedirect: true, accessToken: 'captured-token' });
+    expect(postMock).toHaveBeenCalledWith('/auth/logout-all', {}, { skipAuthRedirect: true, accessToken: 'captured-token' });
   });
 });

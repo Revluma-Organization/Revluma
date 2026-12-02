@@ -13,8 +13,8 @@ const { resolveMembership, requireMembership, membershipContext } = require('../
  * - All failed login attempts are logged to login_attempts table
  */
 
+const crypto = require('crypto');
 const { validationResult } = require('express-validator');
-const { generateVerificationCode, getVerificationExpiry } = require('../utils/otp');
 const emailService = require('../utils/emailService');
 const {
   generateAccessToken,
@@ -25,6 +25,10 @@ const {
   hashRefreshToken,
 } = require('../utils/tokens');
 const { isPasswordPwned } = require('../utils/passwordBreach');
+const { canonicalEmail, emailCandidates, findUserByEmail } = require('../utils/emailIdentity');
+const { PURPOSES: CODE_PURPOSES, CODE_TTL_MS, CLEARED_CODE, issueCodeData, consumeCode } = require('../utils/oneTimeCode');
+const { PASSWORD_POLICY_MESSAGE, meetsPasswordPolicy } = require('../utils/passwordPolicy');
+const { encrypt: encryptSecret, decrypt: decryptSecret } = require('../utils/encryption');
 const bcrypt = require('bcrypt');
 const { OAuth2Client } = require('google-auth-library');
 const { verifyAppleIdentityToken, appleDisplayName, appleWebConfig } = require('../utils/appleIdentity');
@@ -55,8 +59,25 @@ const sessions = createSessionSecurity({
 });
 
 const SALT_ROUNDS = 12;
+// Lockout: 5 failures for one account from one network (IPv4 /24, IPv6 /64)
+// lock that network out of that account; 30 failures from anywhere lock the
+// account itself. A success from a network clears that network's count, and
+// any success clears the account-wide count. Keying on the network means a
+// stranger guessing passwords cannot lock the real owner out from home.
 const MAX_LOGIN_ATTEMPTS = 5;
+const MAX_ACCOUNT_FAILURES = 30;
 const LOCKOUT_MINUTES = 15;
+const LOCKOUT_SCAN_LIMIT = 200;
+// A new email code is not sent more than once a minute per account: stops
+// mailbox flooding and stops anyone resetting the 5-guess budget by asking
+// for fresh codes in a loop.
+const CODE_RESEND_COOLDOWN_MS = 60 * 1000;
+// Accounts without a password prove who they are by signing in again.
+const REAUTH_WINDOW_MS = 15 * 60 * 1000;
+// TOTP: the current 30-second step and one either side (clock drift).
+const TOTP_WINDOW = 1;
+// Path the refresh cookie is scoped to: only /refresh and /logout read it.
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 // Precomputed dummy bcrypt hash so login always pays the same compare cost
@@ -81,8 +102,6 @@ async function sendVerificationEmailOr503(res, recipientEmail, userName, code) {
   return false;
 }
 
-const PASSWORD_COMPLEXITY =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
 
 // Signup creates the workspace before onboarding asks about the store, so it
 // starts with honest placeholders ("Unspecified", no store URL) that
@@ -119,32 +138,78 @@ function createOrganizationSlug(companyName, uniqueId) {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Check if an email is currently locked out due to too many failed attempts.
- * Returns { locked: bool, remainingMinutes: number }
- */
-async function checkAccountLockout(email) {
-  const since = new Date(Date.now() - LOCKOUT_MINUTES * 60 * 1000);
-  const failedCount = await prisma.login_attempts.count({
-    where: {
-      email: email.toLowerCase(),
-      success: false,
-      attempted_at: { gte: since },
-    },
-  });
-  if (failedCount >= MAX_LOGIN_ATTEMPTS) {
-    return { locked: true, remainingMinutes: LOCKOUT_MINUTES };
+/** The network an address belongs to: IPv4 /24 or IPv6 /64. */
+function networkOf(ip) {
+  const value = String(ip || '').trim().toLowerCase().replace(/^::ffff:/, '');
+  if (!value) return 'unknown';
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return value.split('.').slice(0, 3).join('.');
+  if (value.includes(':')) {
+    const [head, tail = ''] = value.split('::');
+    const left = head ? head.split(':') : [];
+    const right = tail ? tail.split(':') : [];
+    const groups = value.includes('::')
+      ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+      : left;
+    return groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, '')).join(':');
   }
-  return { locked: false, remainingMinutes: 0 };
+  return value;
 }
 
 /**
- * Record a login attempt (success or failure) for rate limiting and audit.
+ * Lockout state for one account and the caller's network, from the recent
+ * login_attempts rows (newest first). Records exist for unknown emails too,
+ * so the answer never depends on whether the account exists.
+ */
+async function loginLockState(email, ip) {
+  const network = networkOf(ip);
+  let rows = [];
+  try {
+    rows = await prisma.login_attempts.findMany({
+      where: { email, attempted_at: { gte: new Date(Date.now() - LOCKOUT_MINUTES * 60 * 1000) } },
+      select: { ip_address: true, success: true, attempted_at: true },
+      orderBy: { attempted_at: 'desc' },
+      take: LOCKOUT_SCAN_LIMIT,
+    });
+  } catch (error) {
+    logger.warn('login_lock_check_failed', { error_type: error?.code || error?.name || 'db_error' });
+  }
+  // A success clears failures recorded at or before it (rows sharing a
+  // timestamp with the success count as cleared).
+  const at = (row) => new Date(row.attempted_at || 0).getTime();
+  let networkClearedAt = -Infinity;
+  let accountClearedAt = -Infinity;
+  for (const row of rows) {
+    if (!row.success) continue;
+    accountClearedAt = Math.max(accountClearedAt, at(row));
+    if (networkOf(row.ip_address) === network) networkClearedAt = Math.max(networkClearedAt, at(row));
+  }
+  let networkFailures = 0;
+  let accountFailures = 0;
+  for (const row of rows) {
+    if (row.success) continue;
+    if (at(row) > accountClearedAt) accountFailures++;
+    if (at(row) > networkClearedAt && networkOf(row.ip_address) === network) networkFailures++;
+  }
+  return {
+    locked: networkFailures >= MAX_LOGIN_ATTEMPTS || accountFailures >= MAX_ACCOUNT_FAILURES,
+    networkFailures,
+    accountFailures,
+  };
+}
+
+const LOCKED_RESPONSE = Object.freeze({
+  success: false,
+  code: 'TOO_MANY_ATTEMPTS',
+  error: `Too many failed attempts. Try again in ${LOCKOUT_MINUTES} minutes, or reset your password.`,
+});
+
+/**
+ * Record a login attempt (success or failure) for lockout and audit.
  */
 async function recordLoginAttempt(email, success, ipAddress) {
   await prisma.login_attempts.create({
     data: {
-      email: email.toLowerCase(),
+      email: String(email || '').toLowerCase(),
       ip_address: ipAddress || null,
       success: success,
     },
@@ -204,11 +269,7 @@ async function issuePasswordSession(req, res, user, { method = 'password', mfa =
     tenantId: membership?.organization_id || null,
     sessionId: session.sessionId,
   });
-  const rawRefresh = session.refreshToken;
-  res.cookie('refresh_token', rawRefresh, {
-    ...buildCookieOptions(req),
-    maxAge: session.refreshMaxAgeMs,
-  });
+  setRefreshCookie(req, res, session.refreshToken, session.refreshMaxAgeMs);
   return {
     access_token: accessToken,
     user: { id: user.id, email: user.email, full_name: user.full_name,
@@ -219,12 +280,8 @@ async function issuePasswordSession(req, res, user, { method = 'password', mfa =
 
 
 async function assertPasswordAllowed(password) {
-  if (!PASSWORD_COMPLEXITY.test(password)) {
-    return {
-      ok: false,
-      error:
-        'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character (@$!%*?&), and be at least 8 characters.',
-    };
+  if (!meetsPasswordPolicy(password)) {
+    return { ok: false, error: PASSWORD_POLICY_MESSAGE };
   }
   if (await isPasswordPwned(password)) {
     return {
@@ -245,28 +302,42 @@ function normalizeTotpCode(code) {
   return code.replace(/\s+/g, '').trim();
 }
 
-function verifyTotpCode(secret, code) {
-  const normalizedCode = normalizeTotpCode(code);
-  if (!/^\d{6}$/.test(normalizedCode)) {
-    return false;
-  }
+// ── TOTP secrets at rest ─────────────────────────────────────────────────────
+// Stored AES-256-GCM encrypted ("v2:..."). Secrets written before this change
+// are base32 plaintext; they still verify and are re-encrypted on next use.
 
-  return speakeasy.totp.verify({
-    secret,
-    encoding: 'base32',
-    token: normalizedCode,
-    window: 2,
-    digits: 6,
-  });
+function sealTotpSecret(base32) {
+  return encryptSecret(base32);
+}
+
+/** The base32 secret, or null when missing or undecryptable. */
+function openTotpSecret(stored) {
+  if (!stored) return null;
+  const value = String(stored);
+  if (!value.startsWith('v2:')) return /^[A-Z2-7]+=*$/i.test(value) ? value : null;
+  try {
+    return decryptSecret(value);
+  } catch (error) {
+    logger.error('totp_secret_decrypt_failed', { error_type: error?.code || error?.name || 'decrypt_error' });
+    return null;
+  }
+}
+
+function isSealed(stored) {
+  return typeof stored === 'string' && stored.startsWith('v2:');
+}
+
+function verifyTotpCode(secret, code) {
+  return findMatchedTotpStep(secret, code, TOTP_WINDOW) !== null;
 }
 
 /**
  * Find which time-step (if any) matched the provided TOTP `token`.
  * Returns the matched step (integer) or null if no match within `window`.
  */
-function findMatchedTotpStep(secret, token, window = 2) {
+function findMatchedTotpStep(secret, token, window = TOTP_WINDOW) {
   const normalizedToken = normalizeTotpCode(token);
-  if (!/^\d{6}$/.test(normalizedToken)) return null;
+  if (!secret || !/^\d{6}$/.test(normalizedToken)) return null;
 
   const currentStep = Math.floor(Date.now() / 1000 / 30);
 
@@ -278,11 +349,147 @@ function findMatchedTotpStep(secret, token, window = 2) {
       digits: 6,
       time,
     });
-    if (generated === normalizedToken) {
+    if (generated.length === normalizedToken.length &&
+        crypto.timingSafeEqual(Buffer.from(generated), Buffer.from(normalizedToken))) {
       return currentStep + delta;
     }
   }
   return null;
+}
+
+// ── Refresh cookie ───────────────────────────────────────────────────────────
+// HttpOnly, scoped to /api/v1/auth (only /refresh and /logout read it), so no
+// other API route ever receives the long-lived credential. Copies set by older
+// releases on path "/" are cleared whenever the cookie is written or removed.
+
+function getRefreshCookieOptions(req) {
+  return buildCookieOptions(req, { path: REFRESH_COOKIE_PATH });
+}
+
+function clearRefreshCookies(req, res) {
+  res.clearCookie('refresh_token', getRefreshCookieOptions(req));
+  res.clearCookie('refresh_token', buildCookieOptions(req, { path: '/' }));
+}
+
+function setRefreshCookie(req, res, raw, maxAgeMs) {
+  res.clearCookie('refresh_token', buildCookieOptions(req, { path: '/' }));
+  res.cookie('refresh_token', raw, { ...getRefreshCookieOptions(req), maxAge: Math.max(0, maxAgeMs) });
+}
+
+/** The refresh token from the HttpOnly cookie only (never the body or query). */
+function readRefreshTokenFromRequest(req) {
+  const value = req.cookies?.refresh_token;
+  return typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value) ? value : null;
+}
+
+// ── Email codes ──────────────────────────────────────────────────────────────
+
+/** True when a code for this purpose was issued less than a minute ago. */
+function codeRecentlyIssued(user, purpose) {
+  if (!user?.verification_code || !user.verification_expires_at) return false;
+  if (user.verification_purpose && user.verification_purpose !== purpose) return false;
+  const issuedAt = new Date(user.verification_expires_at).getTime() - CODE_TTL_MS;
+  return Date.now() - issuedAt < CODE_RESEND_COOLDOWN_MS;
+}
+
+/** Writes a fresh code for `purpose` and returns it (plaintext, for the email only). */
+async function issueEmailCode(client, userId, purpose) {
+  const { code, data } = issueCodeData(purpose);
+  await client.users.update({ where: { id: userId }, data });
+  return code;
+}
+
+// ── Step-up re-authentication ────────────────────────────────────────────────
+
+/**
+ * Sensitive changes (turning 2-step on) need proof beyond a session cookie:
+ * the current password, or for accounts without one, a sign-in in the last
+ * 15 minutes. Returns null when satisfied, or the 403 body to send.
+ */
+async function stepUpProblem(req, user) {
+  if (user.password_hash) {
+    const supplied = req.body?.current_password;
+    if (typeof supplied !== 'string' || !supplied) {
+      return { success: false, code: 'REAUTH_REQUIRED', reauth: 'password', error: 'Enter your current password to continue.' };
+    }
+    const email = String(user.email || '').toLowerCase();
+    const ip = getClientIp(req);
+    if ((await loginLockState(email, ip)).locked) return LOCKED_RESPONSE;
+    if (!(await bcrypt.compare(supplied, user.password_hash))) {
+      await recordLoginAttempt(email, false, ip);
+      return { success: false, code: 'REAUTH_FAILED', reauth: 'password', error: 'That password is not correct.' };
+    }
+    return null;
+  }
+  const sessionId = req.user?.sessionId;
+  const session = sessionId
+    ? await prisma.user_sessions.findUnique({ where: { id: sessionId }, select: { user_id: true, created_at: true, revoked_at: true } })
+    : null;
+  const fresh = session && session.user_id === user.id && !session.revoked_at &&
+    Date.now() - new Date(session.created_at).getTime() <= REAUTH_WINDOW_MS;
+  if (fresh) return null;
+  return {
+    success: false,
+    code: 'REAUTH_REQUIRED',
+    reauth: 'sign_in',
+    error: 'For your security, sign out and sign in again, then turn on 2-step verification within 15 minutes.',
+  };
+}
+
+/** A 2-step sign-in challenge works once: its jti is recorded on first use. */
+async function claimChallenge(userId, jti, expSeconds) {
+  if (!jti) return false;
+  try {
+    await prisma.security_action_tokens.create({
+      data: {
+        user_id: userId,
+        purpose: 'two_factor_challenge',
+        token_hash: crypto.createHash('sha256').update(`2fa-challenge:${jti}`).digest('hex'),
+        expires_at: new Date((Number(expSeconds) || Math.floor(Date.now() / 1000) + 300) * 1000),
+        used_at: new Date(),
+      },
+    });
+    return true;
+  } catch (error) {
+    if (error?.code === 'P2002') return false;
+    throw error;
+  }
+}
+
+/** Unverified password account nobody has proven they own (a pre-registration squat). */
+function isUnclaimedPasswordAccount(user) {
+  return Boolean(user) && !user.email_verified && !user.google_id && !user.apple_id;
+}
+
+/**
+ * The verified owner of the mailbox (Google or Apple said so) takes over an
+ * account that was registered with that email but never verified. Whoever
+ * registered it never proved they own the address, so their password, pending
+ * code and any 2-step setup are wiped and every session ends.
+ */
+async function claimUnverifiedAccount(user, link, req) {
+  await prisma.$transaction(async (tx) => {
+    await tx.users.update({
+      where: { id: user.id },
+      data: {
+        ...link,
+        email_verified: true,
+        password_hash: null,
+        ...CLEARED_CODE,
+        two_factor_enabled: false,
+        two_factor_secret: null,
+        two_factor_temp_secret: null,
+        two_factor_last_used_step: null,
+      },
+    });
+    await sessions.revokeAllSessions(user.id, { reason: REVOKE_REASONS.SECURED, client: tx });
+  });
+  await sessions.recordEvent(user.id, 'account_claimed', {
+    context: sessions.requestContext(req),
+    metadata: { method: link.google_id ? 'google' : 'apple' },
+  }).catch(() => {});
+  logger.warn('unverified_account_claimed', { userId: user.id, method: link.google_id ? 'google' : 'apple' });
+  return prisma.users.findUnique({ where: { id: user.id } });
 }
 
 // ─── REGISTER ─────────────────────────────────────────────────────────────────
@@ -297,19 +504,20 @@ exports.register = async (req, res, next) => {
       });
     }
 
-    const { account, storeSetup, preferences } = req.body;
-    const email = String(account.email || '').trim().toLowerCase();
+    const { account, storeSetup, preferences } = req.body || {};
+    const email = canonicalEmail(account?.email);
+    if (!email || typeof account?.password !== 'string') {
+      return res.status(400).json({ success: false, error: 'A valid email and password are required.' });
+    }
 
     const passwordCheck = await assertPasswordAllowed(account.password);
     if (!passwordCheck.ok) {
       return res.status(400).json({ success: false, error: passwordCheck.error });
     }
 
-    // Compare case-insensitively so legacy mixed-case records cannot bypass
-    // the duplicate-account check (all new registrations are stored lowercase).
-    const existingUser = await prisma.users.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
-    });
+    // Finds rows stored in either the exact or the legacy normalised form, so
+    // one mailbox can never end up with two accounts.
+    const existingUser = await findUserByEmail(prisma, email, { select: { id: true } });
 
     if (existingUser) {
       // Any existing account, verified or not, must use the sign-in flow.
@@ -325,8 +533,7 @@ exports.register = async (req, res, next) => {
 
     // Create new user + organization in a single transaction
     const hashedPassword = await bcrypt.hash(account.password, SALT_ROUNDS);
-    const code = generateVerificationCode();
-    const expiry = getVerificationExpiry();
+    const { code, data: codeData } = issueCodeData(CODE_PURPOSES.EMAIL_VERIFICATION);
 
     const result = await prisma.$transaction(async (tx) => {
       const user = await tx.users.create({
@@ -335,8 +542,7 @@ exports.register = async (req, res, next) => {
           email,
           password_hash: hashedPassword,
           email_verified: false,
-          verification_code: code,
-          verification_expires_at: expiry,
+          ...codeData,
           accepted_terms: account.termsAgreed,
           accepted_privacy_policy: account.termsAgreed,
         },
@@ -396,39 +602,35 @@ exports.register = async (req, res, next) => {
 
 // ─── VERIFY EMAIL ─────────────────────────────────────────────────────────────
 
+// Unknown email, already verified, wrong, expired, spent and wrong-purpose
+// codes all get this same answer, so the endpoint reveals nothing about which
+// emails have accounts.
+const INVALID_CODE_RESPONSE = Object.freeze({ success: false, error: 'Invalid or expired verification code.' });
+
 exports.verifyEmail = async (req, res, next) => {
   try {
-    const { email, code } = req.body;
+    const email = canonicalEmail(req.body?.email);
+    const code = req.body?.code;
 
-    if (!email || !code) {
+    if (!email || typeof code !== 'string' || !code.trim()) {
       return res.status(400).json({
         success: false,
         error: 'Email and verification code are required.',
       });
     }
 
-    const user = await prisma.users.findUnique({ where: { email } });
+    const user = await findUserByEmail(prisma, email);
+    if (!user || user.email_verified || user.status === 'suspended' || user.status === 'deleted') {
+      return res.status(400).json(INVALID_CODE_RESPONSE);
+    }
 
-    if (!user) {
-      return res.status(404).json({ success: false, error: 'User not found.' });
-    }
-    if (user.email_verified) {
-      return res.status(400).json({ success: false, error: 'Email already verified.' });
-    }
-    if (user.verification_code !== code.trim()) {
-      return res.status(400).json({ success: false, error: 'Invalid verification code.' });
-    }
-    if (!user.verification_expires_at || new Date() > user.verification_expires_at) {
-      return res.status(400).json({ success: false, error: 'Verification code has expired.' });
+    if (!(await consumeCode(prisma, user, code, CODE_PURPOSES.EMAIL_VERIFICATION))) {
+      return res.status(400).json(INVALID_CODE_RESPONSE);
     }
 
     await prisma.users.update({
       where: { id: user.id },
-      data: {
-        email_verified: true,
-        verification_code: null,
-        verification_expires_at: null,
-      },
+      data: { email_verified: true, ...CLEARED_CODE },
     });
 
     return res.status(200).json({
@@ -453,51 +655,34 @@ exports.login = async (req, res, next) => {
       });
     }
 
-    const { account } = req.body;
+    const { account } = req.body || {};
     const ip = getClientIp(req);
-    const email = account.email.toLowerCase();
+    const email = canonicalEmail(account?.email);
+    const password = account?.password;
+    if (!email || typeof password !== 'string' || !password || password.length > 1024) {
+      return res.status(400).json({ success: false, error: 'Email and password are required.' });
+    }
 
-    // ── Account lockout check ─────────────────────────────────────────────────
-    const lockout = await checkAccountLockout(email);
-    if (lockout.locked) {
-      return res.status(429).json({
-        success: false,
-        error: `Account temporarily locked. Try again in ${lockout.remainingMinutes} minutes.`,
-      });
+    // ── Lockout (per account + network, and per account overall) ──────────────
+    // Checked before the account lookup and identical for unknown emails.
+    if ((await loginLockState(email, ip)).locked) {
+      return res.status(429).json(LOCKED_RESPONSE);
     }
 
     // ── Find user + always bcrypt.compare (timing equalization) ─────────────
-    const user = await prisma.users.findUnique({ where: { email } });
-    const isMatch = await bcrypt.compare(
-      account.password,
-      user?.password_hash || DUMMY_PASSWORD_HASH
-    );
+    const user = await findUserByEmail(prisma, email);
+    const isMatch = await bcrypt.compare(password, user?.password_hash || DUMMY_PASSWORD_HASH);
 
-    if (!user || !isMatch) {
+    if (!user || !user.password_hash || !isMatch) {
       await recordLoginAttempt(email, false, ip);
-
-      if (user && !isMatch) {
-        const failedCount = await prisma.login_attempts.count({
-          where: {
-            email: email,
-            success: false,
-            attempted_at: { gte: new Date(Date.now() - LOCKOUT_MINUTES * 60 * 1000) },
-          },
-        });
+      if (user) {
         // Visible to the account holder under Recent security activity.
-        await sessions.recordEvent(user.id, failedCount >= MAX_LOGIN_ATTEMPTS ? 'account_locked' : 'sign_in_failed', {
+        const state = await loginLockState(email, ip);
+        await sessions.recordEvent(user.id, state.locked ? 'account_locked' : 'sign_in_failed', {
           context: sessions.requestContext(req),
-          metadata: { method: 'password', count: failedCount },
-        });
-
-        if (failedCount >= MAX_LOGIN_ATTEMPTS - 1) {
-          return res.status(401).json({
-            success: false,
-            error: `Invalid credentials. One more failed attempt will lock your account for ${LOCKOUT_MINUTES} minutes.`,
-          });
-        }
+          metadata: { method: 'password', count: state.networkFailures },
+        }).catch(() => {});
       }
-
       return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
@@ -522,7 +707,7 @@ exports.login = async (req, res, next) => {
       return res.status(200).json({ success: true, data: challenge });
     }
 
-    // Record successful login
+    // Record successful login (clears this network's failure count)
     await recordLoginAttempt(email, true, ip);
     const session = await issuePasswordSession(req, res, user, { method: 'password', mfa: false });
     return res.status(200).json({
@@ -591,7 +776,7 @@ exports.googleLogin = async (req, res, next) => {
     let user = await prisma.users.findUnique({ where: { google_id: payload.sub } });
 
     if (!user) {
-      user = await prisma.users.findUnique({ where: { email } });
+      user = await findUserByEmail(prisma, email);
       if (user) {
         if (user.status === 'suspended' || user.status === 'deleted') {
           return res.status(403).json({ success: false, error: 'Account unavailable.' });
@@ -604,16 +789,17 @@ exports.googleLogin = async (req, res, next) => {
             error: 'This email is linked to a different Google account.',
           });
         }
-        if (!user.google_id) {
+        if (isUnclaimedPasswordAccount(user)) {
+          // Someone registered this email with a password but never proved
+          // they own it. Google just did prove the caller owns it.
+          user = await claimUnverifiedAccount(user, { google_id: payload.sub }, req);
+        } else if (!user.google_id) {
           return res.status(409).json({
             success: false,
             code: 'GOOGLE_ACCOUNT_LINK_REQUIRED',
             error: 'An account already exists for this email. Log in with your password, then link Google from your account settings.',
           });
         }
-        user = await prisma.users.findUnique({
-          where: { id: user.id },
-        });
       } else {
         if (termsAgreed !== true) {
           return res.status(400).json({
@@ -653,12 +839,20 @@ exports.googleLogin = async (req, res, next) => {
             },
           });
           return createdUser;
+        }).catch((error) => {
+          // Two tabs finishing the same Google sign-up at once: the loser retries.
+          if (error?.code === 'P2002') {
+            const retry = new Error('Your account is being set up. Please try signing in with Google again.');
+            retry.statusCode = 409;
+            throw retry;
+          }
+          throw error;
         });
         user = result;
       }
     }
 
-    if (user.email.toLowerCase() !== email) {
+    if (!emailCandidates(email).includes(String(user.email).toLowerCase())) {
       return res.status(401).json({ success: false, error: 'Invalid Google credential.' });
     }
 
@@ -697,7 +891,7 @@ exports.linkGoogleAccount = async (req, res, next) => {
     if (!user || user.status !== 'active') {
       return res.status(401).json({ success: false, error: 'Account unavailable.' });
     }
-    if (user.email.toLowerCase() !== payload.email) {
+    if (!emailCandidates(payload.email).includes(String(user.email).toLowerCase())) {
       return res.status(409).json({
         success: false,
         code: 'GOOGLE_EMAIL_MISMATCH',
@@ -713,11 +907,19 @@ exports.linkGoogleAccount = async (req, res, next) => {
         error: 'This Google account is already linked to another Revluma account.',
       });
     }
+    if (user.google_id && user.google_id !== payload.sub) {
+      return res.status(409).json({
+        success: false,
+        code: 'GOOGLE_ACCOUNT_CONFLICT',
+        error: 'A different Google account is already linked to this account.',
+      });
+    }
 
     await prisma.users.update({
       where: { id: user.id },
       data: { google_id: payload.sub, email_verified: true },
     });
+    await sessions.recordEvent(user.id, 'google_linked', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) }).catch(() => {});
 
     return res.status(200).json({
       success: true,
@@ -769,10 +971,12 @@ exports.appleLogin = async (req, res, next) => {
         });
       }
 
-      const existing = await prisma.users.findFirst({
-        where: { email: { equals: identity.email, mode: 'insensitive' } },
-      });
-      if (existing) {
+      const existing = await findUserByEmail(prisma, identity.email);
+      if (existing && isUnclaimedPasswordAccount(existing) && existing.status !== 'suspended' && existing.status !== 'deleted') {
+        // Same rule as Google: Apple verified the caller owns this mailbox and
+        // whoever registered the email never did.
+        user = await claimUnverifiedAccount(existing, { apple_id: identity.sub }, req);
+      } else if (existing) {
         if (existing.status === 'suspended' || existing.status === 'deleted') {
           return res.status(403).json({ success: false, error: 'Account unavailable.' });
         }
@@ -790,51 +994,53 @@ exports.appleLogin = async (req, res, next) => {
         });
       }
 
-      if (termsAgreed !== true) {
-        return res.status(400).json({
-          success: false,
-          code: 'TERMS_REQUIRED',
-          error: 'terms_agreed must be true when creating an Apple account.',
-        });
-      }
-
-      const name = appleDisplayName(appleUser);
-      const fullName = name.fullName || (identity.isPrivateEmail ? 'Revluma merchant' : identity.email.split('@')[0]);
-      try {
-        user = await prisma.$transaction(async (tx) => {
-          const createdUser = await tx.users.create({
-            data: {
-              full_name: fullName,
-              email: identity.email,
-              password_hash: null,
-              apple_id: identity.sub,
-              email_verified: true,
-              accepted_terms: true,
-              accepted_privacy_policy: true,
-              onboarding_completed: false,
-            },
+      if (!user) {
+        if (termsAgreed !== true) {
+          return res.status(400).json({
+            success: false,
+            code: 'TERMS_REQUIRED',
+            error: 'terms_agreed must be true when creating an Apple account.',
           });
-          const createdOrganization = await tx.organizations.create({
-            data: provisionalOrganizationData(createdUser.id, { fallbackName: name.firstName }),
-          });
-          await tx.organization_members.create({
-            data: {
-              organization_id: createdOrganization.id,
-              user_id: createdUser.id,
-              role: 'owner',
-              status: 'active',
-              joined_at: new Date(),
-            },
-          });
-          return createdUser;
-        });
-        logger.info('apple_account_created', { userId: user.id, privateRelay: identity.isPrivateEmail });
-      } catch (error) {
-        // Two tabs finishing the same Apple sign-up at once: the loser retries.
-        if (error?.code === 'P2002') {
-          return res.status(409).json({ success: false, code: 'APPLE_RETRY', error: 'Your account is being set up. Please try signing in with Apple again.' });
         }
-        throw error;
+
+        const name = appleDisplayName(appleUser);
+        const fullName = name.fullName || (identity.isPrivateEmail ? 'Revluma merchant' : identity.email.split('@')[0]);
+        try {
+          user = await prisma.$transaction(async (tx) => {
+            const createdUser = await tx.users.create({
+              data: {
+                full_name: fullName,
+                email: identity.email,
+                password_hash: null,
+                apple_id: identity.sub,
+                email_verified: true,
+                accepted_terms: true,
+                accepted_privacy_policy: true,
+                onboarding_completed: false,
+              },
+            });
+            const createdOrganization = await tx.organizations.create({
+              data: provisionalOrganizationData(createdUser.id, { fallbackName: name.firstName }),
+            });
+            await tx.organization_members.create({
+              data: {
+                organization_id: createdOrganization.id,
+                user_id: createdUser.id,
+                role: 'owner',
+                status: 'active',
+                joined_at: new Date(),
+              },
+            });
+            return createdUser;
+          });
+          logger.info('apple_account_created', { userId: user.id, privateRelay: identity.isPrivateEmail });
+        } catch (error) {
+          // Two tabs finishing the same Apple sign-up at once: the loser retries.
+          if (error?.code === 'P2002') {
+            return res.status(409).json({ success: false, code: 'APPLE_RETRY', error: 'Your account is being set up. Please try signing in with Apple again.' });
+          }
+          throw error;
+        }
       }
     }
 
@@ -866,7 +1072,7 @@ exports.linkAppleAccount = async (req, res, next) => {
     if (!user || user.status !== 'active') {
       return res.status(401).json({ success: false, error: 'Account unavailable.' });
     }
-    if (!identity.email || user.email.toLowerCase() !== identity.email) {
+    if (!identity.email || !emailCandidates(identity.email).includes(String(user.email).toLowerCase())) {
       return res.status(409).json({
         success: false,
         code: 'APPLE_EMAIL_MISMATCH',
@@ -902,18 +1108,6 @@ exports.linkAppleAccount = async (req, res, next) => {
   }
 };
 
-function getRefreshCookieOptions(req) {
-  return buildCookieOptions(req);
-}
-
-function readRefreshTokenFromRequest(req) {
-  return (
-    req.body?.refresh_token ||
-    req.cookies?.refresh_token ||
-    null
-  );
-}
-
 // ─── REFRESH TOKEN ────────────────────────────────────────────────────────────
 
 // Two tabs can refresh at the same instant with the same cookie. The loser
@@ -922,7 +1116,7 @@ function readRefreshTokenFromRequest(req) {
 const REFRESH_RACE_GRACE_MS = 30 * 1000;
 
 function endRefresh(req, res, status, body) {
-  res.clearCookie('refresh_token', getRefreshCookieOptions(req));
+  clearRefreshCookies(req, res);
   return res.status(status).json({ success: false, ...body });
 }
 
@@ -931,7 +1125,9 @@ exports.refresh = async (req, res, next) => {
     const refresh_token = readRefreshTokenFromRequest(req);
 
     if (!refresh_token) {
-      return res.status(400).json({ success: false, error: 'Refresh token required.' });
+      // The refresh token travels only in the HttpOnly cookie. A token in the
+      // body (older clients kept it in localStorage) is never accepted.
+      return res.status(400).json({ success: false, code: 'REFRESH_COOKIE_REQUIRED', error: 'Refresh token required.' });
     }
 
     const tokenHash = hashRefreshToken(refresh_token);
@@ -1039,11 +1235,8 @@ exports.refresh = async (req, res, next) => {
     await sessions.adoptDevice(req, res, session);
     sessions.noteRefresh(req, session);
 
-    // Rotate the HttpOnly cookie alongside the body token
-    res.cookie('refresh_token', newRawRefresh, {
-      ...getRefreshCookieOptions(req),
-      maxAge: Math.max(0, expiresAt.getTime() - Date.now()),
-    });
+    // Rotate the HttpOnly cookie (the only place the refresh token lives).
+    setRefreshCookie(req, res, newRawRefresh, expiresAt.getTime() - Date.now());
 
     return res.status(200).json({
       success: true,
@@ -1065,8 +1258,8 @@ exports.refresh = async (req, res, next) => {
 
 /**
  * Logout current session.
- * Accepts refresh token from JSON body or HttpOnly cookie so logout still
- * works when the access token has already expired.
+ * Uses the HttpOnly refresh cookie (or, failing that, the access token's
+ * session) so logout still works when the access token has already expired.
  * Always clears the refresh_token cookie and returns 200 when local cleanup
  * succeeds — clients must never see a 404 from this endpoint.
  */
@@ -1087,7 +1280,7 @@ exports.logout = async (req, res, next) => {
       }).catch(() => false);
     }
 
-    res.clearCookie("refresh_token", getRefreshCookieOptions(req));
+    clearRefreshCookies(req, res);
 
     return res.status(200).json({
       success: true,
@@ -1110,7 +1303,7 @@ exports.logoutAll = async (req, res, next) => {
       reason: REVOKE_REASONS.SIGN_OUT_ALL, req, event: 'sessions_revoked',
     });
 
-    res.clearCookie("refresh_token", getRefreshCookieOptions(req));
+    clearRefreshCookies(req, res);
 
     return res.status(200).json({
       success: true,
@@ -1126,30 +1319,23 @@ exports.logoutAll = async (req, res, next) => {
 
 exports.forgotPassword = async (req, res, next) => {
   try {
-    const { email } = req.body;
-
-    if (!email || typeof email !== 'string') {
+    const email = canonicalEmail(req.body?.email);
+    if (!email) {
       return res.status(400).json({ success: false, error: 'Email is required.' });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
-    const user = await prisma.users.findUnique({ where: { email: normalizedEmail } });
+    const user = await findUserByEmail(prisma, email);
 
-    // Always return the same message to prevent user enumeration
-    if (!user || user.status !== 'active') {
-      return res.status(200).json({ success: true, message: FORGOT_PASSWORD_GENERIC_MESSAGE });
+    // Same answer whether or not the account exists (no enumeration). A code
+    // sent in the last minute is not replaced, so nobody can flood a mailbox
+    // or keep resetting the guess budget of the code the owner just received.
+    if (user && user.status === 'active' && !codeRecentlyIssued(user, CODE_PURPOSES.PASSWORD_RESET)) {
+      const code = await issueEmailCode(prisma, user.id, CODE_PURPOSES.PASSWORD_RESET);
+      // Fire-and-forget: email delivery time must not reveal the account.
+      Promise.resolve()
+        .then(() => emailService.sendPasswordResetEmail(user.email, user.full_name, code))
+        .catch(() => {});
     }
-
-    const code = generateVerificationCode();
-    const expiry = getVerificationExpiry();
-
-    await prisma.users.update({
-      where: { id: user.id },
-      data: { verification_code: code, verification_expires_at: expiry },
-    });
-
-    // Fire-and-forget — don't let email failure leak timing or block response
-    emailService.sendPasswordResetEmail(user.email, user.full_name, code).catch(() => {});
 
     return res.status(200).json({ success: true, message: FORGOT_PASSWORD_GENERIC_MESSAGE });
   } catch (error) {
@@ -1161,30 +1347,22 @@ exports.forgotPassword = async (req, res, next) => {
 
 exports.verifyForgotPasswordOtp = async (req, res, next) => {
   try {
-    const { email, code } = req.body;
+    const email = canonicalEmail(req.body?.email);
+    const code = req.body?.code;
 
-    if (!email || !code) {
+    if (!email || typeof code !== 'string' || !code.trim()) {
       return res.status(400).json({ success: false, error: 'Email and verification code are required.' });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
-    const user = await prisma.users.findUnique({ where: { email: normalizedEmail } });
-
+    const user = await findUserByEmail(prisma, email);
     if (!user || user.status !== 'active') {
       return res.status(400).json({ success: false, error: 'Invalid or expired code.' });
     }
-    if (user.verification_code !== String(code).trim()) {
-      return res.status(400).json({ success: false, error: 'Invalid or expired code.' });
-    }
-    if (!user.verification_expires_at || new Date() > user.verification_expires_at) {
-      return res.status(400).json({ success: false, error: 'Invalid or expired code.' });
-    }
 
-    // Clear the OTP — single use
-    await prisma.users.update({
-      where: { id: user.id },
-      data: { verification_code: null, verification_expires_at: null },
-    });
+    // Single use, 5 guesses, and only a code sent for a password reset.
+    if (!(await consumeCode(prisma, user, code, CODE_PURPOSES.PASSWORD_RESET))) {
+      return res.status(400).json({ success: false, error: 'Invalid or expired code.' });
+    }
 
     // Issue a short-lived password-reset JWT (15 min, single use)
     const resetToken = generatePasswordResetToken({ userId: user.id, email: user.email });
@@ -1202,9 +1380,9 @@ exports.verifyForgotPasswordOtp = async (req, res, next) => {
 
 exports.resetPassword = async (req, res, next) => {
   try {
-    const { reset_token, password } = req.body;
+    const { reset_token, password } = req.body || {};
 
-    if (!reset_token || !password) {
+    if (typeof reset_token !== 'string' || !reset_token || typeof password !== 'string' || !password) {
       return res.status(400).json({ success: false, error: 'Reset token and new password are required.' });
     }
 
@@ -1248,10 +1426,12 @@ exports.resetPassword = async (req, res, next) => {
 
     // Update password + end EVERY session (F-10 fix). Session rows are marked
     // revoked too, so access tokens already issued stop working at once.
+    // The reset code arrived by email, so the mailbox is proven: the account
+    // counts as verified from here on.
     await prisma.$transaction(async (tx) => {
       await tx.users.update({
         where: { id: user.id },
-        data: { password_hash: hashedPassword },
+        data: { password_hash: hashedPassword, email_verified: true, ...CLEARED_CODE },
       });
       await sessions.revokeAllSessions(user.id, { reason: REVOKE_REASONS.PASSWORD_RESET, client: tx });
       await tx.user_devices.updateMany({ where: { user_id: user.id }, data: { mfa_trusted_until: null } });
@@ -1274,9 +1454,9 @@ exports.resetPassword = async (req, res, next) => {
 
 exports.changePassword = async (req, res, next) => {
   try {
-    const { current_password, new_password } = req.body;
+    const { current_password, new_password } = req.body || {};
 
-    if (!current_password || !new_password) {
+    if (typeof current_password !== 'string' || !current_password || typeof new_password !== 'string' || !new_password) {
       return res.status(400).json({ success: false, error: 'Current and new password are required.' });
     }
 
@@ -1289,8 +1469,24 @@ exports.changePassword = async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'User not found.' });
     }
 
+    if (!user.password_hash) {
+      return res.status(400).json({
+        success: false,
+        code: 'PASSWORD_NOT_SET',
+        error: 'This account signs in with Google or Apple and has no password yet. Use "Forgot password" on the sign-in page to create one.',
+      });
+    }
+
+    // Wrong current passwords count toward the sign-in lockout, so a stolen
+    // session cannot be used to guess the password.
+    const lockEmail = String(user.email || '').toLowerCase();
+    const ip = getClientIp(req);
+    if ((await loginLockState(lockEmail, ip)).locked) {
+      return res.status(429).json(LOCKED_RESPONSE);
+    }
     const isMatch = await bcrypt.compare(current_password, user.password_hash);
     if (!isMatch) {
+      await recordLoginAttempt(lockEmail, false, ip);
       return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
     }
 
@@ -1334,38 +1530,27 @@ exports.changePassword = async (req, res, next) => {
 
 // ─── RESEND VERIFICATION ──────────────────────────────────────────────────────
 
+const RESEND_GENERIC_MESSAGE = 'If that email exists and is unverified, a new code has been sent.';
+
 exports.resendVerification = async (req, res, next) => {
   try {
-    const { email } = req.body;
-
+    const email = canonicalEmail(req.body?.email);
     if (!email) {
       return res.status(400).json({ success: false, error: 'Email is required.' });
     }
 
-    const user = await prisma.users.findUnique({ where: { email } });
+    const user = await findUserByEmail(prisma, email);
 
-    // Deliberately vague to prevent user enumeration
-    if (!user || user.email_verified) {
-      return res.status(200).json({
-        success: true,
-        message: 'If that email exists and is unverified, a new code has been sent.',
-      });
+    // Same answer for unknown, verified, cooling-down and failed deliveries,
+    // so the endpoint never reveals whether an account exists.
+    if (user && !user.email_verified && user.status === 'active' &&
+        !codeRecentlyIssued(user, CODE_PURPOSES.EMAIL_VERIFICATION)) {
+      const code = await issueEmailCode(prisma, user.id, CODE_PURPOSES.EMAIL_VERIFICATION);
+      const delivery = await emailService.sendVerificationEmail(user.email, user.full_name, code).catch(() => null);
+      if (!delivery?.success) logger.warn('verification_email_delivery_failed', { context: 'resend' });
     }
 
-    const code = generateVerificationCode();
-    const expiry = getVerificationExpiry();
-
-    await prisma.users.update({
-      where: { id: user.id },
-      data: { verification_code: code, verification_expires_at: expiry },
-    });
-
-    if (!(await sendVerificationEmailOr503(res, user.email, user.full_name, code))) return;
-
-    return res.status(200).json({
-      success: true,
-      message: 'If that email exists and is unverified, a new code has been sent.',
-    });
+    return res.status(200).json({ success: true, message: RESEND_GENERIC_MESSAGE });
 
   } catch (error) {
     next(error);
@@ -1619,19 +1804,28 @@ exports.updateProfile = async (req, res) => {
 exports.normalizeTotpCode = normalizeTotpCode;
 exports.verifyTotpCode = verifyTotpCode;
 
+const TWO_FACTOR_LOCKED_RESPONSE = Object.freeze({
+  success: false,
+  code: 'TWO_FACTOR_LOCKED',
+  error: 'Too many incorrect codes. Wait 15 minutes, then try again.',
+});
+
+function sendSecurityChange(req, user, change) {
+  if (!emailService.sendSecurityChangeEmail) return;
+  emailService.sendSecurityChangeEmail(user.email, {
+    name: user.full_name,
+    change,
+    device: sessions.requestContext(req).label,
+    ip: getClientIp(req),
+  }).catch(() => {});
+}
+
 exports.setupTwoFactor = async (req, res, next) => {
   try {
-
     const userId = req.user.id;
+    const user = await prisma.users.findUnique({ where: { id: userId } });
 
-    const user = await prisma.users.findUnique({
-      where: {
-        id: userId,
-      },
-    });
-
-
-    if (!user) {
+    if (!user || user.status !== 'active') {
       logger.warn('2fa_setup_user_not_found', { userId, ip: getClientIp(req) });
       return res.status(404).json({ success: false, error: 'User not found' });
     }
@@ -1647,73 +1841,74 @@ exports.setupTwoFactor = async (req, res, next) => {
       });
     }
 
+    // Step-up: a stolen session alone must not be able to enrol an attacker's
+    // authenticator (which would lock the owner out of their own account).
+    const problem = await stepUpProblem(req, user);
+    if (problem) {
+      return res.status(problem.code === 'TOO_MANY_ATTEMPTS' ? 429 : 403).json(problem);
+    }
 
-    const secret = speakeasy.generateSecret({
-      name: `Revluma:${user.email}`,
-    });
+    const secret = speakeasy.generateSecret({ name: `Revluma:${user.email}` });
 
-
-    // Store the generated secret in a temporary column until the user verifies it.
-    // This prevents setup-spam from overwriting an already-verified secret.
+    // Stored encrypted in a temporary column until the user proves the app
+    // works, so setup spam cannot overwrite an already-verified secret.
     await prisma.users.update({
-      where: {
-        id: userId,
-      },
-      data: {
-        two_factor_temp_secret: secret.base32,
-      },
+      where: { id: userId },
+      data: { two_factor_temp_secret: sealTotpSecret(secret.base32) },
     });
 
     logger.info('2fa_setup_generated', { userId, ip: getClientIp(req) });
 
     const qrCode = await QRCode.toDataURL(secret.otpauth_url);
-
-
+    res.set('Cache-Control', 'no-store');
     return res.status(200).json({
       success: true,
       qrCode,
       secret: secret.base32,
     });
-
-
   } catch (error) {
     next(error);
   }
 };
 
-//VerifyTwoFactor
+/**
+ * POST /2fa/verify serves two flows, told apart by the bearer token:
+ *
+ *   - Sign-in challenge (two_factor_challenge token from login): checks the
+ *     ACTIVE secret only, works once per challenge token and once per code,
+ *     and re-checks the account (suspended mid-challenge = no session).
+ *   - Setup confirmation (session access token): checks the PENDING secret
+ *     only and turns 2-step on. It never falls back to the active secret.
+ */
 exports.verifyTwoFactor = async (req, res, next) => {
   try {
-
-    const { code, trust_device: trustDevice } = req.body;
+    const { code, trust_device: trustDevice } = req.body || {};
     const normalizedCode = normalizeTotpCode(code);
-
     const userId = req.user.id;
+    const challenge = req.user.challenge === true;
 
-    const user = await prisma.users.findUnique({
-      where: {
-        id: userId,
-      },
-    });
-    // Prefer the temp secret created during setup; fall back to the permanent
-    // secret for other verification flows. If neither exists, return error.
-    const secretToVerify = user?.two_factor_temp_secret || user?.two_factor_secret;
-    if (!user || !secretToVerify) {
-      logger.warn('2fa_verify_no_secret', { userId, ip: getClientIp(req) });
+    const user = await prisma.users.findUnique({ where: { id: userId } });
+    const storedSecret = challenge
+      ? (user?.two_factor_enabled ? user.two_factor_secret : null)
+      : (!user?.two_factor_enabled ? user?.two_factor_temp_secret : null);
+    const secret = openTotpSecret(storedSecret);
+
+    if (!user || !secret) {
+      logger.warn('2fa_verify_no_secret', { userId, ip: getClientIp(req), challenge });
       return res.status(400).json({
         success: false,
-        error: '2FA setup has not been completed',
+        error: challenge ? 'Invalid or expired 2FA challenge.' : '2FA setup has not been completed',
       });
+    }
+
+    if (user.status !== 'active' || (challenge && !user.email_verified)) {
+      return res.status(403).json({ success: false, error: 'Account unavailable.' });
     }
 
     // Per-account brake on code guessing, on top of the per-IP limiter: five
     // wrong codes in 15 minutes pause 2-step verification for this account.
     if (await twoFactorLockedOut(user.id)) {
-      return res.status(429).json({
-        success: false,
-        code: 'TWO_FACTOR_LOCKED',
-        error: 'Too many incorrect codes. Wait 15 minutes, then try again.',
-      });
+      return res.status(429).json(TWO_FACTOR_LOCKED_RESPONSE);
     }
 
     if (!/^\d{6}$/.test(normalizedCode)) {
@@ -1724,14 +1919,13 @@ exports.verifyTwoFactor = async (req, res, next) => {
       });
     }
 
-    // Determine which time-step matched so we can prevent replay attacks.
-    const matchedStep = findMatchedTotpStep(secretToVerify, normalizedCode, 2);
+    const matchedStep = findMatchedTotpStep(secret, normalizedCode, TOTP_WINDOW);
     if (matchedStep === null) {
       logger.warn('2fa_verify_failed', { userId, ip: getClientIp(req) });
       await sessions.recordEvent(user.id, 'two_factor_failed', {
         sessionId: req.user.sessionId || null,
         context: sessions.requestContext(req),
-        metadata: { method: req.user.challenge ? 'sign_in' : 'setup' },
+        metadata: { method: challenge ? 'sign_in' : 'setup' },
       });
       return res.status(400).json({
         success: false,
@@ -1739,7 +1933,7 @@ exports.verifyTwoFactor = async (req, res, next) => {
       });
     }
 
-    if (req.user.challenge) {
+    if (challenge) {
       // A sign-in code is single use: the same (or an older) time step cannot
       // be replayed by someone who watched it being typed.
       const replay = user.two_factor_last_used_step && matchedStep <= user.two_factor_last_used_step;
@@ -1748,98 +1942,97 @@ exports.verifyTwoFactor = async (req, res, next) => {
           id: user.id,
           OR: [{ two_factor_last_used_step: null }, { two_factor_last_used_step: { lt: matchedStep } }],
         },
-        data: { two_factor_last_used_step: matchedStep },
+        data: {
+          two_factor_last_used_step: matchedStep,
+          // Secrets stored before encryption at rest are sealed on first use.
+          ...(isSealed(user.two_factor_secret) ? {} : { two_factor_secret: sealTotpSecret(secret) }),
+        },
       });
       if (claimed.count !== 1) {
         logger.warn('2fa_challenge_replay_detected', { userId, ip: getClientIp(req) });
         return res.status(400).json({ success: false, error: 'This code was already used. Wait for the next code.' });
       }
+      // The challenge token itself works once.
+      if (!(await claimChallenge(user.id, req.user.jti, req.user.exp))) {
+        logger.warn('2fa_challenge_token_reused', { userId, ip: getClientIp(req) });
+        return res.status(401).json({ success: false, error: 'Invalid or expired 2FA challenge.' });
+      }
       const session = await issuePasswordSession(req, res, user, { method: req.user.authMethod || 'password', mfa: true });
       if (trustDevice === true) await setTrustedDevice(req, res, user.id);
-      await recordLoginAttempt(user.email, true, getClientIp(req));
+      await recordLoginAttempt(String(user.email).toLowerCase(), true, getClientIp(req));
       return res.status(200).json({
         success: true,
         data: session,
       });
     }
 
-    // Prevent token reuse: require matchedStep to be greater than last recorded step.
-    if (user.two_factor_last_used_step && matchedStep <= user.two_factor_last_used_step) {
-      logger.warn('2fa_verify_replay_detected', { userId, ip: getClientIp(req) });
-      return res.status(400).json({ success: false, error: 'Verification code already used' });
-    }
-
-    // Persist the verified secret as the permanent secret if it was a temp setup,
-    // clear the temp field, enable 2FA, and record the last-used step.
-    await prisma.users.update({
-      where: {
-        id: userId,
-      },
+    // Setup confirmation: the pending secret becomes the active one.
+    const enabled = await prisma.users.updateMany({
+      where: { id: userId, two_factor_enabled: false, two_factor_temp_secret: user.two_factor_temp_secret },
       data: {
         two_factor_enabled: true,
-        two_factor_secret: user.two_factor_temp_secret || user.two_factor_secret,
+        two_factor_secret: isSealed(user.two_factor_temp_secret) ? user.two_factor_temp_secret : sealTotpSecret(secret),
         two_factor_temp_secret: null,
         two_factor_last_used_step: matchedStep,
       },
     });
+    if (enabled.count !== 1) {
+      return res.status(409).json({ success: false, error: 'Two-factor setup changed in another tab. Start setup again.' });
+    }
 
     logger.info('2fa_enabled', { userId, ip: getClientIp(req) });
     await sessions.recordEvent(userId, 'two_factor_enabled', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
-    if (emailService.sendSecurityChangeEmail) {
-      emailService.sendSecurityChangeEmail(user.email, {
-        name: user.full_name,
-        change: 'two_factor_enabled',
-        device: sessions.requestContext(req).label,
-        ip: getClientIp(req),
-      }).catch(() => {});
-    }
+    sendSecurityChange(req, user, 'two_factor_enabled');
 
     return res.status(200).json({
       success: true,
       message: 'Two-factor authentication enabled successfully.',
       enabled: true,
     });
-
-
-  } catch(error) {
+  } catch (error) {
     next(error);
   }
 };
 
-//DisableTwoFactor
 exports.disableTwoFactor = async (req, res, next) => {
   try {
-    // Step-up: removing the second factor needs a current code from it, so a
-    // stolen session alone cannot weaken the account.
     const user = await prisma.users.findUnique({ where: { id: req.user.id } });
-    if (!user) return res.status(404).json({ success: false, error: 'User not found' });
-    if (user.two_factor_enabled && user.two_factor_secret) {
+    if (!user || user.status !== 'active') return res.status(404).json({ success: false, error: 'User not found' });
+
+    if (user.two_factor_enabled) {
       if (await twoFactorLockedOut(user.id)) {
-        return res.status(429).json({
-          success: false,
-          code: 'TWO_FACTOR_LOCKED',
-          error: 'Too many incorrect codes. Wait 15 minutes, then try again.',
-        });
+        return res.status(429).json(TWO_FACTOR_LOCKED_RESPONSE);
       }
-      const code = normalizeTotpCode(req.body?.code);
-      if (!/^\d{6}$/.test(code)) {
-        return res.status(400).json({
-          success: false,
-          code: 'TWO_FACTOR_CODE_REQUIRED',
-          error: 'Enter the 6-digit code from your authenticator app to turn this off.',
-        });
-      }
-      const step = findMatchedTotpStep(user.two_factor_secret, code, 1);
-      if (step === null || (user.two_factor_last_used_step && step <= user.two_factor_last_used_step)) {
-        await sessions.recordEvent(user.id, 'two_factor_failed', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
-        return res.status(400).json({ success: false, code: 'TWO_FACTOR_CODE_INVALID', error: 'That code did not work. Check your app and try again.' });
+      const secret = openTotpSecret(user.two_factor_secret);
+      if (secret) {
+        // Step-up: removing the second factor needs a current code from it,
+        // so a stolen session alone cannot weaken the account.
+        const code = normalizeTotpCode(req.body?.code);
+        if (!/^\d{6}$/.test(code)) {
+          return res.status(400).json({
+            success: false,
+            code: 'TWO_FACTOR_CODE_REQUIRED',
+            error: 'Enter the 6-digit code from your authenticator app to turn this off.',
+          });
+        }
+        const step = findMatchedTotpStep(secret, code, TOTP_WINDOW);
+        if (step === null || (user.two_factor_last_used_step && step <= user.two_factor_last_used_step)) {
+          await sessions.recordEvent(user.id, 'two_factor_failed', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
+          return res.status(400).json({ success: false, code: 'TWO_FACTOR_CODE_INVALID', error: 'That code did not work. Check your app and try again.' });
+        }
+      } else {
+        // 2-step is on but the secret is missing or unreadable: the code check
+        // is impossible, so fall back to the password / fresh sign-in step-up.
+        // It is never skipped.
+        const problem = await stepUpProblem(req, user);
+        if (problem) {
+          return res.status(problem.code === 'TOO_MANY_ATTEMPTS' ? 429 : 403).json(problem);
+        }
       }
     }
 
     await prisma.users.update({
-      where: {
-        id: req.user.id,
-      },
+      where: { id: req.user.id },
       data: {
         two_factor_enabled: false,
         two_factor_secret: null,
@@ -1848,26 +2041,19 @@ exports.disableTwoFactor = async (req, res, next) => {
       },
     });
 
-    logger.info('2fa_disabled', { userId: req.user.id, ip: getClientIp(req) });
-    // Devices remembered for 2-step verification lose that trust.
-    await sessions.revokeMfaTrust(req.user.id).catch(() => {});
-    await sessions.recordEvent(req.user.id, 'two_factor_disabled', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
-    if (emailService.sendSecurityChangeEmail) {
-      emailService.sendSecurityChangeEmail(user.email, {
-        name: user.full_name,
-        change: 'two_factor_disabled',
-        device: sessions.requestContext(req).label,
-        ip: getClientIp(req),
-      }).catch(() => {});
+    if (user.two_factor_enabled) {
+      logger.info('2fa_disabled', { userId: req.user.id, ip: getClientIp(req) });
+      // Devices remembered for 2-step verification lose that trust.
+      await sessions.revokeMfaTrust(req.user.id).catch(() => {});
+      await sessions.recordEvent(req.user.id, 'two_factor_disabled', { sessionId: req.user.sessionId || null, context: sessions.requestContext(req) });
+      sendSecurityChange(req, user, 'two_factor_disabled');
     }
 
     return res.status(200).json({
       success: true,
       message: 'Two-factor authentication disabled',
     });
-
-
-  } catch(error) {
+  } catch (error) {
     next(error);
   }
 };

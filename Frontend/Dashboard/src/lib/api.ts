@@ -7,7 +7,6 @@ import {
   broadcastLogout,
   clearAuthStorage,
   getAccessToken,
-  getRefreshToken,
   redirectToLogin,
 } from "@/lib/auth/session";
 import { queryClient } from "@/lib/queryClient";
@@ -180,16 +179,14 @@ let refreshInFlight: Promise<string | null> | null = null;
 
 const REFRESH_RACE_RETRY_DELAY_MS = 400;
 
-function postRefresh(includeStoredToken: boolean): Promise<Response> {
-  const storedRefresh = includeStoredToken ? getRefreshToken() : null;
+// The refresh token is only ever the HttpOnly cookie (scoped to /api/v1/auth);
+// the API refuses a token in the body.
+function postRefresh(): Promise<Response> {
   return fetch(`${BASE_URL}/auth/refresh`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include", // Sends the HttpOnly cookie automatically
-    body: JSON.stringify({
-      organization_id: storedOrganizationId(),
-      ...(storedRefresh ? { refresh_token: storedRefresh } : {}),
-    }),
+    body: JSON.stringify({ organization_id: storedOrganizationId() }),
   });
 }
 
@@ -197,7 +194,7 @@ async function performTokenRefresh(): Promise<string | null> {
   const generation = currentSessionGeneration();
   const originalToken = getAccessToken();
   try {
-    let response = await postRefresh(true);
+    let response = await postRefresh();
 
     // Another tab refreshed a moment earlier and the server rotated the
     // cookie. That is a race, not a sign-out: pick up the other tab's token
@@ -207,7 +204,7 @@ async function performTokenRefresh(): Promise<string | null> {
       assertCurrentSession(generation);
       const fromOtherTab = getAccessToken();
       if (fromOtherTab && fromOtherTab !== originalToken && !isAccessTokenExpiring(fromOtherTab)) return fromOtherTab;
-      response = await postRefresh(false);
+      response = await postRefresh();
     }
 
     if (!response.ok) return null;

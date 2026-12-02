@@ -1,4 +1,29 @@
 const { body, validationResult } = require('express-validator');
+const { PASSWORD_POLICY, PASSWORD_POLICY_MESSAGE, PASSWORD_MIN, PASSWORD_MAX } = require('../utils/passwordPolicy');
+
+// Emails are only trimmed and lower-cased here. express-validator's
+// normalizeEmail() also rewrote Gmail-style addresses (dots, +tags), which made
+// sign-up, sign-in and Google sign-in disagree about the same mailbox; legacy
+// rows stored that way are still found by utils/emailIdentity.
+const emailField = (path) => body(path)
+    .isString().withMessage('Please provide a valid email address')
+    .bail()
+    .trim()
+    .notEmpty().withMessage('Email is required')
+    .bail()
+    .isLength({ max: 254 }).withMessage('Please provide a valid email address')
+    .isEmail().withMessage('Please provide a valid email address')
+    .bail()
+    .toLowerCase();
+
+const passwordField = (path, label = 'Password') => body(path)
+    .isString().withMessage(`${label} is required`)
+    .bail()
+    .notEmpty().withMessage(`${label} is required`)
+    .bail()
+    .isLength({ min: PASSWORD_MIN, max: PASSWORD_MAX }).withMessage(`${label} must be ${PASSWORD_MIN} to ${PASSWORD_MAX} characters long`)
+    .bail()
+    .matches(PASSWORD_POLICY).withMessage(PASSWORD_POLICY_MESSAGE);
 
 // Helper middleware to catch validation errors and format them
 const validateRequest = (req, res, next) => {
@@ -20,31 +45,28 @@ const validateRequest = (req, res, next) => {
 const validateRegister = [
 
     body('account.firstName')
+        .isString()
+        .withMessage('First name is required')
+        .bail()
         .trim()
         .notEmpty()
-        .withMessage('First name is required'),
+        .withMessage('First name is required')
+        .isLength({ max: 80 })
+        .withMessage('First name must be 80 characters or fewer'),
 
     body('account.lastName')
+        .isString()
+        .withMessage('Last name is required')
+        .bail()
         .trim()
         .notEmpty()
-        .withMessage('Last name is required'),
+        .withMessage('Last name is required')
+        .isLength({ max: 80 })
+        .withMessage('Last name must be 80 characters or fewer'),
 
-    body('account.email')
-        .notEmpty()
-        .withMessage('Email is required')
-        .isEmail()
-        .withMessage('Please provide a valid email address')
-        .normalizeEmail(),
+    emailField('account.email'),
 
-    body('account.password')
-        .notEmpty()
-        .withMessage('Password is required')
-        .isLength({ min: 8 })
-        .withMessage('Password must be at least 8 characters long')
-        .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/)
-        .withMessage(
-            'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
-        ),
+    passwordField('account.password', 'Password'),
     body('account.confirmPassword')
         .notEmpty()
         .withMessage('Confirm password is required')
@@ -88,40 +110,31 @@ const validateRegister = [
 // LOGIN VALIDATION
 const validateLogin = [
 
-    body('account.email')
-        .notEmpty()
-        .withMessage('Email is required')
-        .isEmail()
-        .withMessage('Please provide a valid email address')
-        .normalizeEmail(),
+    emailField('account.email'),
 
     body('account.password')
-        .notEmpty()
-        .withMessage('Password is required'),
+        .isString().withMessage('Password is required')
+        .bail()
+        .notEmpty().withMessage('Password is required')
+        .isLength({ max: 1024 }).withMessage('Invalid credentials'),
 
     validateRequest
 ];
 
 // FORGOT PASSWORD (step 1 — send OTP)
 const validateForgotPassword = [
-    body('email')
-        .notEmpty()
-        .withMessage('Email is required')
-        .isEmail()
-        .withMessage('Please provide a valid email address')
-        .normalizeEmail(),
+    emailField('email'),
     validateRequest
 ];
 
 // VERIFY FORGOT-PASSWORD OTP (step 2)
 const validateVerifyForgotPasswordOtp = [
-    body('email')
-        .notEmpty()
-        .withMessage('Email is required')
-        .isEmail()
-        .withMessage('Please provide a valid email address')
-        .normalizeEmail(),
+    emailField('email'),
     body('code')
+        .isString()
+        .withMessage('Verification code is required')
+        .bail()
+        .trim()
         .notEmpty()
         .withMessage('Verification code is required')
         .isLength({ min: 6, max: 6 })
@@ -134,34 +147,24 @@ const validateVerifyForgotPasswordOtp = [
 // RESET PASSWORD (step 3)
 const validateResetPassword = [
     body('reset_token')
+        .isString()
+        .withMessage('Reset token is required')
+        .bail()
         .notEmpty()
         .withMessage('Reset token is required'),
-    body('password')
-        .notEmpty()
-        .withMessage('Password is required')
-        .isLength({ min: 8 })
-        .withMessage('Password must be at least 8 characters long')
-        .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/)
-        .withMessage(
-            'Password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
-        ),
+    passwordField('password', 'Password'),
     validateRequest
 ];
 
 // CHANGE PASSWORD (authenticated)
 const validateChangePassword = [
     body('current_password')
+        .isString()
+        .withMessage('Current password is required')
+        .bail()
         .notEmpty()
         .withMessage('Current password is required'),
-    body('new_password')
-        .notEmpty()
-        .withMessage('New password is required')
-        .isLength({ min: 8 })
-        .withMessage('New password must be at least 8 characters long')
-        .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/)
-        .withMessage(
-            'New password must contain at least one uppercase letter, one lowercase letter, one number, and one special character'
-        ),
+    passwordField('new_password', 'New password'),
     validateRequest
 ];
 

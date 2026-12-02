@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const shopifyService = require('../../services/shopifyService');
 shopifyService.getOrganizationByUser = async () => ({ id: 'org-123' });
 const shopifyController = require('../shopifyController');
-const { authenticateToken, JWT_ISSUER, JWT_AUDIENCE, ALLOWED_ALGORITHMS } = require('../../middlewares/authMiddleware');
+const { authenticateToken, JWT_ISSUER, JWT_AUDIENCE, ALLOWED_ALGORITHMS, SESSION_TOKEN_VERSION, setSessionStateForTests } = require('../../middlewares/authMiddleware');
 const {
   generateState,
   decodeState,
@@ -32,6 +32,7 @@ const createAccessToken = (userId) => jwt.sign({
   type: 'access',
   jti: 'test-jti',
   sid: 'test-session',
+  sv: SESSION_TOKEN_VERSION,
   iat: Math.floor(Date.now() / 1000),
   nbf: Math.floor(Date.now() / 1000),
 }, process.env.JWT_SECRET, { algorithm: ALLOWED_ALGORITHMS[0], expiresIn: '15m' });
@@ -137,7 +138,8 @@ const createAccessToken = (userId) => jwt.sign({
 
   let nextCalled = false;
   const authReq = {
-    headers: { 'x-access-token': createAccessToken('user-456') },
+    // Access tokens travel only in "Authorization: Bearer" and must be session-bound.
+    headers: { authorization: `Bearer ${createAccessToken('user-456')}` },
     query: {},
     cookies: {},
     signedCookies: {},
@@ -148,7 +150,11 @@ const createAccessToken = (userId) => jwt.sign({
     },
   };
 
-  authenticateToken(authReq, authRes, () => {
+  setSessionStateForTests({
+    check: async (sid, sub) => ({ ok: sid === 'test-session' && sub === 'user-456' }),
+    touch() {},
+  });
+  await authenticateToken(authReq, authRes, () => {
     nextCalled = true;
   });
 
