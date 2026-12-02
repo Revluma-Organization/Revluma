@@ -17,7 +17,33 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   const csrfToken = useAuthStore((s) => s.csrfToken);
   const sessionVerified = useAuthStore((s) => s.sessionVerified);
   const isHydrated = useAuthStore((s) => s.isHydrated);
+  const sessionUnavailable = useAuthStore((s) => s.sessionUnavailable);
+  const loading = useAuthStore((s) => s.loading);
+  const checkSession = useAuthStore((s) => s.checkSession);
   const location = useLocation();
+
+  // Revluma could not be reached to confirm the session (phone just woke,
+  // offline, or the API is starting). The merchant is still signed in.
+  if (isHydrated && user && csrfToken && !sessionVerified && sessionUnavailable) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-6">
+        <div role="status" aria-live="polite" className="w-full max-w-sm text-center">
+          <h1 className="text-base font-semibold text-t1">Reconnecting to Revluma</h1>
+          <p className="mt-2 text-sm text-t2">
+            You're still signed in. We couldn't reach Revluma just now and will keep trying.
+          </p>
+          <button
+            type="button"
+            onClick={() => { void checkSession(); }}
+            disabled={loading}
+            className="mt-5 inline-flex h-9 items-center justify-center rounded border border-border-md bg-bg-3 px-4 text-sm font-medium text-t1 transition-colors hover:border-border-hv disabled:opacity-60"
+          >
+            {loading ? "Trying again…" : "Try again"}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!isHydrated || (user && csrfToken && !sessionVerified)) {
     return (

@@ -410,9 +410,14 @@ class RevlumaAuth {
                 body: JSON.stringify({ organization_id: this.getUser()?.tenant_id || this.getUser()?.active_organization_id || undefined })
             });
 
-            const result = await response.json();
+            let result = {};
+            try { result = await response.json(); } catch { result = {}; }
             if (!response.ok || result.success !== true) {
-                this.clearStoredToken();
+                // Only a definitive answer ends the session. Offline, timeouts,
+                // a backend that is still starting or a 5xx keep it.
+                if ([400, 401, 403].includes(response.status) && result.code !== 'REFRESH_ALREADY_ROTATED') {
+                    this.clearStoredToken();
+                }
                 return null;
             }
 
