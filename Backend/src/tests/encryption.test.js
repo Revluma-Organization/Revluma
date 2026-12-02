@@ -43,7 +43,10 @@ test('tampered v2 ciphertext fails authentication instead of returning plaintext
   const flipped = (parseInt(data.slice(0, 2), 16) ^ 1).toString(16).padStart(2, '0');
   const tampered = [prefix, iv, tag, flipped + data.slice(2)].join(':');
   assert.throws(() => decrypt(tampered));
-  const tagTampered = [prefix, iv, tag.slice(0, -2) + '00', data].join(':');
+  // Flip a bit (overwriting with a fixed byte is a no-op when the random tag
+  // already ends in that byte, which made this test fail 1 run in 256).
+  const flippedTagByte = (parseInt(tag.slice(-2), 16) ^ 1).toString(16).padStart(2, '0');
+  const tagTampered = [prefix, iv, tag.slice(0, -2) + flippedTagByte, data].join(':');
   assert.throws(() => decrypt(tagTampered));
 });
 
