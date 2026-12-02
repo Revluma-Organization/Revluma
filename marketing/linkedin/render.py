@@ -188,7 +188,18 @@ def slide_stats(s, account, page=None):
     return im
 
 
-SLIDES = {"cover": slide_cover, "point": slide_point, "list": slide_list, "stats": slide_stats}
+def slide_leak(s, account, page=None):
+    """A real leak found on a live store (see X.leak_block). s: eyebrow, title,
+    a_label, a_value, b_label, b_value, cost, fix, dark"""
+    dark = s.get("dark", False)
+    im, d = canvas(dark)
+    top = eyebrow(d, s.get("eyebrow", ""), dark) if s.get("eyebrow") else PAD
+    X.leak_block(d, s, PAD, top + 40, W - 2 * PAD, H - PAD - 150, dark, bh=400, title_size=92, text_size=44)
+    footer(im, d, account, dark, page)
+    return im
+
+
+SLIDES = {"leak": slide_leak, "cover": slide_cover, "point": slide_point, "list": slide_list, "stats": slide_stats}
 
 
 def render_media(media, account, out: Path, stem: str) -> list[Path]:

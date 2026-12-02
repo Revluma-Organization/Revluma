@@ -433,6 +433,59 @@ def card_form(c, account, path):
     return save(im, path)
 
 
+def leak_block(d, c, x0, y0, width, bottom, dark=False, bh=290, title_size=78, text_size=38):
+    """Shared body of a "leak" card or slide: title, two boxes (what the shopper
+    expects -> what they get), then why it costs sales and the fix.
+    c: title, a_label, a_value, b_label, b_value, cost, fix"""
+    ink = WHITE if dark else INK
+    soft = (200, 200, 200) if dark else SOFT
+    accent = BLUE_ON_DARK if dark else BLUE
+    line = (50, 50, 50) if dark else LINE
+    f, lines, size = fit(d, c["title"], lambda s: H_(s, 850), width, 250 * title_size // 78, title_size, lh=1.06)
+    y = draw_lines(d, (x0, y0), lines, f, size, ink, lh=1.06) + 44
+    gap = 84
+    bw = (width - gap) // 2
+    for k, (label, value, col) in enumerate(((c["a_label"], c["a_value"], ink), (c["b_label"], c["b_value"], accent))):
+        bx = x0 + k * (bw + gap)
+        d.rounded_rectangle((bx, y, bx + bw, y + bh), radius=28, outline=accent if k else line, width=4 if k else 2)
+        fl, ll, sl = fit(d, label.upper(), lambda s: B_(s, 700), bw - 56, 70, 24, 18, lh=1.2)
+        draw_lines(d, (bx + 28, y + 28), ll, fl, sl, soft, lh=1.2)
+        start = 96 * bh // 290
+        while start > 30 and max(d.textlength(w, font=H_(start, 850)) for w in value.split()) > bw - 56:
+            start -= 2
+        fv, lv, sv = fit(d, value, lambda s: H_(s, 850), bw - 56, bh - 120, start, 30, lh=1.04)
+        vh = int(len(lv) * sv * 1.04)
+        draw_lines(d, (bx + 28, y + bh - 34 - vh), lv, fv, sv, col, lh=1.04)
+    ax = x0 + bw + gap // 2
+    ay = y + bh // 2
+    d.line((ax - 26, ay, ax + 22, ay), fill=accent, width=6)
+    d.polygon([(ax + 30, ay), (ax + 12, ay - 16), (ax + 12, ay + 16)], fill=accent)
+    y += bh + 40
+    rest = bottom - y
+    fc, lc, sc = fit(d, c["cost"], lambda s: B_(s, 650), width, rest * 0.55, text_size, 22, lh=1.32)
+    y = draw_lines(d, (x0, y), lc, fc, sc, ink, lh=1.32)
+    if c.get("fix"):
+        y += 26
+        tag = "THE FIX"
+        ft = B_(24, 800)
+        d.text((x0, y + 4), tag, font=ft, fill=accent)
+        tw = int(d.textlength(tag, font=ft)) + 20
+        ff, lf, sf = fit(d, c["fix"], lambda s: B_(s, 500), width - tw, bottom - y, text_size * 32 // 38, 20, lh=1.32)
+        y = draw_lines(d, (x0 + tw, y), lf, ff, sf, soft, lh=1.32)
+    return y
+
+
+def card_leak(c, account, path):
+    """A real leak found on a live store. c: eyebrow, title, a_label, a_value,
+    b_label, b_value, cost, fix, dark"""
+    dark = c.get("dark", False)
+    im, d = canvas(dark)
+    top = eyebrow(d, c.get("eyebrow", ""), dark) if c.get("eyebrow") else PAD
+    leak_block(d, c, PAD, top, W - 2 * PAD, H - PAD - 110, dark)
+    footer(im, d, account, dark)
+    return save(im, path)
+
+
 def banner(account, title, sub, path):
     """X header image, 1500x500. X overlaps the avatar bottom-left, so text sits right."""
     im = Image.new("RGB", (1500, 500), WHITE)
@@ -456,6 +509,7 @@ CARDS = {
     "code": card_code,
     "tiles": card_tiles,
     "form": card_form,
+    "leak": card_leak,
 }
 
 
