@@ -6,6 +6,7 @@ import {
   redirectToLogin,
 } from '@/lib/auth/session';
 import { LOGIN_PATH } from '@/lib/auth/constants';
+import { startSessionKeepAlive } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { useAuthStore } from '@/store/authStore';
 
@@ -13,11 +14,16 @@ import { useAuthStore } from '@/store/authStore';
  * Keeps authentication synchronized across browser tabs.
  * When one tab logs out, every other tab clears state and redirects to login.
  * Does not re-broadcast (avoids feedback loops).
- * Also blocks bfcache restoration of protected pages after logout.
+ * Also blocks bfcache restoration of protected pages after logout, and keeps
+ * the access token fresh while the dashboard is open.
  */
 export function AuthSync() {
   const resetLocalAuthState = useAuthStore((s) => s.resetLocalAuthState);
   const synchroniseSession = useAuthStore((s) => s.synchroniseSession);
+
+  // Renew the access token before it expires and as soon as a suspended tab
+  // (iOS Safari) comes back, instead of on the first request afterwards.
+  useEffect(() => startSessionKeepAlive(), []);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {

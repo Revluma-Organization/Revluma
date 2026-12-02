@@ -128,12 +128,12 @@ export async function getStreamingAuthHeaders(): Promise<Record<string, string>>
   assertCurrentSession(generation);
   const token = getAccessToken();
   if (token && isAccessTokenExpiring(token)) {
-    const refreshed = await refreshAccessToken();
-    assertCurrentSession(generation);
-    if (!refreshed) {
+    const outcome = await renewSession(generation);
+    if (outcome === "ended") {
       handleUnauthorized();
       throw new ApiError(401, "Session expired – please sign in again");
     }
+    if (outcome === "unavailable") throw sessionUnavailableError();
   }
   assertCurrentSession(generation);
   const current = getAccessToken();
@@ -161,82 +161,281 @@ function updateStoredAccessToken(accessToken: string): void {
 
 const TOKEN_REFRESH_LEEWAY_MS = 60_000;
 
-/** Inspect only JWT expiry metadata; signature validation remains server-side. */
-function isAccessTokenExpiring(token: string): boolean {
+/** Expiry of an access token in epoch milliseconds, or null when unreadable. */
+function accessTokenExpiry(token: string): number | null {
   try {
     const payload = token.split(".")[1];
-    if (!payload) return true;
+    if (!payload) return null;
     const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
     const claims = JSON.parse(atob(normalized)) as { exp?: unknown };
-    return typeof claims.exp !== "number" ||
-      claims.exp * 1000 <= Date.now() + TOKEN_REFRESH_LEEWAY_MS;
-  } catch {
-    return true;
-  }
-}
-
-let refreshInFlight: Promise<string | null> | null = null;
-
-const REFRESH_RACE_RETRY_DELAY_MS = 400;
-
-// The refresh token is only ever the HttpOnly cookie (scoped to /api/v1/auth);
-// the API refuses a token in the body.
-function postRefresh(): Promise<Response> {
-  return fetch(`${BASE_URL}/auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include", // Sends the HttpOnly cookie automatically
-    body: JSON.stringify({ organization_id: storedOrganizationId() }),
-  });
-}
-
-async function performTokenRefresh(): Promise<string | null> {
-  const generation = currentSessionGeneration();
-  const originalToken = getAccessToken();
-  try {
-    let response = await postRefresh();
-
-    // Another tab refreshed a moment earlier and the server rotated the
-    // cookie. That is a race, not a sign-out: pick up the other tab's token
-    // or retry once with the new cookie.
-    if (!response.ok && (await errorCodeOf(response)) === "REFRESH_ALREADY_ROTATED") {
-      await new Promise((resolve) => globalThis.setTimeout(resolve, REFRESH_RACE_RETRY_DELAY_MS));
-      assertCurrentSession(generation);
-      const fromOtherTab = getAccessToken();
-      if (fromOtherTab && fromOtherTab !== originalToken && !isAccessTokenExpiring(fromOtherTab)) return fromOtherTab;
-      response = await postRefresh();
-    }
-
-    if (!response.ok) return null;
-
-    const payload = (await response.json()) as {
-      data?: { access_token?: string };
-      accessToken?: string;
-    };
-
-    const accessToken =
-      payload?.data?.access_token ?? payload?.accessToken ?? null;
-
-    if (!accessToken) return null;
-
-    assertCurrentSession(generation);
-    if (getAccessToken() !== originalToken) return null;
-    updateStoredAccessToken(accessToken);
-    notifySessionTokenChanged(accessToken);
-    return accessToken;
+    return typeof claims.exp === "number" ? claims.exp * 1000 : null;
   } catch {
     return null;
   }
 }
 
-/** Share one refresh across simultaneous 401 responses. Refresh tokens rotate on use. */
-function refreshAccessToken(): Promise<string | null> {
-  if (!refreshInFlight) {
-    refreshInFlight = performTokenRefresh().finally(() => {
-      refreshInFlight = null;
+/** Inspect only JWT expiry metadata; signature validation remains server-side. */
+function isAccessTokenExpiring(token: string): boolean {
+  const expiry = accessTokenExpiry(token);
+  return expiry === null || expiry <= Date.now() + TOKEN_REFRESH_LEEWAY_MS;
+}
+
+/**
+ * What a refresh attempt established.
+ *  - refreshed:   a usable access token is in storage.
+ *  - ended:       the server confirmed the session is over (sign in again).
+ *  - unavailable: no verdict (offline, timeout, cold start, 5xx, rate limit).
+ *                 The session is kept: a phone waking from sleep or a backend
+ *                 that is still starting must never sign the merchant out.
+ *  - superseded:  the session changed locally while the refresh ran.
+ */
+export type RefreshOutcome =
+  | { status: "refreshed"; token: string }
+  | { status: "ended" }
+  | { status: "unavailable" }
+  | { status: "superseded" };
+
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
+
+const REFRESH_RACE_RETRY_DELAY_MS = 400;
+/** Long enough for a sleeping free-tier backend to finish starting. */
+const REFRESH_ATTEMPT_TIMEOUT_MS = 25_000;
+/** Pauses before the second and third attempts of one refresh. */
+const REFRESH_RETRY_DELAYS_MS = [1_000, 3_000];
+/** Longest wait for the tab to be visible and online before a retry. */
+const REFRESH_NETWORK_WAIT_MS = 60_000;
+
+/** Only these refresh answers mean the session is over. */
+const REFRESH_ENDED_STATUSES = new Set([400, 401, 403]);
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+}
+
+/**
+ * iOS Safari freezes background tabs and fails requests issued in the first
+ * moments after the phone wakes. Retries wait until the page is visible and
+ * the device reports a connection (bounded, so a request never hangs).
+ */
+function waitForUsableNetwork(maxWaitMs = REFRESH_NETWORK_WAIT_MS): Promise<void> {
+  if (typeof document === "undefined" || typeof window === "undefined") return Promise.resolve();
+  const usable = () => document.visibilityState !== "hidden" &&
+    (typeof navigator === "undefined" || navigator.onLine !== false);
+  if (usable()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      globalThis.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+      window.removeEventListener("focus", check);
+      resolve();
+    };
+    const check = () => { if (usable()) finish(); };
+    const timer = globalThis.setTimeout(finish, maxWaitMs);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    window.addEventListener("focus", check);
+  });
+}
+
+// The refresh token is only ever the HttpOnly cookie (scoped to /api/v1/auth);
+// the API refuses a token in the body. Resolves null when no response arrived.
+async function postRefresh(): Promise<Response | null> {
+  const transport = requestAbort(undefined, REFRESH_ATTEMPT_TIMEOUT_MS);
+  try {
+    return await fetch(`${BASE_URL}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include", // Sends the HttpOnly cookie automatically
+      body: JSON.stringify({ organization_id: storedOrganizationId() }),
+      signal: transport.signal,
     });
+  } catch {
+    return null;
+  } finally {
+    transport.clear();
+  }
+}
+
+type RefreshVerdict = { status: "refreshed"; token: string } | { status: "ended" } | { status: "unavailable" };
+
+async function readRefreshResponse(response: Response | null): Promise<RefreshVerdict> {
+  if (!response) return { status: "unavailable" };
+  if (response.ok) {
+    try {
+      const payload = (await response.json()) as { data?: { access_token?: string }; accessToken?: string };
+      const token = payload?.data?.access_token ?? payload?.accessToken ?? null;
+      return token ? { status: "refreshed", token } : { status: "unavailable" };
+    } catch {
+      return { status: "unavailable" };
+    }
+  }
+  // A token rotated a moment ago by another tab is a race the next attempt
+  // resolves; the server itself ends the session if it really was reused.
+  if ((await errorCodeOf(response)) === "REFRESH_ALREADY_ROTATED") return { status: "unavailable" };
+  return REFRESH_ENDED_STATUSES.has(response.status) ? { status: "ended" } : { status: "unavailable" };
+}
+
+async function performTokenRefresh(): Promise<RefreshOutcome> {
+  const generation = currentSessionGeneration();
+  const originalToken = getAccessToken();
+  // Another tab (sharing the cookie and storage) may already have refreshed.
+  const newerTokenFromStorage = (): string | null => {
+    const current = getAccessToken();
+    return current && current !== originalToken && !isAccessTokenExpiring(current) ? current : null;
+  };
+
+  for (let attempt = 0; attempt <= REFRESH_RETRY_DELAYS_MS.length; attempt++) {
+    if (attempt > 0) {
+      await wait(REFRESH_RETRY_DELAYS_MS[attempt - 1]);
+      await waitForUsableNetwork();
+    }
+    assertCurrentSession(generation);
+    const adopted = newerTokenFromStorage();
+    if (adopted) return { status: "refreshed", token: adopted };
+
+    let response = await postRefresh();
+    assertCurrentSession(generation);
+
+    if (response && !response.ok && (await errorCodeOf(response)) === "REFRESH_ALREADY_ROTATED") {
+      await wait(REFRESH_RACE_RETRY_DELAY_MS);
+      assertCurrentSession(generation);
+      const fromOtherTab = newerTokenFromStorage();
+      if (fromOtherTab) return { status: "refreshed", token: fromOtherTab };
+      response = await postRefresh();
+      assertCurrentSession(generation);
+    }
+
+    const verdict = await readRefreshResponse(response);
+    assertCurrentSession(generation);
+    if (verdict.status === "ended") return verdict;
+    if (verdict.status === "refreshed") {
+      const current = getAccessToken();
+      if (!current) return { status: "superseded" };
+      // Storage moved on while this refresh ran: keep the newer credential.
+      if (current !== originalToken) return { status: "refreshed", token: current };
+      updateStoredAccessToken(verdict.token);
+      notifySessionTokenChanged(verdict.token);
+      return verdict;
+    }
+  }
+  return { status: "unavailable" };
+}
+
+/**
+ * Share one refresh across simultaneous callers (refresh tokens rotate on use).
+ * Never rejects: a session change while it ran resolves as `superseded`.
+ */
+function refreshAccessToken(): Promise<RefreshOutcome> {
+  if (!refreshInFlight) {
+    const generation = currentSessionGeneration();
+    refreshInFlight = performTokenRefresh()
+      .catch((): RefreshOutcome => (
+        generation !== currentSessionGeneration() ? { status: "superseded" } : { status: "unavailable" }
+      ))
+      .finally(() => {
+        refreshInFlight = null;
+      });
   }
   return refreshInFlight;
+}
+
+/**
+ * Renew the session for a caller bound to `generation`. Throws the usual
+ * "Session changed" error when that caller's session was replaced.
+ */
+async function renewSession(generation: number): Promise<"refreshed" | "ended" | "unavailable"> {
+  for (let round = 0; round < 2; round++) {
+    const outcome = await refreshAccessToken();
+    assertCurrentSession(generation);
+    if (outcome.status !== "superseded") return outcome.status;
+  }
+  return "unavailable";
+}
+
+const SESSION_UNAVAILABLE_MESSAGE =
+  "We couldn't reach Revluma to renew your session. You're still signed in; check your connection and try again.";
+
+function sessionUnavailableError(): ApiError {
+  return new ApiError(0, SESSION_UNAVAILABLE_MESSAGE);
+}
+
+/** Lead time before expiry at which an open tab renews its access token. */
+const PROACTIVE_REFRESH_LEAD_MS = 2 * 60_000;
+const PROACTIVE_RETRY_BASE_MS = 30_000;
+const PROACTIVE_RETRY_MAX_MS = 5 * 60_000;
+
+/**
+ * Keep the access token fresh while the dashboard is open, and renew it the
+ * moment a suspended tab comes back (iOS Safari freezes timers in the
+ * background, so visibility, focus, pageshow and online all re-check).
+ * Only a confirmed end of session signs the merchant out. Returns a cleanup.
+ */
+export function startSessionKeepAlive(): () => void {
+  if (typeof window === "undefined" || typeof document === "undefined") return () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let running = false;
+  let failures = 0;
+
+  const schedule = (delayOverride?: number) => {
+    globalThis.clearTimeout(timer);
+    if (stopped) return;
+    const token = getAccessToken();
+    const expiry = token ? accessTokenExpiry(token) : null;
+    if (expiry === null) return;
+    const delay = delayOverride ?? Math.max(5_000, expiry - Date.now() - PROACTIVE_REFRESH_LEAD_MS);
+    // Browsers overflow above ~24.8 days; tokens here live for minutes.
+    timer = globalThis.setTimeout(() => { void renewIfDue(); }, Math.min(delay, 2 ** 31 - 1));
+  };
+
+  const renewIfDue = async () => {
+    if (stopped || running) return;
+    if (document.visibilityState === "hidden") return; // Re-checked when visible.
+    const token = getAccessToken();
+    const expiry = token ? accessTokenExpiry(token) : null;
+    if (expiry === null) return;
+    if (expiry - Date.now() > PROACTIVE_REFRESH_LEAD_MS) { schedule(); return; }
+    running = true;
+    const generation = currentSessionGeneration();
+    try {
+      const outcome = await renewSession(generation);
+      if (stopped) return;
+      if (outcome === "ended") { handleUnauthorized(); return; }
+      if (outcome === "unavailable") {
+        failures += 1;
+        schedule(Math.min(PROACTIVE_RETRY_BASE_MS * 2 ** (failures - 1), PROACTIVE_RETRY_MAX_MS));
+        return;
+      }
+      failures = 0;
+    } catch {
+      // The session changed while renewing; schedule for the current one.
+    } finally {
+      running = false;
+    }
+    schedule();
+  };
+
+  const onVisibility = () => { if (document.visibilityState === "visible") void renewIfDue(); };
+  const onWake = () => { void renewIfDue(); };
+  const onStorage = (event: StorageEvent) => { if (event.key === "rv-auth" || event.key === null) schedule(); };
+
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("focus", onWake);
+  window.addEventListener("pageshow", onWake);
+  window.addEventListener("online", onWake);
+  window.addEventListener("storage", onStorage);
+  schedule();
+
+  return () => {
+    stopped = true;
+    globalThis.clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("focus", onWake);
+    window.removeEventListener("pageshow", onWake);
+    window.removeEventListener("online", onWake);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -292,12 +491,14 @@ async function request<T>(
     assertCurrentSession(generation);
     const currentToken = getAccessToken();
     if (currentToken && isAccessTokenExpiring(currentToken)) {
-      const refreshed = await refreshAccessToken();
-      assertCurrentSession(generation);
-      if (!refreshed) {
+      const outcome = await renewSession(generation);
+      if (outcome === "ended") {
         handleUnauthorized();
         throw new ApiError(401, "Session expired – please sign in again");
       }
+      // Offline, timed out or the API is starting: keep the session and let
+      // the caller retry instead of signing the merchant out.
+      if (outcome === "unavailable") throw sessionUnavailableError();
     }
   }
   assertCurrentSession(generation);
@@ -340,13 +541,14 @@ async function request<T>(
     // Another request may have rotated the token while this one was in flight.
     // Reuse that new token before attempting another refresh.
     const newerToken = getAccessToken();
-    const refreshed = newerToken && newerToken !== token
-      ? newerToken
-      : await refreshAccessToken();
+    const outcome = newerToken && newerToken !== token
+      ? "refreshed"
+      : await renewSession(generation);
     assertCurrentSession(generation);
-    if (refreshed) {
+    if (outcome === "refreshed") {
       return request<T>(method, path, { ...options, requestId: correlationId }, true);
     }
+    if (outcome === "unavailable") throw sessionUnavailableError();
     handleUnauthorized();
     throw new ApiError(401, "Unauthorized – redirecting to login");
   }

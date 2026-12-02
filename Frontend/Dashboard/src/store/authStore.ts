@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { resolveProfileMembership, onSessionTokenChanged, invalidateSession, currentSessionGeneration, onSessionSynchronisation } from '@/lib/auth/organization';
 import { queryClient } from '@/lib/queryClient';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { performLogout } from '@/lib/auth/logout';
 import { broadcastLogin, storeRefreshToken, getAccessToken } from '@/lib/auth/session';
 
@@ -42,6 +42,20 @@ interface AuthState {
   csrfToken: string | null;
   isHydrated: boolean;
   sessionVerified: boolean;
+  /**
+   * The session could not be verified because Revluma was unreachable
+   * (offline, timeout, cold start, 5xx). The merchant stays signed in and the
+   * check is retried; only a confirmed 401 signs them out.
+   */
+  sessionUnavailable: boolean;
+}
+
+export interface CheckSessionOptions {
+  /**
+   * Re-validate without hiding the dashboard first (used after a token
+   * refresh in the same session). A transient failure keeps the verified view.
+   */
+  background?: boolean;
 }
 
 interface AuthUserResponse {
@@ -75,7 +89,7 @@ interface AuthActions {
   login: (email: string, password: string) => Promise<{ requires2FA: boolean; tempToken?: string } | void>;
   verify2FA: (code: string, tempToken: string, trustDevice: boolean) => Promise<void>;
   logout: (allSessions?: boolean) => Promise<void>;
-  checkSession: () => Promise<void>;
+  checkSession: (options?: CheckSessionOptions) => Promise<void>;
   selectWorkspace: (organizationId: string) => Promise<void>;
   clearError: () => void;
   changePassword: (current: string, newPass: string, confirm: string) => Promise<void>;
@@ -88,6 +102,28 @@ type AuthStore = AuthState & AuthActions;
 
 let sessionRequest = 0;
 
+/** Backoff for re-verifying a session after a transient failure. */
+const SESSION_RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
+let sessionRetryTimer: ReturnType<typeof setTimeout> | undefined;
+let sessionRetryAttempt = 0;
+
+function cancelSessionRetry(): void {
+  globalThis.clearTimeout(sessionRetryTimer);
+  sessionRetryTimer = undefined;
+  sessionRetryAttempt = 0;
+}
+
+/**
+ * Network failures, timeouts, rate limits and server errors say nothing about
+ * whether the session is valid. Only these are retried; everything else
+ * (including an unverifiable profile) keeps the previous strict behaviour.
+ */
+export function isTransientSessionError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.status === 0) return error.message !== 'The request was cancelled.';
+  return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
+}
+
 export const useAuthStore = create<AuthStore>()(
   persist(
     (set, get) => ({
@@ -97,6 +133,7 @@ export const useAuthStore = create<AuthStore>()(
       csrfToken: null,
       isHydrated: false,
       sessionVerified: false,
+      sessionUnavailable: false,
 
       setUser: (user) => set({ user }),
       setLoading: (loading) => set({ loading }),
@@ -107,8 +144,9 @@ export const useAuthStore = create<AuthStore>()(
       resetLocalAuthState: () => {
         invalidateSession();
         sessionRequest += 1;
+        cancelSessionRetry();
         try { sessionStorage.removeItem('rv-auth'); } catch { /* Storage may be unavailable. */ }
-        set({ sessionVerified: false, user: null, csrfToken: null, loading: false, error: null });
+        set({ sessionVerified: false, sessionUnavailable: false, user: null, csrfToken: null, loading: false, error: null });
       },
       synchroniseSession: () => {
         const token = getAccessToken();
@@ -243,11 +281,13 @@ export const useAuthStore = create<AuthStore>()(
         await get().checkSession();
       },
 
-      checkSession: async () => {
+      checkSession: async (options = {}) => {
         const requestId = ++sessionRequest;
         const generation = currentSessionGeneration();
         const isCurrent = () => requestId === sessionRequest && generation === currentSessionGeneration();
-        set({ loading: true, sessionVerified: false });
+        const background = options.background === true && get().sessionVerified;
+        globalThis.clearTimeout(sessionRetryTimer);
+        if (!background) set({ loading: true, sessionVerified: false });
         try {
           type Membership = {
             id: string;
@@ -308,11 +348,27 @@ export const useAuthStore = create<AuthStore>()(
             },
             loading: false,
             sessionVerified: true,
+            sessionUnavailable: false,
           });
-        } catch {
+          cancelSessionRetry();
+        } catch (error) {
           if (!isCurrent()) return;
+          if (isTransientSessionError(error)) {
+            // Revluma could not be reached: this is not a sign-out. Keep the
+            // credentials, keep a verified view if there is one, and retry.
+            if (background) { set({ loading: false }); return; }
+            set({ loading: false, sessionVerified: false, sessionUnavailable: true });
+            const delay = SESSION_RETRY_DELAYS_MS[Math.min(sessionRetryAttempt, SESSION_RETRY_DELAYS_MS.length - 1)];
+            sessionRetryAttempt += 1;
+            sessionRetryTimer = globalThis.setTimeout(() => {
+              const state = useAuthStore.getState();
+              if (state.csrfToken && state.sessionUnavailable && !state.sessionVerified) void state.checkSession();
+            }, delay);
+            return;
+          }
           // 401 already clears storage + redirects via api.ts.
-          set({ user: null, csrfToken: null, loading: false, sessionVerified: false });
+          cancelSessionRetry();
+          set({ user: null, csrfToken: null, loading: false, sessionVerified: false, sessionUnavailable: false });
         }
       },
 
@@ -359,7 +415,7 @@ export const useAuthStore = create<AuthStore>()(
         const stored = persisted as Partial<AuthState> | undefined;
         return { ...current, csrfToken: stored?.csrfToken || null,
           user: stored?.user ? { ...stored.user, tenant_id: stored.user.tenant_id || stored.user.active_organization_id || '', role: 'unknown' } : null,
-          sessionVerified: false };
+          sessionVerified: false, sessionUnavailable: false };
       },
       onRehydrateStorage: () => {
         invalidateSession();
@@ -378,6 +434,8 @@ export const useAuthStore = create<AuthStore>()(
 onSessionTokenChanged(accessToken => {
   if (!useAuthStore.getState().csrfToken || getAccessToken() !== accessToken) return;
   useAuthStore.setState({ csrfToken: accessToken });
-  void useAuthStore.getState().checkSession();
+  // Same session, same workspace: re-check roles without tearing down the
+  // dashboard the merchant is using.
+  void useAuthStore.getState().checkSession({ background: true });
 });
 onSessionSynchronisation(() => useAuthStore.getState().synchroniseSession());
