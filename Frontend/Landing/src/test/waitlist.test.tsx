@@ -605,6 +605,19 @@ describe("/waitlist quick join", () => {
     expect(screen.getByLabelText("Work email")).toHaveValue("amina@kanothreads.com");
   });
 
+  it("falls back to the full application when the server has no quick join yet", async () => {
+    backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) }); // POST join -> 404
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
+    await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads");
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    expect(await screen.findByRole("heading", { name: "About your store" })).toBeInTheDocument();
+    expect(screen.getByText(/quick join isn't available right now/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Work email")).toHaveValue("amina@kanothreads.com");
+  });
+
   it("sends the ?src= tag with the first save of the full application too", async () => {
     window.history.replaceState(null, "", "/waitlist?src=x");
     const api = backend({

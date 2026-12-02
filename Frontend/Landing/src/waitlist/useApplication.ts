@@ -365,6 +365,16 @@ export function useApplication() {
       setView("done");
       return { ok: true as const };
     } catch (error) {
+      if (!app && error instanceof ApiError && error.status === 404 && error.code === "HTTP_404") {
+        // The server doesn't offer the quick join (yet): the full application still works.
+        joinKey.current = null;
+        setSave({ kind: "idle" });
+        setDirection(1);
+        setScreen(1);
+        setView("form");
+        setNotice({ tone: "info", text: "Quick join isn't available right now. Your answers are in the full application below." });
+        return { ok: false as const };
+      }
       handleError(error, null, "Unable to join. Retry.");
       return { ok: false as const };
     } finally {
