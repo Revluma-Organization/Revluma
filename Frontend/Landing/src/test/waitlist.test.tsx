@@ -4,7 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WaitlistApp } from "@/waitlist/WaitlistApp";
 import { CAPABILITIES, EMPTY_ANSWERS, MONTHLY_ORDERS, PRICES, STORE_AGE, normaliseEmail, normalisePhone, normaliseShopifyUrl, validateStep, type Answers } from "@/waitlist/schema";
-import { captureReferral, captureSource, referralFromSearch, sourceFromSearch, waitlistHref } from "@/waitlist/referral";
+import { captureReferral, captureSource, referralFromSearch, sourceFromSearch, storeFromSearch, waitlistHref } from "@/waitlist/referral";
 import { keepUnsaved } from "@/waitlist/recovery";
 import type { Application } from "@/waitlist/api";
 import { overallFill, stepFill } from "@/waitlist/progress";
@@ -437,6 +437,38 @@ describe("/waitlist application", () => {
 describe("/waitlist quick join", () => {
   const JOINED = (extra: Partial<Application> = {}) =>
     app(1, { work_email: "amina@kanothreads.com", store_url: "https://kanothreads.myshopify.com" }, { status: "joined", queue_position: 7, referral_code: "RV-AB12CD34", ...extra });
+
+  it("reads a ?store= prefill with the store field's own rules", () => {
+    expect(storeFromSearch("?store=KanoThreads.com")).toBe("kanothreads.com");
+    expect(storeFromSearch("?store=https%3A%2F%2Fwww.kanothreads.com%2Fproducts%2Fx")).toBe("kanothreads.com");
+    expect(storeFromSearch("?store=kanothreads")).toBe("kanothreads.myshopify.com");
+    for (const bad of ["", "?store=", "?store=amina%40kanothreads.com", "?store=shopify.com", "?store=%3Cb%3E", "?shop=kanothreads.com"]) expect(storeFromSearch(bad)).toBeNull();
+  });
+
+  it("opens a personal invite link (?store=) with the store filled in, so only the email is left", async () => {
+    window.history.replaceState(null, "", "/waitlist?src=email-b4&store=kanothreads.myshopify.com");
+    const api = backend({
+      "GET resume": () => json(200, { success: true, data: { application: null } }),
+      "POST join": () => json(201, { success: true, data: { application: JOINED() } }),
+    });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    expect(await screen.findByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Shopify store URL")).toHaveValue("kanothreads.myshopify.com");
+    expect(screen.getByLabelText("Work email")).toHaveValue("");
+    await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(api.of("POST join")[0].body).toMatchObject({ work_email: "amina@kanothreads.com", store_url: "kanothreads.myshopify.com", source: "email-b4" });
+  });
+
+  it("never lets ?store= overwrite an application that already exists", async () => {
+    window.history.replaceState(null, "", "/waitlist?store=someone-else.com");
+    backend({ "GET resume": () => json(200, { success: true, data: { application: app(2, STEP1) } }) });
+    render(<WaitlistApp />);
+    expect(await screen.findByRole("heading", { name: "Your challenges" })).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("someone-else.com")).toBeNull();
+  });
 
   it("puts a store on the list with two answers, tagged with ?src=, then offers the full application", async () => {
     window.history.replaceState(null, "", "/waitlist?src=Email&ref=RV-ZZ99ZZ99");

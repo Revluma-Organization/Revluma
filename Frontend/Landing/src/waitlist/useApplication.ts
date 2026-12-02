@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, newIdempotencyKey, waitlistApi, type Application } from "./api";
 import { forgetAllUnsaved, forgetUnsaved, keepUnsaved, unsavedDrafts } from "./recovery";
-import { REFERRAL_FORMAT, captureReferral, captureSource, rememberReferral } from "./referral";
+import { REFERRAL_FORMAT, captureReferral, captureSource, rememberReferral, storeFromSearch } from "./referral";
 import { EMPTY_ANSWERS, STEP_FIELDS, stepPayload, validateJoin, validateStep, type Answers, type Errors, type StepNumber } from "./schema";
 
 export type Screen = 1 | 2 | 3 | 4; // 4 = review
@@ -135,7 +135,17 @@ export function useApplication() {
       setFurthest(step);
       setScreen(step);
       // New visitors start with the quick join, unless they have unsaved full form answers.
-      setView(current || hadDrafts ? "form" : "join");
+      const joining = !current && !hadDrafts;
+      if (joining && !answersRef.current.store_url) {
+        // A personal invite link (?store=) arrives with the store filled in.
+        const store = storeFromSearch(typeof window === "undefined" ? "" : window.location.search);
+        if (store) {
+          const prefilled = { ...answersRef.current, store_url: store };
+          answersRef.current = prefilled;
+          setAnswers(prefilled);
+        }
+      }
+      setView(joining ? "join" : "form");
     } catch {
       setView("load-error");
     }

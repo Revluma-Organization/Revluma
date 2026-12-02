@@ -5,6 +5,8 @@
  * then on lives on the application record itself, so it survives every step,
  * refresh and return visit through to the submitted application.
  */
+import { normaliseShopifyUrl } from "./schema";
+
 const KEY = "rv_wl_ref";
 export const REFERRAL_FORMAT = /^[A-Z0-9-]{4,20}$/;
 const FORMAT = /^[A-Za-z0-9-]{4,20}$/;
@@ -53,6 +55,19 @@ export function captureSource(search: string = typeof window === "undefined" ? "
     // Storage disabled: fall back to the URL alone.
   }
   return fromUrl;
+}
+
+/**
+ * Store prefill: ?store=acme.com (or acme.myshopify.com) fills in the quick
+ * join's store field for a new visitor, so a personal invite link leaves only
+ * the email to type. Validated with the same rules as the field itself;
+ * anything that is not a store address is ignored. Never an email address.
+ */
+export function storeFromSearch(search: string): string | null {
+  const raw = (new URLSearchParams(search).get("store") ?? "").trim();
+  if (!raw || raw.length > 300) return null;
+  const normalised = normaliseShopifyUrl(raw);
+  return normalised ? normalised.replace("https://", "") : null;
 }
 
 /** /waitlist, carrying the referral code and ?src= tag from the current page's URL. */
