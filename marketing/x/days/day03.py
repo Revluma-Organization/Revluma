@@ -23,7 +23,7 @@
 # - Leak 4: "Set of 5" wax melts priced $0.99; every product weighs 0 g.
 # - Leak 5: homepage button "...create your unique piece" opens a collection
 #   of smartphone dust plugs.
-# - Outreach: 250+ stores emailed by hand over 1 and 2 Dec, each with fixes for
+# - Outreach: 200+ stores emailed over 1 and 2 Dec, each with fixes for
 #   that store; 2 waitlist signups; 1 merchant asked us to build a report.
 # - A merchant replied that both our suggestions were deliberate choices.
 
