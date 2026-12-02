@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
+const { shopifyAppForShop } = require('../utils/shopifyApps');
 const { rfmSync } = require('./mlService');
 const { runInBackground } = require('./pythonPresence');
 const { lastCheckoutActivity, nextCheckoutStatus } = require('./checkoutInactivity');
@@ -26,8 +27,13 @@ function verifySignature(rawBody, signature, secret, encoding = 'base64') {
   return encoding === 'hex' ? safeCompareHex(signature, digest) : safeCompareHex(Buffer.from(signature).toString('hex'), Buffer.from(digest).toString('hex'));
 }
 
-function verifyShopifySignature(rawBody, signature) {
-  return verifySignature(rawBody, signature, process.env.SHOPIFY_API_SECRET, 'base64');
+// Shopify signs each webhook with the secret of the app that subscribed to it.
+// A shop with a custom-distribution pilot app is verified with that app's
+// secret; every other shop with the main app's secret. The shop header only
+// selects which secret to try: a forged header still needs that secret.
+function verifyShopifySignature(rawBody, signature, shopDomain) {
+  const { apiSecret } = shopifyAppForShop(shopDomain);
+  return verifySignature(rawBody, signature, apiSecret, 'base64');
 }
 
 function verifyWooCommerceSignature(rawBody, signature) {

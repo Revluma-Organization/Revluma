@@ -8,6 +8,7 @@ const prisma = dbConfig.prisma;
 const { encrypt, decrypt } = require("../utils/encryption");
 const logger = require('../utils/logger');
 const { isValidShopDomain } = require('../utils/shopify');
+const { shopifyAppForShop } = require('../utils/shopifyApps');
 
 function createStoreTrackingKey(storeId) {
   const secret = process.env.EVENT_TRACKING_SECRET || process.env.JWT_SECRET;
@@ -33,11 +34,12 @@ const exchangeAccessToken = async (shop, code) => {
       throw error;
     }
 
+    const app = shopifyAppForShop(shop);
     const response = await axios.post(
       `https://${shop}/admin/oauth/access_token`,
       {
-        client_id: process.env.SHOPIFY_API_KEY,
-        client_secret: process.env.SHOPIFY_API_SECRET,
+        client_id: app.apiKey,
+        client_secret: app.apiSecret,
         code,
       },
       {
@@ -57,6 +59,7 @@ const exchangeAccessToken = async (shop, code) => {
     logger.info('shopify_token_exchange_succeeded', {
       shop_domain: shop,
       access_token_received: true,
+      pilot_app: app.pilot,
       granted_scopes_present: Boolean(response.data.scope),
     });
     return { accessToken: response.data.access_token, grantedScopes: String(response.data.scope || '') };

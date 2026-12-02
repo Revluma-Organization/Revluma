@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const { firstPartyApiHosts, requestHostname } = require("./publicApiHost");
+const { shopifyAppForShop } = require("./shopifyApps");
 
 function getShopifyApiVersion() {
   const now = new Date();
@@ -191,7 +192,9 @@ function redirectUriForRequest(configuredRedirectUri, req, env = process.env) {
 }
 
 const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
-  const { apiKey, redirectUri: configuredRedirectUri } = getShopifyOAuthConfig();
+  const { redirectUri: configuredRedirectUri } = getShopifyOAuthConfig();
+  // A shop with its own custom-distribution pilot app is sent to that app.
+  const { apiKey } = shopifyAppForShop(shop);
   const redirectUri = redirectUriForRequest(configuredRedirectUri, req);
   const configuredScopes = String(process.env.SHOPIFY_SCOPES || '')
     .split(',')
@@ -242,6 +245,9 @@ const verifyHmac = (query) => {
       "SHOPIFY_API_SECRET environment variable is missing."
     );
   }
+  // The callback is signed by the app the shop authorized: its pilot app if
+  // it has one, otherwise the main app.
+  const { apiSecret } = shopifyAppForShop(typeof query?.shop === 'string' ? query.shop : '');
 
   const { hmac, signature, ...params } = query;
   if (typeof hmac !== 'string' || !Object.values(params).every((value) => typeof value === 'string')) {
@@ -254,7 +260,7 @@ const verifyHmac = (query) => {
     .join("&");
 
   const generatedHmac = crypto
-    .createHmac("sha256", process.env.SHOPIFY_API_SECRET)
+    .createHmac("sha256", apiSecret)
     .update(message)
     .digest("hex");
 

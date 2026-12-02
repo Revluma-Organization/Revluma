@@ -37,7 +37,7 @@ exports.receive = async (req, res, next) => {
 
   const headers = providerHeaders(provider, req);
   const valid = provider === 'shopify'
-    ? verifyShopifySignature(rawBody, headers.signature)
+    ? verifyShopifySignature(rawBody, headers.signature, headers.domain)
     : verifyWooCommerceSignature(rawBody, headers.signature);
   if (!valid) return res.status(401).json({ success: false, error: 'Invalid webhook signature.' });
 
