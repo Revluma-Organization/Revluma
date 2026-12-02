@@ -30,9 +30,27 @@ stays for webhooks, keepalive and scripts.
   (`PUBLIC_API_HOSTS`, default `api.getrevluma.com`).
 - Cookies set through a first-party host use `SameSite=Lax`; through
   onrender.com they stay `SameSite=None`.
-- A Shopify connect started through `api.getrevluma.com` returns to
-  `https://api.getrevluma.com/api/v1/shopify/callback`, the host that holds
-  its state cookies. Anything else uses `SHOPIFY_REDIRECT_URI`.
+- Shopify connect returns to the host it started on, which holds its state
+  cookies: `api.getrevluma.com` or the onrender.com name. Both callbacks must
+  stay in the app's Allowed redirection URL(s):
+  - `https://api.getrevluma.com/api/v1/shopify/callback`
+  - `https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback`
+  Any other host uses `SHOPIFY_REDIRECT_URI`.
+- A callback that cannot be accepted (session older than 30 minutes, finished
+  in another browser, replaced by a newer attempt, replayed, Shopify response
+  not verified) never shows a raw error page. It returns to
+  `/dashboard/integrations?shopify=error&reason=...&reference=...`. The
+  Dashboard first checks whether the store is in fact connected, then explains
+  the reason in plain language with the next step.
+- Retrying an abandoned reconnect in the same browser releases the previous
+  attempt instead of waiting up to 10 minutes for it to expire.
+
+## Keep the onrender.com name
+
+Do not disable the onrender.com subdomain. Shopify webhooks are registered to
+`BACKEND_URL` (onrender.com), the keepalive ping and the GitHub wake workflow
+use it, and Dashboard tabs opened before the switch still call it. Both names
+serve the same service, so nothing clashes.
 
 ## Notes
 
