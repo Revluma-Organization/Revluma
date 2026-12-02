@@ -27,6 +27,7 @@ describe("T227 API configuration and contracts — 20 scenarios", () => {
     ["allows non-production loopback", "http://127.0.0.1:8000", "http://127.0.0.1:8000/api/v1", false],
     ["uses the development default", undefined, "http://localhost:8000/api/v1", false],
     ["accepts the live Render API target", "https://revluma-backend-lqve.onrender.com/api/v1", "https://revluma-backend-lqve.onrender.com/api/v1"],
+    ["accepts the first-party API domain", "https://api.getrevluma.com", "https://api.getrevluma.com/api/v1"],
   ])("%s", (_name, raw, expected, production = true) => {
     expect(resolveApiBaseUrl(raw, production)).toBe(expected);
   });
