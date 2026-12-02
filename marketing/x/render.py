@@ -396,6 +396,43 @@ def card_tiles(c, account, path):
     return save(im, path)
 
 
+def card_form(c, account, path):
+    """A drawn mock of a short form: labelled fields and the ink pill button.
+    c: eyebrow, title, fields [(label, value)], button, sub"""
+    im, d = canvas(False)
+    y = eyebrow(d, c.get("eyebrow", ""))
+    f, lines, size = fit(d, c["title"], lambda s: H_(s, 850), W - 2 * PAD, 220, 80, lh=1.06)
+    y = draw_lines(d, (PAD, y), lines, f, size, INK, lh=1.06, highlight=c.get("highlight"), hl_fill=BLUE) + 40
+    fields = c["fields"]
+    card_h = 64 + len(fields) * 132 + 120
+    d.rounded_rectangle((PAD, y, W - PAD, y + card_h), radius=30, outline=LINE, width=2, fill=(250, 250, 250))
+    fy = y + 44
+    for label, value in fields:
+        d.text((PAD + 44, fy), label, font=B_(26, 650), fill=INK)
+        box = (PAD + 44, fy + 40, W - PAD - 44, fy + 108)
+        d.rounded_rectangle(box, radius=16, outline=(210, 210, 210), width=2, fill=WHITE)
+        d.text((box[0] + 24, box[1] + 18), value, font=B_(28, 500), fill=SOFT)
+        fy += 132
+    label = c.get("button", "Join the waitlist")
+    bf = H_(30, 800)
+    bw = int(d.textlength(label, font=bf)) + 64 + 56
+    bx, by = W - PAD - 44 - bw, fy + 8
+    d.rounded_rectangle((bx, by, bx + bw, by + 76), radius=38, fill=INK)
+    d.text((bx + 32, by + 20), label, font=bf, fill=WHITE)
+    cx, cy = bx + bw - 50, by + 38
+    d.ellipse((cx - 22, cy - 22, cx + 22, cy + 22), fill=WHITE)
+    d.line((cx - 9, cy, cx + 9, cy), fill=INK, width=4)
+    d.line((cx + 2, cy - 7, cx + 9, cy), fill=INK, width=4)
+    d.line((cx + 2, cy + 7, cx + 9, cy), fill=INK, width=4)
+    if c.get("aside"):
+        d.text((PAD + 44, by + 22), c["aside"], font=B_(25, 500), fill=MUTED)
+    if c.get("sub"):
+        fs, sl, ss = fit(d, c["sub"], lambda s: B_(s, 500), W - 2 * PAD, 110, 32, lh=1.3)
+        draw_lines(d, (PAD, y + card_h + 30), sl, fs, ss, SOFT, lh=1.3)
+    footer(im, d, account)
+    return save(im, path)
+
+
 def banner(account, title, sub, path):
     """X header image, 1500x500. X overlaps the avatar bottom-left, so text sits right."""
     im = Image.new("RGB", (1500, 500), WHITE)
@@ -418,6 +455,7 @@ CARDS = {
     "stats": card_stats,
     "code": card_code,
     "tiles": card_tiles,
+    "form": card_form,
 }
 
 
