@@ -22,6 +22,7 @@ const logger = require('../utils/logger');
 const { prisma } = require('../configs/database');
 const { raiseAlert, resolveAlert } = require('../utils/engineeringAlert');
 const coordination = require('./coordination');
+const pythonPresence = require('./pythonPresence');
 
 const {
     rebuildBusinessState,
@@ -1201,6 +1202,32 @@ async function runWebhookDeliveryRecovery() {
 // Start
 // -----------------------------------------------------------------------------
 
+// -----------------------------------------------------------------------------
+// Python on demand (Render free hours)
+// -----------------------------------------------------------------------------
+
+/*
+ * Jobs whose work is calls to the Python service run through pythonJob: in on
+ * demand mode (the default on Render) they run only while Python is in use, so
+ * the scheduler neither wakes it nor keeps it awake on its own. Their inputs
+ * are durable (Postgres queues and snapshots), so a skipped tick is picked up
+ * the next time Python is awake. A skip is not a failure: nothing is recorded
+ * as failed and no alert is raised. Store sync and webhook recovery always run
+ * (backgroundJob); their occasional Python calls quietly defer while it sleeps.
+ */
+const { pythonJob, backgroundJob } = pythonPresence;
+
+const scheduledBusinessState = pythonJob('business-state', runBusinessStateRebuild);
+const scheduledRecommendationOutcomes = pythonJob('recommendation-outcomes', runRecommendationOutcomeEvaluation);
+const scheduledAlertQueue = pythonJob('alert-queue', runAlertQueue);
+const scheduledMorningBriefings = pythonJob('morning-briefings', runMorningBriefings);
+const scheduledFeatureQueue = pythonJob('feature-queue', runFeatureQueue);
+const scheduledRecoveryQueue = pythonJob('recovery-queue', runRecoveryQueue);
+const scheduledChurnQueue = pythonJob('churn-queue', runChurnQueue);
+const scheduledAutomationQueue = pythonJob('intelligence-automation', runAutomationQueue);
+const scheduledStoreSync = backgroundJob('store-sync', runStoreSync);
+const scheduledWebhookDeliveryRecovery = backgroundJob('webhook-delivery-recovery', runWebhookDeliveryRecovery);
+
 function startScheduler() {
     if (started) {
         logger.warn('scheduler_already_started');
@@ -1236,18 +1263,18 @@ function startScheduler() {
      * on it during warm-up.
      */
     const startupPasses = [
-        ['business-state', runBusinessStateRebuild],
-        ['recommendation-outcomes', runRecommendationOutcomeEvaluation],
-        ['alert-queue', runAlertQueue],
-        ['store-sync', runStoreSync],
+        ['business-state', scheduledBusinessState],
+        ['recommendation-outcomes', scheduledRecommendationOutcomes],
+        ['alert-queue', scheduledAlertQueue],
+        ['store-sync', scheduledStoreSync],
         ['sync-stall-reaper', runSyncStallReaper],
-        ['feature-queue', runFeatureQueue],
-        ['recovery-queue', runRecoveryQueue],
-        ['churn-queue', runChurnQueue],
-        ['intelligence-automation', runAutomationQueue],
+        ['feature-queue', scheduledFeatureQueue],
+        ['recovery-queue', scheduledRecoveryQueue],
+        ['churn-queue', scheduledChurnQueue],
+        ['intelligence-automation', scheduledAutomationQueue],
         ['training-observations', runTrainingObservationQueue],
         ['intelligence-findings', runIntelligenceFindingsRefresh],
-        ['webhook-delivery-recovery', runWebhookDeliveryRecovery],
+        ['webhook-delivery-recovery', scheduledWebhookDeliveryRecovery],
     ];
 
     startupPasses.forEach(([jobName, runPass], index) => {
@@ -1283,22 +1310,22 @@ function startScheduler() {
     });
 
     businessStateTimer = setInterval(
-        runBusinessStateRebuild,
+        scheduledBusinessState,
         BUSINESS_STATE_INTERVAL_MS
     );
 
     recommendationOutcomesTimer = setInterval(
-        runRecommendationOutcomeEvaluation,
+        scheduledRecommendationOutcomes,
         RECOMMENDATION_OUTCOMES_INTERVAL_MS
     );
 
     alertQueueTimer = setInterval(
-        runAlertQueue,
+        scheduledAlertQueue,
         ALERT_QUEUE_INTERVAL_MS
     );
 
     storeSyncTimer = setInterval(
-        runStoreSync,
+        scheduledStoreSync,
         STORE_SYNC_INTERVAL_MS
     );
 
@@ -1307,11 +1334,11 @@ function startScheduler() {
         SYNC_STALL_REAPER_INTERVAL_MS
     );
 
-    featureJobTimer = setInterval(runFeatureQueue, FEATURE_JOB_INTERVAL_MS);
-    recoveryActionTimer = setInterval(runRecoveryQueue, RECOVERY_ACTION_INTERVAL_MS);
-    churnScoringTimer = setInterval(runChurnQueue, CHURN_SCORING_INTERVAL_MS);
+    featureJobTimer = setInterval(scheduledFeatureQueue, FEATURE_JOB_INTERVAL_MS);
+    recoveryActionTimer = setInterval(scheduledRecoveryQueue, RECOVERY_ACTION_INTERVAL_MS);
+    churnScoringTimer = setInterval(scheduledChurnQueue, CHURN_SCORING_INTERVAL_MS);
     intelligenceAutomationTimer = setInterval(
-        runAutomationQueue,
+        scheduledAutomationQueue,
         INTELLIGENCE_AUTOMATION_INTERVAL_MS
     );
     trainingObservationTimer = setInterval(
@@ -1325,7 +1352,7 @@ function startScheduler() {
     );
 
     webhookDeliveryRecoveryTimer = setInterval(
-        runWebhookDeliveryRecovery,
+        scheduledWebhookDeliveryRecovery,
         WEBHOOK_DELIVERY_RECOVERY_INTERVAL_MS
     );
 
@@ -1334,7 +1361,7 @@ function startScheduler() {
      * when the UTC time is exactly 05:00.
      */
     morningBriefingsTimer = setInterval(
-        runMorningBriefings,
+        scheduledMorningBriefings,
         MORNING_BRIEFINGS_INTERVAL_MS
     );
 }

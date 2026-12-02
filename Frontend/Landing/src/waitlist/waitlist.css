@@ -2154,6 +2154,12 @@ html.dark .wl-choice.is-selected .wl-choice__mark--radio::after {
   display: grid;
   gap: 14px;
 }
+.wl-skeleton__hint {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--wl-muted);
+}
 .wl-skeleton i {
   display: block;
   height: 14px;
