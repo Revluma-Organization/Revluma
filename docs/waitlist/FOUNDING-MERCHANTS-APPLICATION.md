@@ -20,7 +20,8 @@ application at `/waitlist`. It reuses the existing `waitlist_users` table,
 
 ## Endpoints (`/api/v1/waitlist/application/...`, browser path `/api/waitlist/application/...`)
 
-`POST start` (step 1, `Idempotency-Key`), `PUT steps/1|2|3`, `GET resume`
+`POST join` (quick join, `Idempotency-Key`), `POST start` (step 1,
+`Idempotency-Key`), `PUT steps/1|2|3`, `GET resume`
 (rotates the session token), `GET status`, `POST submit`,
 `POST resume/request-code`, `POST resume/verify-code`, `DELETE session`.
 Kept: `GET /referral/:code/check`, admin `GET /stats`.
@@ -32,7 +33,34 @@ Kept: `GET /referral/:code/check`, admin `GET /stats`.
 - The token rotates on every page load (`GET resume`) and on code verification.
 - Another device: a 6 digit code (HMAC stored, 15 min, 5 attempts, single use)
   is emailed; the request always answers 202 so it reveals nothing.
-- Nothing sensitive is put in URLs; the only URL parameter is `?ref=`.
+- Nothing sensitive is put in URLs; the only URL parameters are `?ref=` and
+  `?src=`.
+
+## Quick join and `?src=` tags (2026-12-07)
+
+- New visitors land on a two field form (work email, store address).
+  `POST join` creates the row with status `joined`, `joined_at`, a queue place
+  (same advisory lock as submit, so the queue stays gap-free), a referral code
+  and the session cookie, credits the referrer, and sends a short "you're on
+  the waitlist" email (`sendWaitlistJoinedEmail`). `full_name` and
+  `company_name` are stored as empty strings until the full application.
+- The full application is optional afterwards: it opens at step 1 with the two
+  answers filled in, `joined` rows stay editable (`EDITABLE_STATUSES`), and
+  `POST submit` moves them to `submitted` keeping the same place and referral
+  code (the referrer is not credited twice). The welcome email then goes out as
+  before.
+- Someone part way through the full form can `POST join` with no body to take
+  a place with what they saved.
+- `?src=` (for example `?src=email`, `?src=x`) is captured on the homepage and
+  `/waitlist` (first touch wins, kept in sessionStorage `rv_wl_src`), carried
+  on the homepage's /waitlist links, and sent with the first save (join or
+  start). Stored in `waitlist_users.source`: lower case `[a-z0-9_.-]`, up to 40
+  characters, otherwise dropped (never an error). Never returned to the page.
+- Migration `20261207000000_waitlist_quick_join` (additive): `source`,
+  `joined_at`, `idx_waitlist_source`, the status check widened with `joined`,
+  `submitted_at` required only past `joined`, and `source` / `joined_at`
+  checks. Count by channel with:
+  `select coalesce(source, '(none)') as source, status, count(*) from waitlist_users group by 1, 2 order by 3 desc;`
 
 ## Rollout runbook (production database)
 

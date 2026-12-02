@@ -4,7 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WaitlistApp } from "@/waitlist/WaitlistApp";
 import { CAPABILITIES, EMPTY_ANSWERS, MONTHLY_ORDERS, PRICES, STORE_AGE, normaliseEmail, normalisePhone, normaliseShopifyUrl, validateStep, type Answers } from "@/waitlist/schema";
-import { captureReferral, referralFromSearch, waitlistHref } from "@/waitlist/referral";
+import { captureReferral, captureSource, referralFromSearch, sourceFromSearch, waitlistHref } from "@/waitlist/referral";
 import { keepUnsaved } from "@/waitlist/recovery";
 import type { Application } from "@/waitlist/api";
 import { overallFill, stepFill } from "@/waitlist/progress";
@@ -60,6 +60,13 @@ function backend(handlers: Record<string, (call: Call) => Response | Promise<Res
   });
   vi.stubGlobal("fetch", fetchMock);
   return { calls, fetchMock, of: (key: string) => calls.filter((c) => `${c.method} ${c.url.replace(/^.*\/application\//, "")}` === key) };
+}
+
+/** New visitors land on the quick join; this opens the full application from there. */
+async function openFullForm(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole("heading", { name: "Join the waitlist" });
+  await user.click(screen.getByRole("button", { name: "Fill in the full application" }));
+  return screen.findByRole("heading", { name: "About your store" });
 }
 
 async function fillStep1(user: ReturnType<typeof userEvent.setup>) {
@@ -148,9 +155,21 @@ describe("waitlist referral attribution", () => {
     expect(captureReferral("?ref=RV-OTHER111")).toBe("RV-AB12CD34"); // first touch wins
   });
 
-  it("carries the homepage's ?ref= onto the /waitlist links", () => {
+  it("carries the homepage's ?ref= and ?src= onto the /waitlist links", () => {
     expect(waitlistHref("?ref=RV-AB12CD34&utm_source=x")).toBe("/waitlist?ref=RV-AB12CD34");
+    expect(waitlistHref("?src=X&ref=RV-AB12CD34")).toBe("/waitlist?ref=RV-AB12CD34&src=x");
+    expect(waitlistHref("?src=email")).toBe("/waitlist?src=email");
+    expect(waitlistHref("?src=<b>")).toBe("/waitlist");
     expect(waitlistHref("")).toBe("/waitlist");
+  });
+
+  it("reads ?src= link tags with the server's rules and keeps the first one", () => {
+    expect(sourceFromSearch("?src=Email")).toBe("email");
+    expect(sourceFromSearch("?src=shopify-community.dec_2")).toBe("shopify-community.dec_2");
+    for (const bad of ["", "?src=", "?src=a%20b", "?src=-x", `?src=${"a".repeat(41)}`, "?utm_source=x"]) expect(sourceFromSearch(bad)).toBeNull();
+    expect(captureSource("?src=x")).toBe("x");
+    expect(captureSource("")).toBe("x");
+    expect(captureSource("?src=email")).toBe("x"); // first touch wins
   });
 });
 
@@ -167,7 +186,7 @@ describe("/waitlist application", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    expect(await screen.findByRole("heading", { name: "About your store" })).toBeInTheDocument();
+    expect(await openFullForm(user)).toBeInTheDocument();
 
     await fillStep1(user);
     const go = screen.getByRole("button", { name: /^continue$/i });
@@ -210,7 +229,7 @@ describe("/waitlist application", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "About your store" });
+    await openFullForm(user);
     await fillStep1(user);
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
 
@@ -230,7 +249,7 @@ describe("/waitlist application", () => {
     const api = backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "About your store" });
+    await openFullForm(user);
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
     const summary = await screen.findByRole("alert");
     expect(summary).toHaveTextContent("6 answers need attention");
@@ -351,7 +370,7 @@ describe("/waitlist application", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "About your store" });
+    await screen.findByRole("heading", { name: "Join the waitlist" });
     await user.click(screen.getByRole("button", { name: /continue with your email/i }));
     await user.type(await screen.findByLabelText("Work email"), "amina@kanothreads.com");
     await user.click(screen.getByRole("button", { name: /email me a code/i }));
@@ -373,7 +392,7 @@ describe("/waitlist application", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "About your store" });
+    await openFullForm(user);
     await fillStep1(user);
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
     expect(await screen.findByText(/already has an application/, { selector: ".wl-notice p" })).toBeInTheDocument();
@@ -385,7 +404,7 @@ describe("/waitlist application", () => {
     backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) });
     const user = userEvent.setup();
     const { container } = render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "About your store" });
+    await openFullForm(user);
     expect(screen.getByLabelText(/phone or whatsapp/i)).toHaveAttribute("placeholder", "+1 (555) 123-4567");
     const orders = screen.getByRole("group", { name: /orders do you get/i });
     expect(within(orders).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["0 - 20", "21 - 100", "101 - 500", "501 - 2,000", "2,000+"]);
@@ -400,17 +419,204 @@ describe("/waitlist application", () => {
   it("follows the house style (no em-dashes, no read-only wording)", async () => {
     backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) });
     const { container } = render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "About your store" });
+    await screen.findByRole("heading", { name: "Join the waitlist" });
     for (const text of [container.textContent ?? "", page]) {
       expect(text).not.toContain("\u2014");
       expect(text.toLowerCase()).not.toContain("read-only");
     }
-    await waitFor(() => expect(container.querySelector("h1")).toHaveTextContent("Apply to become a Founding Merchant"));
+    await waitFor(() => expect(container.querySelector("h1")).toHaveTextContent("Become a Founding Merchant"));
   });
 
   it("ships a static page that loads the app and works without a modal", () => {
     expect(page).toContain('<div id="revluma-waitlist" data-pending>');
     expect(page).toContain('src="/landing-hero/waitlist.js"');
     expect(page).toContain("<noscript>");
+  });
+});
+
+describe("/waitlist quick join", () => {
+  const JOINED = (extra: Partial<Application> = {}) =>
+    app(1, { work_email: "amina@kanothreads.com", store_url: "https://kanothreads.myshopify.com" }, { status: "joined", queue_position: 7, referral_code: "RV-AB12CD34", ...extra });
+
+  it("puts a store on the list with two answers, tagged with ?src=, then offers the full application", async () => {
+    window.history.replaceState(null, "", "/waitlist?src=Email&ref=RV-ZZ99ZZ99");
+    const api = backend({
+      "GET resume": () => json(200, { success: true, data: { application: null } }),
+      "POST join": () => json(201, { success: true, data: { application: JOINED({ referred: true }) } }),
+      "PUT steps/1": () => json(200, { success: true, data: { application: app(2, STEP1, { status: "joined", queue_position: 7, referral_code: "RV-AB12CD34" }) } }),
+    });
+    const user = userEvent.setup();
+    const { container } = render(<WaitlistApp />);
+    expect(await screen.findByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    // Only the two answers that matter, with visible labels and the right keyboards.
+    const email = screen.getByLabelText("Work email");
+    const store = screen.getByLabelText("Shopify store URL");
+    expect(email).toHaveAttribute("type", "email");
+    expect(email).toHaveAttribute("autocomplete", "email");
+    expect(store).toHaveAttribute("inputmode", "url");
+    expect(screen.queryByLabelText("Full name")).toBeNull();
+    expect(screen.queryByRole("group", { name: /orders do you get/i })).toBeNull();
+    expect(screen.getByLabelText(/referral code/i)).toHaveValue("RV-ZZ99ZZ99");
+    expect(container.querySelector(".wl-progress, .wl-aside__rail")).toBeNull();
+
+    await user.type(email, "Amina@KanoThreads.com");
+    await user.type(store, "kanothreads");
+    expect(screen.getByText("kanothreads.myshopify.com", { selector: ".wl-hint strong" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+
+    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    const [join] = api.of("POST join");
+    expect(api.of("POST join")).toHaveLength(1);
+    expect(join.headers["Idempotency-Key"]).toMatch(/^[0-9a-f-]{32,36}$/);
+    expect(join.body).toEqual({ work_email: "Amina@KanoThreads.com", store_url: "kanothreads", hp_field: "", referral_code: "RV-ZZ99ZZ99", source: "email" });
+
+    const done = document.querySelector(".wl-done")!;
+    expect(done.textContent).toContain("#7");
+    expect(done.textContent).toContain("not a guarantee of access");
+    expect(done.textContent).toContain("A confirmation is on its way");
+    expect(done.textContent).not.toMatch(/accepted|guaranteed/i);
+    expect((screen.getByLabelText("Your referral link") as HTMLInputElement).value).toContain("/waitlist?ref=RV-AB12CD34");
+    expect(screen.getByRole("region", { name: "Follow Revluma for daily updates" })).toBeInTheDocument();
+    // The full application is the one next step, before sharing.
+    const order = [...done.children].map((el) => el.className);
+    expect(order.indexOf("wl-next")).toBeGreaterThan(-1);
+    expect(order.indexOf("wl-next")).toBeLessThan(order.indexOf("wl-share"));
+    expect(done.innerHTML).not.toMatch(/\u2014/);
+
+    // Optional full application: opens at step 1 with both answers filled in.
+    await user.click(screen.getByRole("button", { name: /finish your application/i }));
+    expect(await screen.findByRole("heading", { name: "About your store" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Work email")).toHaveValue("amina@kanothreads.com");
+    expect(screen.getByLabelText("Shopify store URL")).toHaveValue("https://kanothreads.myshopify.com");
+    expect(screen.queryByRole("button", { name: /join with email and store/i })).toBeNull();
+    await user.type(screen.getByLabelText("Full name"), "Amina Bello");
+    await user.type(screen.getByLabelText("Brand or store name"), "Kano Threads");
+    await user.click(screen.getByRole("radio", { name: "1 - 3 years" }));
+    await user.click(screen.getByRole("radio", { name: "101 - 500" }));
+    await user.click(screen.getByRole("button", { name: /^continue$/i }));
+    expect(await screen.findByRole("heading", { name: "Your challenges" })).toBeInTheDocument();
+    // The joined session already exists, so step 1 is a save on it, not a new join or start.
+    expect(api.of("POST join")).toHaveLength(1);
+    expect(api.of("POST start")).toHaveLength(0);
+    expect(api.of("PUT steps/1")[0].body).toMatchObject({ full_name: "Amina Bello", work_email: "amina@kanothreads.com" });
+  });
+
+  it("checks both answers before sending and joins only once on a double click", async () => {
+    let release: () => void = () => {};
+    const api = backend({
+      "GET resume": () => json(200, { success: true, data: { application: null } }),
+      "POST join": () =>
+        new Promise((resolve) => {
+          release = () => resolve(json(201, { success: true, data: { application: JOINED() } }));
+        }),
+    });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    const summary = await screen.findByRole("alert");
+    expect(summary).toHaveTextContent("2 answers need attention");
+    expect(document.activeElement).toBe(summary);
+    expect(screen.getByLabelText("Shopify store URL").getAttribute("aria-describedby")).toContain("wl-store_url-error");
+    expect(api.of("POST join")).toHaveLength(0);
+
+    await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
+    await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads.com");
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    const busy = await screen.findByRole("button", { name: /joining/i });
+    expect(busy).toBeDisabled();
+    await user.click(busy);
+    expect(api.of("POST join")).toHaveLength(1);
+    await act(async () => release());
+    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+  });
+
+  it("explains an email that is already on the list and offers the code", async () => {
+    backend({
+      "GET resume": () => json(200, { success: true, data: { application: null } }),
+      "POST join": () => json(409, { success: false, code: "EMAIL_HAS_APPLICATION", error: "exists" }),
+    });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
+    await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads");
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    expect(await screen.findByText(/already has an application/, { selector: ".wl-notice p" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Work email")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+  });
+
+  it("keeps a failed join on screen with a retry that reuses the key, and leaves no full form draft", async () => {
+    let attempts = 0;
+    const api = backend({
+      "GET resume": () => json(200, { success: true, data: { application: null } }),
+      "POST join": () => {
+        attempts += 1;
+        return attempts <= 2 ? json(503, { success: false, error: "down" }) : json(201, { success: true, data: { application: JOINED() } });
+      },
+    });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
+    await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads");
+    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    expect(await screen.findByText("Unable to join. Retry.", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(window.localStorage.getItem("rv_wl_recovery")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(new Set(api.of("POST join").map((c) => c.headers["Idempotency-Key"])).size).toBe(1);
+  }, 10000);
+
+  it("shows a returning quick joiner their place, and the application picks up where they stopped", async () => {
+    backend({ "GET resume": () => json(200, { success: true, data: { application: { ...JOINED(), current_step: 3, answers: { ...EMPTY_ANSWERS, ...STEP1 } } } }) });
+    const user = userEvent.setup();
+    const { container } = render(<WaitlistApp />);
+    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(document.querySelector(".wl-done")!.textContent).not.toContain("A confirmation is on its way");
+    expect(container.querySelector(".wl-pass")).toHaveTextContent("On the list");
+    expect(container.querySelector(".wl-pass-flip")).not.toHaveClass("is-flipped");
+    await user.click(screen.getByRole("button", { name: /continue your application/i }));
+    expect(await screen.findByRole("heading", { name: "Pricing and priorities" })).toBeInTheDocument();
+  });
+
+  it("lets someone halfway through the full form join now and finish later", async () => {
+    const api = backend({
+      "GET resume": () => json(200, { success: true, data: { application: app(2, STEP1) } }),
+      "POST join": () => json(200, { success: true, data: { application: { ...JOINED(), current_step: 2, answers: { ...EMPTY_ANSWERS, ...STEP1 } } } }),
+    });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    expect(await screen.findByRole("heading", { name: "Your challenges" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /short on time\? join the waitlist now/i }));
+    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(api.of("POST join")[0].body).toEqual({});
+  });
+
+  it("goes from the full form back to the quick join, keeping what was typed", async () => {
+    backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    await openFullForm(user);
+    await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
+    await user.click(screen.getByRole("button", { name: /join with email and store/i }));
+    expect(await screen.findByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Work email")).toHaveValue("amina@kanothreads.com");
+  });
+
+  it("sends the ?src= tag with the first save of the full application too", async () => {
+    window.history.replaceState(null, "", "/waitlist?src=x");
+    const api = backend({
+      "GET resume": () => json(200, { success: true, data: { application: null } }),
+      "POST start": () => json(201, { success: true, data: { application: app(2, STEP1) } }),
+    });
+    const user = userEvent.setup();
+    render(<WaitlistApp />);
+    await openFullForm(user);
+    await fillStep1(user);
+    await user.click(screen.getByRole("button", { name: /^continue$/i }));
+    await screen.findByRole("heading", { name: "Your challenges" });
+    expect(api.of("POST start")[0].body).toMatchObject({ source: "x" });
   });
 });

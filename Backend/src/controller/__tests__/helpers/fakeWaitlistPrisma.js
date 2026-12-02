@@ -8,7 +8,7 @@
  */
 
 const UNIQUE = ['id', 'work_email', 'referral_code', 'resume_token_hash', 'start_key_hash'];
-const STATUSES = ['in_progress', 'submitted', 'reviewed', 'accepted', 'rejected'];
+const STATUSES = ['in_progress', 'joined', 'submitted', 'reviewed', 'accepted', 'rejected'];
 
 function clone(row) {
   return row ? JSON.parse(JSON.stringify(row), (key, value) => (/_at$/.test(key) && typeof value === 'string' ? new Date(value) : value)) : row;
@@ -22,6 +22,7 @@ function matches(row, where = {}) {
   return Object.entries(where).every(([key, condition]) => {
     const value = row[key];
     if (condition && typeof condition === 'object' && !(condition instanceof Date) && !Array.isArray(condition)) {
+      if ('in' in condition) return condition.in.includes(value);
       if ('lt' in condition) return value !== null && value !== undefined && value < condition.lt;
       if ('not' in condition) return condition.not === null ? value !== null && value !== undefined : value !== condition.not;
       return false;
@@ -54,7 +55,9 @@ function createFakePrisma() {
 
   function checkConstraints(row) {
     if (!STATUSES.includes(row.status)) throw new Error('waitlist_users_status_check');
-    if (row.status !== 'in_progress' && !row.submitted_at) throw new Error('waitlist_users_submitted_at_check');
+    if (!['in_progress', 'joined'].includes(row.status) && !row.submitted_at) throw new Error('waitlist_users_submitted_at_check');
+    if (row.status === 'joined' && !row.joined_at) throw new Error('waitlist_users_joined_at_check');
+    if (row.source !== null && row.source !== undefined && !/^[a-z0-9][a-z0-9_.-]{0,39}$/.test(row.source)) throw new Error('waitlist_users_source_check');
     if (row.current_step < 1 || row.current_step > 4) throw new Error('waitlist_users_current_step_check');
     if ((row.valuable_capabilities || []).length > 3) throw new Error('waitlist_users_capabilities_check');
   }
@@ -111,6 +114,8 @@ function createFakePrisma() {
         referral_code: null,
         waitlist_position: null,
         submitted_at: null,
+        joined_at: null,
+        source: null,
         ...applyData({}, data),
       };
       checkUnique(row, null);

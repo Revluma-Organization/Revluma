@@ -83,9 +83,10 @@ exports.checkReferralCode = async (req, res) => {
 
 exports.getWaitlistStats = async (req, res, next) => {
   try {
-    const [total, submitted] = await Promise.all([
+    const [total, submitted, joined] = await Promise.all([
       prisma.waitlist_users.count(),
       prisma.waitlist_users.count({ where: { status: 'submitted' } }),
+      prisma.waitlist_users.count({ where: { status: 'joined' } }),
     ]);
 
     // Most recent submitted applications, newest place in the queue first.
@@ -108,6 +109,7 @@ exports.getWaitlistStats = async (req, res, next) => {
       data: {
         total_waitlist_count: total,
         submitted_count: submitted,
+        joined_count: joined,
         latest_applications: latest,
       },
     });

@@ -131,4 +131,22 @@ assert.equal(wl.safeEqualHex(codeHash, wl.hashResumeCode(code, 'app-1', 'secret'
 assert.equal(wl.safeEqualHex(codeHash, wl.hashResumeCode(code, 'app-2', 'secret')), false, 'bound to the application');
 assert.equal(wl.safeEqualHex(codeHash, 'abc'), false);
 
+// Quick join and ?src= tags.
+assert.deepEqual(wl.validateQuickJoin({ work_email: ' Ada@Shop.COM ', store_url: 'ada-shop' }), { ok: true, data: { work_email: 'ada@shop.com', store_url: 'https://ada-shop.myshopify.com' } });
+assert.deepEqual(Object.keys(wl.validateQuickJoin({}).errors).sort(), ['store_url', 'work_email']);
+assert.equal(wl.normaliseSource(' Email '), 'email');
+assert.equal(wl.normaliseSource('x'), 'x');
+assert.equal(wl.normaliseSource('shopify-community.dec_2'), 'shopify-community.dec_2');
+for (const bad of [undefined, null, 42, '', '-x', 'a b', '<x>', 'a'.repeat(41), 'ünï']) assert.equal(wl.normaliseSource(bad), null);
+assert.equal(wl.isEditable('in_progress'), true);
+assert.equal(wl.isEditable('joined'), true);
+assert.equal(wl.isEditable('submitted'), false);
+assert.ok(wl.STATUSES.includes('joined'));
+const joinedView = wl.publicView({ ...row, status: 'joined', current_step: 1, waitlist_position: 3, referral_code: 'RV-3', source: 'email' });
+assert.equal(joinedView.queue_position, 3, 'quick joiners see their place');
+assert.equal(joinedView.referral_code, 'RV-3');
+assert.equal(joinedView.current_step, 1, 'and can still fill in the application');
+assert.equal('source' in joinedView, false);
+assert.equal(wl.publicView({ ...row, waitlist_position: 3, referral_code: 'RV-3' }).queue_position, null, 'in progress rows have no place');
+
 console.log('waitlistApplication rules: ok');

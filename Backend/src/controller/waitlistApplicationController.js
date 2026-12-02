@@ -9,9 +9,12 @@
  * application: an email address never does on its own (resuming on another
  * device goes through a one-time code sent to that address).
  *
- * Statuses: in_progress -> submitted -> reviewed / accepted / rejected.
- * Only POST /submit moves a row out of in_progress, and only once every step's
- * stored answers validate.
+ * Statuses: in_progress -> submitted -> reviewed / accepted / rejected, or
+ * joined (quick join: email and store only, already on the waitlist with a
+ * place) -> submitted once the optional full application is sent.
+ * Only POST /submit makes a row submitted, and only once every step's stored
+ * answers validate. A place in the queue is given once, at whichever comes
+ * first (join or submit), and never changes after that.
  */
 
 const crypto = require('node:crypto');
@@ -123,11 +126,11 @@ async function saveStepOnRow(res, row, step, data) {
     // edit of an earlier step can never undo progress or reopen a submission.
     [saved] = await prisma.$transaction([
       prisma.waitlist_users.updateMany({
-        where: { id: row.id, status: 'in_progress' },
+        where: { id: row.id, status: { in: [...wl.EDITABLE_STATUSES] } },
         data: { ...wl.stepColumns(step, data), updated_at: now },
       }),
       prisma.waitlist_users.updateMany({
-        where: { id: row.id, status: 'in_progress', current_step: { lt: step + 1 } },
+        where: { id: row.id, status: { in: [...wl.EDITABLE_STATUSES] }, current_step: { lt: step + 1 } },
         data: { current_step: step + 1 },
       }),
     ]);
@@ -165,7 +168,7 @@ exports.start = async (req, res, next) => {
 
     const session = await loadSession(req);
     if (session) {
-      if (session.status !== 'in_progress') {
+      if (!wl.isEditable(session.status)) {
         return fail(res, 409, 'ALREADY_SUBMITTED', 'This application has already been submitted.', { data: { application: wl.publicView(session) } });
       }
       return saveStepOnRow(res, session, 1, data);
@@ -210,6 +213,7 @@ exports.start = async (req, res, next) => {
           ...wl.stepColumns(1, data),
           status: 'in_progress',
           current_step: 2,
+          source: wl.normaliseSource(body.source),
           referred_by_code: referredBy,
           referral_count: 0,
           is_founding_member: false,
@@ -250,7 +254,7 @@ exports.saveStep = async (req, res, next) => {
 
     const session = await loadSession(req);
     if (!session) return noSession(res);
-    if (session.status !== 'in_progress') {
+    if (!wl.isEditable(session.status)) {
       return fail(res, 409, 'ALREADY_SUBMITTED', 'This application has already been submitted.', { data: { application: wl.publicView(session) } });
     }
     if (step > 1 && (Number(session.current_step) || 1) < step) {
@@ -300,6 +304,169 @@ exports.status = async (req, res, next) => {
   }
 };
 
+// ── Queue places ────────────────────────────────────────────────────────────
+
+// Serialises everything that hands out a place, so every applicant gets a
+// distinct, gap-free place in the review queue.
+function lockQueue(tx) {
+  return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('waitlist_users.waitlist_position'))`;
+}
+
+async function nextPosition(tx) {
+  const last = await tx.waitlist_users.findFirst({
+    where: { waitlist_position: { not: null } },
+    orderBy: { waitlist_position: 'desc' },
+    select: { waitlist_position: true },
+  });
+  return (last?.waitlist_position || 0) + 1;
+}
+
+// Credit the referrer once, when the referred store first gets a place.
+async function creditReferrer(tx, referredBy, ownCode) {
+  if (!referredBy || referredBy === ownCode) return;
+  await tx.waitlist_users.updateMany({
+    where: { referral_code: referredBy },
+    data: { referral_count: { increment: 1 } },
+  });
+}
+
+async function sendJoinedConfirmation(row) {
+  try {
+    await emailService.sendWaitlistJoinedEmail(row.work_email, { waitlist_position: row.waitlist_position });
+  } catch (error) {
+    logger.error('waitlist_joined_email_failed', { error_type: error?.code || error?.name || 'email_provider_error' });
+  }
+}
+
+// An application started on the full form becomes a quick join: it gets its
+// place now and the rest of the form stays open.
+async function joinExistingRow(id) {
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    await lockQueue(tx);
+    const current = await tx.waitlist_users.findUnique({ where: { id } });
+    if (!current || current.status !== 'in_progress') return { row: current, joinedNow: false };
+    const ownCode = current.referral_code || (await generateUniqueReferralCode(tx));
+    const row = await tx.waitlist_users.update({
+      where: { id },
+      data: { status: 'joined', joined_at: now, updated_at: now, waitlist_position: await nextPosition(tx), referral_code: ownCode },
+    });
+    await creditReferrer(tx, current.referred_by_code, ownCode);
+    return { row, joinedNow: true };
+  });
+}
+
+// POST /application/join: the quick join. A new browser sends its work email
+// and store address and is on the waitlist straight away, with a place, a
+// share link and a session to fill in the full application later (optional).
+// A browser that already started the full form joins with what it saved.
+exports.join = async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const session = await loadSession(req);
+    if (session) {
+      if (session.status !== 'in_progress') return ok(res, 200, session);
+      if (!wl.normaliseEmail(session.work_email) || !wl.normaliseShopifyUrl(session.store_url || '')) {
+        return fail(res, 409, 'INCOMPLETE', 'Some answers are missing. Please finish that step first.', { step: 1, data: { application: wl.publicView(session) } });
+      }
+      const outcome = await joinExistingRow(session.id);
+      if (outcome.joinedNow) {
+        logger.info('waitlist_application_joined', { from: 'application', referred: Boolean(outcome.row.referred_by_code) });
+        await sendJoinedConfirmation(outcome.row);
+      }
+      return ok(res, 200, outcome.row);
+    }
+
+    const checked = wl.validateQuickJoin(body);
+    // Honeypot: answer like a success, store nothing, issue no session.
+    if (body.hp_field) {
+      logger.warn('waitlist_application_honeypot');
+      if (!checked.ok) return invalid(res, checked.errors);
+      return res.status(201).json({
+        success: true,
+        data: { application: wl.publicView({ status: 'joined', current_step: 1, work_email: checked.data.work_email, store_url: checked.data.store_url }) },
+      });
+    }
+    if (!checked.ok) return invalid(res, checked.errors);
+    const data = checked.data;
+
+    // Idempotency-Key: a doubled click or a retried request after a lost
+    // response gets the same row and the same cookie back.
+    const key = req.get('idempotency-key');
+    const keyHash = wl.isWellFormedIdempotencyKey(key) ? wl.hashToken(`join:${key}`) : null;
+    const replayOf = async () => {
+      const replay = await prisma.waitlist_users.findUnique({ where: { start_key_hash: keyHash } });
+      if (!replay) return null;
+      const token = wl.startToken(keyHash);
+      const fresh = replay.created_at && Date.now() - new Date(replay.created_at).getTime() < wl.START_REPLAY_WINDOW_MS;
+      if (!fresh || replay.work_email !== data.work_email || replay.resume_token_hash !== wl.hashToken(token)) {
+        return fail(res, 409, 'START_REPLAY_REJECTED', 'Refresh the page to continue.');
+      }
+      setSessionCookie(req, res, token);
+      return ok(res, 200, replay);
+    };
+    if (keyHash) {
+      const replayed = await replayOf();
+      if (replayed) return replayed;
+    }
+
+    const existing = await prisma.waitlist_users.findUnique({ where: { work_email: data.work_email }, select: { id: true } });
+    if (existing) return emailHasApplication(res);
+
+    const referredBy = await resolveReferrer(body.referral_code);
+    const token = keyHash ? wl.startToken(keyHash) : wl.newResumeToken();
+    const now = new Date();
+    let row;
+    try {
+      row = await prisma.$transaction(async (tx) => {
+        await lockQueue(tx);
+        const ownCode = await generateUniqueReferralCode(tx);
+        const created = await tx.waitlist_users.create({
+          data: {
+            id: crypto.randomUUID(),
+            full_name: '',
+            company_name: '',
+            work_email: data.work_email,
+            store_url: data.store_url,
+            status: 'joined',
+            joined_at: now,
+            current_step: 1,
+            waitlist_position: await nextPosition(tx),
+            referral_code: ownCode,
+            source: wl.normaliseSource(body.source),
+            referred_by_code: referredBy,
+            referral_count: 0,
+            is_founding_member: false,
+            welcome_email_sent: false,
+            resume_token_hash: wl.hashToken(token),
+            resume_token_expires_at: sessionExpiry(),
+            start_key_hash: keyHash,
+            ...clientMeta(req),
+            created_at: now,
+            updated_at: now,
+          },
+        });
+        await creditReferrer(tx, referredBy, ownCode);
+        return created;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error, 'start_key_hash')) {
+        const replayed = await replayOf();
+        if (replayed) return replayed;
+        return fail(res, 409, 'START_IN_FLIGHT', 'Still saving. Please wait a moment.');
+      }
+      if (isUniqueViolation(error, 'work_email')) return emailHasApplication(res);
+      throw error;
+    }
+    setSessionCookie(req, res, token);
+    logger.info('waitlist_application_joined', { from: 'quick', referred: Boolean(referredBy), source: row.source || null });
+    await sendJoinedConfirmation(row);
+    return ok(res, 201, row);
+  } catch (error) {
+    return next(error);
+  }
+};
+
 async function sendConfirmation(row) {
   try {
     await emailService.sendWelcomeEmail(row.work_email, { full_name: row.full_name, waitlist_position: row.waitlist_position });
@@ -314,7 +481,7 @@ exports.submit = async (req, res, next) => {
   try {
     const session = await loadSession(req);
     if (!session) return noSession(res);
-    if (session.status !== 'in_progress') return ok(res, 200, session); // already submitted: same answer, no second email
+    if (!wl.isEditable(session.status)) return ok(res, 200, session); // already submitted: same answer, no second email
 
     const incomplete = wl.firstIncompleteStep(session) || ((Number(session.current_step) || 1) < wl.REVIEW_STEP ? Number(session.current_step) || 1 : null);
     if (incomplete) {
@@ -325,14 +492,11 @@ exports.submit = async (req, res, next) => {
     const outcome = await prisma.$transaction(async (tx) => {
       // Serialises submissions so every applicant gets a distinct, gap-free
       // place in the review queue.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('waitlist_users.waitlist_position'))`;
+      await lockQueue(tx);
       const current = await tx.waitlist_users.findUnique({ where: { id: session.id } });
-      if (!current || current.status !== 'in_progress') return { row: current, submittedNow: false };
-      const last = await tx.waitlist_users.findFirst({
-        where: { waitlist_position: { not: null } },
-        orderBy: { waitlist_position: 'desc' },
-        select: { waitlist_position: true },
-      });
+      if (!current || !wl.isEditable(current.status)) return { row: current, submittedNow: false };
+      // A quick joiner keeps the place they already have.
+      const listedBefore = Boolean(current.waitlist_position);
       const ownCode = current.referral_code || (await generateUniqueReferralCode(tx));
       const row = await tx.waitlist_users.update({
         where: { id: current.id },
@@ -341,18 +505,13 @@ exports.submit = async (req, res, next) => {
           submitted_at: now,
           updated_at: now,
           current_step: wl.REVIEW_STEP,
-          waitlist_position: (last?.waitlist_position || 0) + 1,
+          waitlist_position: listedBefore ? current.waitlist_position : await nextPosition(tx),
           referral_code: ownCode,
           resume_token_expires_at: sessionExpiry(),
         },
       });
-      // Credit the referrer once, when the referred application is complete.
-      if (current.referred_by_code && current.referred_by_code !== ownCode) {
-        await tx.waitlist_users.updateMany({
-          where: { referral_code: current.referred_by_code },
-          data: { referral_count: { increment: 1 } },
-        });
-      }
+      // The referrer was credited at the quick join if there was one.
+      if (!listedBefore) await creditReferrer(tx, current.referred_by_code, ownCode);
       return { row, submittedNow: true };
     });
 

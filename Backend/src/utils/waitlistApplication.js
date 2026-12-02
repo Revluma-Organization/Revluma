@@ -11,7 +11,16 @@
 
 const crypto = require('node:crypto');
 
-const STATUSES = Object.freeze(['in_progress', 'submitted', 'reviewed', 'accepted', 'rejected']);
+// joined = on the waitlist through the quick join (email and store only).
+// The full application stays open to them until they submit it.
+const STATUSES = Object.freeze(['in_progress', 'joined', 'submitted', 'reviewed', 'accepted', 'rejected']);
+
+// Statuses whose answers can still be saved step by step.
+const EDITABLE_STATUSES = Object.freeze(['in_progress', 'joined']);
+
+function isEditable(status) {
+  return EDITABLE_STATUSES.includes(status);
+}
 
 // Step numbers: 1-3 are the question steps, 4 is the review screen.
 const REVIEW_STEP = 4;
@@ -133,6 +142,18 @@ function normaliseReferralCode(value) {
   return /^[A-Z0-9-]{4,20}$/.test(code) ? code : null;
 }
 
+/**
+ * Where an applicant came from: the ?src= tag on a shared link (?src=email,
+ * ?src=x). Lower case letters, digits, "-", "_" and ".", up to 40
+ * characters. Anything else is dropped (null), never an error: a mangled tag
+ * must not block a sign-up.
+ */
+function normaliseSource(value) {
+  if (typeof value !== 'string') return null;
+  const source = value.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9_.-]{0,39}$/.test(source) ? source : null;
+}
+
 // ── Step validation ─────────────────────────────────────────────────────────
 
 function oneOf(list, value) {
@@ -209,6 +230,16 @@ function validateStep3(body = {}) {
 
 const STEP_VALIDATORS = { 1: validateStep1, 2: validateStep2, 3: validateStep3 };
 
+/** Quick join: the two answers that put a store on the waitlist. */
+function validateQuickJoin(body = {}) {
+  const errors = {};
+  const work_email = normaliseEmail(body.work_email);
+  if (!work_email) errors.work_email = 'Enter a valid work email, like you@yourstore.com.';
+  const store_url = normaliseShopifyUrl(body.store_url);
+  if (!store_url) errors.store_url = 'Enter your Shopify store address, like yourstore.myshopify.com.';
+  return result(errors, { work_email, store_url });
+}
+
 // Database columns for each step's validated answers.
 function stepColumns(step, data) {
   if (step === 1) {
@@ -260,17 +291,19 @@ function firstIncompleteStep(row) {
   return null;
 }
 
-/** What the page may see. No ids, token hashes, IPs or internal scores. */
+/** What the page may see. No ids, token hashes, IPs, sources or internal scores. */
 function publicView(row) {
-  const submitted = row.status !== 'in_progress';
+  const submitted = !isEditable(row.status);
+  // On the list: joined through the quick join, or a submitted application.
+  const listed = row.status !== 'in_progress';
   return {
     status: row.status,
     current_step: submitted ? REVIEW_STEP : Math.min(Math.max(Number(row.current_step) || 1, 1), REVIEW_STEP),
     submitted_at: row.submitted_at ? new Date(row.submitted_at).toISOString() : null,
     updated_at: row.updated_at ? new Date(row.updated_at).toISOString() : null,
     referred: Boolean(row.referred_by_code),
-    queue_position: submitted && row.waitlist_position ? row.waitlist_position : null,
-    referral_code: submitted && row.referral_code ? row.referral_code : null,
+    queue_position: listed && row.waitlist_position ? row.waitlist_position : null,
+    referral_code: listed && row.referral_code ? row.referral_code : null,
     answers: answersOf(row),
   };
 }
@@ -320,6 +353,8 @@ function safeEqualHex(a, b) {
 
 module.exports = {
   STATUSES,
+  EDITABLE_STATUSES,
+  isEditable,
   REVIEW_STEP,
   OPTIONS,
   MAX_CAPABILITIES,
@@ -334,6 +369,8 @@ module.exports = {
   normalisePhone,
   normaliseShopifyUrl,
   normaliseReferralCode,
+  normaliseSource,
+  validateQuickJoin,
   validateStep1,
   validateStep2,
   validateStep3,

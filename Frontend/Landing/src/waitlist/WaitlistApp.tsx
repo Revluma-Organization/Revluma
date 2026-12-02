@@ -13,11 +13,14 @@ import { StepPriorities } from "./components/StepPriorities";
 import { ReviewStep } from "./components/ReviewStep";
 import { SuccessView } from "./components/SuccessView";
 import { ResumeByEmail } from "./components/ResumeByEmail";
+import { QuickJoin } from "./components/QuickJoin";
 
 /**
- * /waitlist: the Founding Merchants application. Three saved steps and a
- * review, with the answers kept on the server after every Continue so an
- * applicant can leave at any point and pick up exactly where they stopped.
+ * /waitlist: the Founding Merchants waitlist. New visitors join with their
+ * work email and store address; the full application (three saved steps and a
+ * review) is optional after that, or straight away for those who prefer it.
+ * Answers are kept on the server after every Continue so an applicant can
+ * leave at any point and pick up exactly where they stopped.
  */
 
 const STEP_NAMES = ["About your store", "Your challenges", "Pricing and priorities", "Review"];
@@ -89,7 +92,10 @@ function Panel({ state }: { state: ApplicationState }) {
     return <ResumeByEmail initialEmail={state.resumeEmail} onResumed={state.resumed} onCancel={state.closeResume} />;
   }
   if (state.view === "done" && state.app) {
-    return <SuccessView app={state.app} justSubmitted={state.justSubmitted} />;
+    return <SuccessView app={state.app} justSubmitted={state.justSubmitted} onFinish={state.finishApplication} />;
+  }
+  if (state.view === "join") {
+    return <QuickJoin state={state} />;
   }
   switch (state.screen) {
     case 1:
@@ -107,6 +113,10 @@ export function WaitlistApp() {
   const state = useApplication();
   const card = useRef<HTMLDivElement>(null);
   const done = state.view === "done";
+  const joined = state.app?.status === "joined";
+  // The pass flips and the rail completes only for a sent application, not a quick join.
+  const complete = done && !joined;
+  const showProgress = state.view === "form" || complete;
   const panelKey = `${state.view}-${state.view === "form" ? state.screen : ""}`;
 
   // Bring the top of the card into view when the step changes on a long page.
@@ -125,7 +135,15 @@ export function WaitlistApp() {
   const overall = overallFill(state.answers);
   // The review screen has nothing left to answer: its segment sits half full until submit.
   const fill = state.screen <= 3 ? stepFill(state.answers, state.screen as 1 | 2 | 3) : 0.5;
-  const passStatus = done ? (state.app?.status === "accepted" ? "Accepted" : "Submitted") : state.app ? "In progress" : "Not started";
+  const passStatus = complete
+    ? state.app?.status === "accepted"
+      ? "Accepted"
+      : "Submitted"
+    : joined
+      ? "On the list"
+      : state.app
+        ? "In progress"
+        : "Not started";
 
   return (
     <div className="wl">
@@ -151,35 +169,43 @@ export function WaitlistApp() {
             Founding Merchants Program
           </p>
           <h1 className="wl-h1">
-            Apply to become a <span>Founding Merchant</span>
+            Become a <span>Founding Merchant</span>
           </h1>
           <p className="wl-lede">
-            A few questions about your store and what's hard to understand today. It takes about four minutes, and every step is saved as you go.
+            Join the waitlist with your email and store address in under a minute. The full application is optional: a few questions about your store, about
+            four minutes, saved as you go.
           </p>
           <div className="wl-aside__pass">
             <Pass
               store={store}
               orders={orders}
               status={passStatus}
-              answered={done ? overall.total : overall.done}
+              answered={complete ? overall.total : overall.done}
               total={overall.total}
-              done={done}
+              done={complete}
               queue={state.app?.queue_position ?? null}
             />
           </div>
-          {state.view === "form" || done ? (
+          {showProgress ? (
             <div className="wl-aside__rail">
-              <ProgressRail screen={state.screen} furthest={state.furthest} done={done} onJump={state.jump} disabled={state.save.kind === "saving"} />
+              <ProgressRail screen={state.screen} furthest={state.furthest} done={complete} onJump={state.jump} disabled={state.save.kind === "saving"} />
             </div>
           ) : null}
           <div className="wl-aside__foot">
-            {done ? null : (
+            {done || state.view === "join" ? null : (
               <p className="wl-saved-note">
                 <LockKeyhole size={14} strokeWidth={2.2} aria-hidden="true" />
                 Saved securely after each step. Come back in this browser any time.
               </p>
             )}
-            {state.view === "form" ? (
+            {state.view === "form" && state.app?.status === "in_progress" ? (
+              <p className="wl-aside__links">
+                <button type="button" className="wl-link" onClick={() => void state.join()} disabled={state.save.kind === "saving"}>
+                  Short on time? Join the waitlist now and finish later
+                </button>
+              </p>
+            ) : null}
+            {state.view === "form" || state.view === "join" ? (
               <p className="wl-aside__links">
                 {state.app ? (
                   <button type="button" className="wl-link" onClick={() => void state.startOver()}>
@@ -195,10 +221,13 @@ export function WaitlistApp() {
           </div>
         </aside>
 
-        <section className="wl-panel" aria-label={done ? "Application received" : `Application, ${STEP_NAMES[state.screen - 1]}`}>
+        <section
+          className="wl-panel"
+          aria-label={done ? (joined ? "On the waitlist" : "Application received") : state.view === "join" ? "Join the waitlist" : `Application, ${STEP_NAMES[state.screen - 1]}`}
+        >
           <Notice state={state} />
           <div ref={card} className="wl-card">
-            {state.view === "form" || done ? <ProgressBar screen={state.screen} done={done} fill={fill} /> : null}
+            {showProgress ? <ProgressBar screen={state.screen} done={complete} fill={fill} /> : null}
             <div key={panelKey} className={`wl-enter wl-enter--${state.direction > 0 ? "fwd" : "back"}`}>
               <Panel state={state} />
             </div>

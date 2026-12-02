@@ -82,3 +82,33 @@ no em dashes anywhere.
 - **Copy:** sentence case, no em dashes, no "read-only" wording (house style,
   enforced by `src/test/waitlist.test.tsx`, which also checks the "A - B"
   ranges, the US phone placeholder and the reduced-motion rules).
+
+## Quick join (2026-12-07)
+
+Derived with ui-ux-pro-max (`--domain ux` form and conversion rules, landing
+waitlist pattern, React form stack): ask only what is needed, the email field
+first and prominent, visible labels, inline errors on blur with the focused
+error summary only after a failed submit, one spinner and a double submit
+guard, and no fabricated scarcity.
+
+- **What new visitors see first:** the card titled "Join the waitlist" with
+  two 48px fields side by side on wide cards (work email `type="email"`,
+  store URL `inputmode="url"`), the same "We'll save it as" hint as step 1,
+  the referral toggle, and the ink pill "Join the waitlist" button with the
+  arrow chip ("Joining" while saving). Count line: "Takes under a minute".
+  It is a `StepFrame`, so focus, summary and save bar behave like the steps.
+- **The other way in** (`.wl-alt`): a quiet surface-2 note with a Lucide icon
+  and an underlined link. Under the quick join: "Fill in the full
+  application"; at the top of step 1 before anything is saved: "Join with
+  email and store". Never louder than the primary button.
+- **After joining:** the success layout with status "On the waitlist", title
+  "You're on the waitlist", the real queue place with "a place is not a
+  guarantee of access", then the one next step (`.wl-next`, accent wash card,
+  full width primary "Finish your application" or "Continue your application")
+  before the share link and the follow tiles. The pass does not flip and the
+  step rail is hidden: nothing was submitted yet. The pass status reads "On
+  the list".
+- **Part way through the full form:** an aside link "Short on time? Join the
+  waitlist now and finish later" takes a place with the saved answers.
+- **Copy:** no promises of acceptance or dates; no em dashes.
+

@@ -5,7 +5,8 @@
  */
 import type { Answers, StepNumber } from "./schema";
 
-export type ApplicationStatus = "in_progress" | "submitted" | "reviewed" | "accepted" | "rejected";
+/** joined = on the waitlist through the quick join; the full application is still open to them. */
+export type ApplicationStatus = "in_progress" | "joined" | "submitted" | "reviewed" | "accepted" | "rejected";
 
 export type Application = {
   status: ApplicationStatus;
@@ -102,6 +103,10 @@ export const waitlistApi = {
   /** First save. The key makes a retried or doubled request return the same application. */
   async start(payload: Record<string, unknown>, idempotencyKey: string) {
     return application(await request("POST", "start", payload, { idempotencyKey, retries: 1 })) as Application;
+  },
+  /** Quick join (work email and store), or join with what an in-progress application saved. Same key rules as start. */
+  async join(payload: Record<string, unknown>, idempotencyKey?: string) {
+    return application(await request("POST", "join", payload, { idempotencyKey, retries: 1 })) as Application;
   },
   async saveStep(step: StepNumber, payload: Record<string, unknown>) {
     return application(await request("PUT", `steps/${step}`, payload, { retries: 1 })) as Application;

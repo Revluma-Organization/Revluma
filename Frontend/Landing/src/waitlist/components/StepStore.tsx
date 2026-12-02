@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Store } from "lucide-react";
+import { Store, Zap } from "lucide-react";
 import { MONTHLY_ORDERS, STORE_AGE, normaliseShopifyUrl } from "../schema";
 import { REFERRAL_FORMAT } from "../referral";
 import type { ApplicationState } from "../useApplication";
@@ -39,6 +39,17 @@ export function StepStore({ state }: { state: ApplicationState }) {
       onContinue={state.continueStep}
       continueLabel="Continue"
     >
+      {started ? null : (
+        <div className="wl-alt wl-alt--top">
+          <Zap size={18} strokeWidth={2} aria-hidden="true" />
+          <p>
+            <strong>Short on time?</strong> Hold your place with just your email and store, and finish this later.{" "}
+            <button type="button" className="wl-link" onClick={state.openJoin} disabled={state.save.kind === "saving"}>
+              Join with email and store
+            </button>
+          </p>
+        </div>
+      )}
       <div className="wl-grid">
         <TextField
           name="full_name"

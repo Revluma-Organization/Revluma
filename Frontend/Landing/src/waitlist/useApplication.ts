@@ -1,6 +1,10 @@
 /**
  * State for the Founding Merchants application.
  *
+ * New visitors start on the quick join (work email and store address), which
+ * puts them on the waitlist straight away; the full three step application is
+ * optional after that and opens with those two answers filled in.
+ *
  * The server is the source of truth: answers shown after a load or a save are
  * the ones the server returned, and the page only moves past a step once the
  * server has confirmed it saved. Local storage only keeps answers that failed
@@ -9,16 +13,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, newIdempotencyKey, waitlistApi, type Application } from "./api";
 import { forgetAllUnsaved, forgetUnsaved, keepUnsaved, unsavedDrafts } from "./recovery";
-import { REFERRAL_FORMAT, captureReferral, rememberReferral } from "./referral";
-import { EMPTY_ANSWERS, STEP_FIELDS, stepPayload, validateStep, type Answers, type Errors, type StepNumber } from "./schema";
+import { REFERRAL_FORMAT, captureReferral, captureSource, rememberReferral } from "./referral";
+import { EMPTY_ANSWERS, STEP_FIELDS, stepPayload, validateJoin, validateStep, type Answers, type Errors, type StepNumber } from "./schema";
 
 export type Screen = 1 | 2 | 3 | 4; // 4 = review
-export type View = "loading" | "load-error" | "form" | "resume" | "done";
+export type View = "loading" | "load-error" | "join" | "form" | "resume" | "done";
 export type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved"; step: StepNumber } | { kind: "error"; message: string };
 export type Notice = { tone: "info" | "warn"; text: string; action?: "resume" } | null;
 
 const START_IN_FLIGHT_RETRIES = 3;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A first save with an Idempotency-Key, retrying its well-known races. */
+async function firstSave(send: (key: string) => Promise<Application>, key: { current: string | null }): Promise<Application> {
+  key.current ??= newIdempotencyKey();
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await send(key.current);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "START_IN_FLIGHT" && attempt < START_IN_FLIGHT_RETRIES) {
+        await wait(800 * (attempt + 1));
+        continue;
+      }
+      if (error.code === "START_REPLAY_REJECTED" && attempt === 0) {
+        // The answers changed since a lost first save (a new email): start afresh.
+        key.current = newIdempotencyKey();
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+/** On the list or further along: there is no form left to show by default. */
+const isListed = (app: Application | null) => Boolean(app && app.status !== "in_progress");
 
 /** The step whose answers a server field belongs to. */
 function stepOfField(field: string): StepNumber | null {
@@ -41,12 +70,14 @@ export function useApplication() {
   const [returnToReview, setReturnToReview] = useState(false);
   const [resumeEmail, setResumeEmail] = useState("");
   const [referral, setReferral] = useState<string | null>(null);
+  const [source, setSource] = useState<string | null>(null);
   const [justSubmitted, setJustSubmitted] = useState(false);
 
   // One save at a time: a second Continue while the first is in flight is ignored.
   const busy = useRef(false);
   // Kept across retries of the same first save so the server can de-duplicate them.
   const startKey = useRef<string | null>(null);
+  const joinKey = useRef<string | null>(null);
   // The hidden bot trap on step 1 (people never see or fill it).
   const honeypot = useRef<HTMLInputElement>(null);
   const answersRef = useRef(answers);
@@ -57,7 +88,7 @@ export function useApplication() {
     setApp(next);
     let merged: Answers = next ? { ...EMPTY_ANSWERS, ...next.answers, phone: next.answers.phone ?? "" } : EMPTY_ANSWERS;
     let restored = false;
-    if (options.restoreDrafts && (!next || next.status === "in_progress")) {
+    if (options.restoreDrafts && (!next || next.status === "in_progress" || next.status === "joined")) {
       const drafts = unsavedDrafts();
       for (const step of [1, 2, 3] as StepNumber[]) {
         if (!drafts[step]) continue;
@@ -82,10 +113,20 @@ export function useApplication() {
   const load = useCallback(async () => {
     setView("loading");
     setReferral(captureReferral());
+    setSource(captureSource());
     try {
       const current = await waitlistApi.resume();
+      const hadDrafts = Object.keys(unsavedDrafts()).length > 0;
       adopt(current, { restoreDrafts: true });
-      if (current && current.status !== "in_progress") {
+      if (isListed(current)) {
+        // A quick joiner with unsaved answers from the full form goes back to it.
+        if (current!.status === "joined" && hadDrafts) {
+          const step = current!.current_step as Screen;
+          setFurthest(step);
+          setScreen(step);
+          setView("form");
+          return;
+        }
         forgetAllUnsaved();
         setView("done");
         return;
@@ -93,7 +134,8 @@ export function useApplication() {
       const step = (current?.current_step ?? 1) as Screen;
       setFurthest(step);
       setScreen(step);
-      setView("form");
+      // New visitors start with the quick join, unless they have unsaved full form answers.
+      setView(current || hadDrafts ? "form" : "join");
     } catch {
       setView("load-error");
     }
@@ -143,32 +185,16 @@ export function useApplication() {
       if (step === 1 && !app) {
         const payload: Record<string, unknown> = { ...stepPayload(1, current), hp_field: honeypot.current?.value ?? "" };
         if (referral && REFERRAL_FORMAT.test(referral)) payload.referral_code = referral;
-        startKey.current ??= newIdempotencyKey();
-        for (let attempt = 0; ; attempt += 1) {
-          try {
-            return await waitlistApi.start(payload, startKey.current);
-          } catch (error) {
-            if (!(error instanceof ApiError)) throw error;
-            if (error.code === "START_IN_FLIGHT" && attempt < START_IN_FLIGHT_RETRIES) {
-              await wait(800 * (attempt + 1));
-              continue;
-            }
-            if (error.code === "START_REPLAY_REJECTED" && attempt === 0) {
-              // The answers changed since a lost first save (a new email): start afresh.
-              startKey.current = newIdempotencyKey();
-              continue;
-            }
-            throw error;
-          }
-        }
+        if (source) payload.source = source;
+        return firstSave((key) => waitlistApi.start(payload, key), startKey);
       }
       return waitlistApi.saveStep(step, stepPayload(step, current));
     },
-    [app, referral],
+    [app, referral, source],
   );
 
   const handleError = useCallback(
-    (error: unknown, step: StepNumber | null) => {
+    (error: unknown, step: StepNumber | null, failure?: string) => {
       const e = error instanceof ApiError ? error : new ApiError(0, null, "Unable to save.");
       if (step) keepUnsaved(step, answersRef.current);
       if (e.code === "VALIDATION") {
@@ -214,7 +240,7 @@ export function useApplication() {
         setSave({ kind: "idle" });
         return;
       }
-      const fallback = step ? "Unable to save. Retry." : "Unable to submit. Retry.";
+      const fallback = failure ?? (step ? "Unable to save. Retry." : "Unable to submit. Retry.");
       setSave({ kind: "error", message: e.transient ? fallback : e.message || fallback });
     },
     [adopt, goTo],
@@ -293,6 +319,94 @@ export function useApplication() {
     [furthest, goTo, screen],
   );
 
+  /**
+   * Join the waitlist. From the quick join: work email and store address (one
+   * idempotent first save, like start). From the full form: with the answers
+   * already saved, so someone short on time keeps their place and finishes later.
+   */
+  const join = useCallback(async () => {
+    if (busy.current) return { ok: false as const };
+    const current = answersRef.current;
+    if (!app) {
+      const found = validateJoin(current);
+      setAttempted(true);
+      if (Object.keys(found).length) {
+        setErrors(found);
+        setAttemptKey((k) => k + 1);
+        setSave({ kind: "idle" });
+        return { ok: false as const, errors: found };
+      }
+    }
+    setErrors({});
+    busy.current = true;
+    setSave({ kind: "saving" });
+    try {
+      let joined: Application;
+      if (app) {
+        joined = await waitlistApi.join({});
+      } else {
+        const payload: Record<string, unknown> = {
+          work_email: current.work_email.trim(),
+          store_url: current.store_url.trim(),
+          hp_field: honeypot.current?.value ?? "",
+        };
+        if (referral && REFERRAL_FORMAT.test(referral)) payload.referral_code = referral;
+        if (source) payload.source = source;
+        joined = await firstSave((key) => waitlistApi.join(payload, key), joinKey);
+        joinKey.current = null;
+      }
+      // Keep anything typed but not yet saved on the full form for later.
+      adopt(joined);
+      setNotice(
+        !app && referral && !joined.referred ? { tone: "info", text: `We couldn't find referral code ${referral}, so you joined without one.` } : null,
+      );
+      setSave({ kind: "idle" });
+      setJustSubmitted(true);
+      setView("done");
+      return { ok: true as const };
+    } catch (error) {
+      handleError(error, null, "Unable to join. Retry.");
+      return { ok: false as const };
+    } finally {
+      busy.current = false;
+    }
+  }, [adopt, app, handleError, referral, source]);
+
+  /** From the quick join to the full form, keeping what was typed. */
+  const openFullForm = useCallback(() => {
+    if (busy.current) return;
+    setSave({ kind: "idle" });
+    setNotice(null);
+    setErrors({});
+    setAttempted(false);
+    setDirection(1);
+    setScreen(1);
+    setView("form");
+  }, []);
+
+  /** Back to the quick join (only before anything is saved). */
+  const openJoin = useCallback(() => {
+    if (busy.current || app) return;
+    setSave({ kind: "idle" });
+    setNotice(null);
+    setErrors({});
+    setAttempted(false);
+    setDirection(-1);
+    setView("join");
+  }, [app]);
+
+  /** A quick joiner opens the optional full application where they left it. */
+  const finishApplication = useCallback(() => {
+    if (!app || app.status !== "joined") return;
+    const step = (app.current_step || 1) as Screen;
+    setJustSubmitted(false);
+    setNotice(null);
+    setSave({ kind: "idle" });
+    setFurthest(step);
+    goTo(step, 1);
+    setView("form");
+  }, [app, goTo]);
+
   const submit = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
@@ -316,7 +430,7 @@ export function useApplication() {
     setView("resume");
   }, []);
 
-  const closeResume = useCallback(() => setView(app && app.status !== "in_progress" ? "done" : "form"), [app]);
+  const closeResume = useCallback(() => setView(isListed(app) ? "done" : app ? "form" : "join"), [app]);
 
   /** A code from the email was accepted: this browser now holds the application. */
   const resumed = useCallback(
@@ -326,7 +440,7 @@ export function useApplication() {
       setNotice(null);
       setErrors({});
       setSave({ kind: "idle" });
-      if (next.status !== "in_progress") {
+      if (isListed(next)) {
         forgetAllUnsaved();
         setView("done");
         return;
@@ -350,6 +464,7 @@ export function useApplication() {
     }
     forgetAllUnsaved();
     startKey.current = null;
+    joinKey.current = null;
     setApp(null);
     answersRef.current = EMPTY_ANSWERS;
     setAnswers(EMPTY_ANSWERS);
@@ -358,7 +473,7 @@ export function useApplication() {
     setSave({ kind: "idle" });
     setReturnToReview(false);
     goTo(1, -1);
-    setView("form");
+    setView("join");
   }, [goTo]);
 
   return {
@@ -386,6 +501,10 @@ export function useApplication() {
     edit,
     jump,
     submit,
+    join,
+    openFullForm,
+    openJoin,
+    finishApplication,
     openResume,
     closeResume,
     resumed,

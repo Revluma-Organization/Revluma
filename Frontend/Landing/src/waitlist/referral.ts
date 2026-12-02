@@ -28,10 +28,42 @@ export function captureReferral(search: string = typeof window === "undefined" ?
   return fromUrl;
 }
 
-/** /waitlist, carrying a referral code from the current page's URL. */
+/**
+ * Link tags: ?src=email, ?src=x and so on say which channel a visitor came
+ * from. Same rules as the server (lower case letters, digits, "-", "_", ".",
+ * up to 40 characters); anything else is ignored. Remembered for the browser
+ * session (first touch wins) and stored with the application.
+ */
+const SOURCE_KEY = "rv_wl_src";
+const SOURCE_FORMAT = /^[a-z0-9][a-z0-9_.-]{0,39}$/;
+
+export function sourceFromSearch(search: string): string | null {
+  const tag = (new URLSearchParams(search).get("src") ?? "").trim().toLowerCase();
+  return SOURCE_FORMAT.test(tag) ? tag : null;
+}
+
+/** The channel to credit this application to, remembering one from the URL. */
+export function captureSource(search: string = typeof window === "undefined" ? "" : window.location.search): string | null {
+  const fromUrl = sourceFromSearch(search);
+  try {
+    const stored = window.sessionStorage.getItem(SOURCE_KEY);
+    if (stored && SOURCE_FORMAT.test(stored)) return stored;
+    if (fromUrl) window.sessionStorage.setItem(SOURCE_KEY, fromUrl);
+  } catch {
+    // Storage disabled: fall back to the URL alone.
+  }
+  return fromUrl;
+}
+
+/** /waitlist, carrying the referral code and ?src= tag from the current page's URL. */
 export function waitlistHref(search: string = typeof window === "undefined" ? "" : window.location.search): string {
+  const params = new URLSearchParams();
   const code = referralFromSearch(search);
-  return code ? `/waitlist?ref=${encodeURIComponent(code)}` : "/waitlist";
+  const source = sourceFromSearch(search);
+  if (code) params.set("ref", code);
+  if (source) params.set("src", source);
+  const query = params.toString();
+  return query ? `/waitlist?${query}` : "/waitlist";
 }
 
 /** Remember a code typed on the page (or forget it when cleared). */

@@ -50,6 +50,10 @@ async function startWaitlistHarness({ staticRoot = null, sitePort = 0 } = {}) {
         emails.push({ kind: 'welcome', to, data });
         return true;
       },
+      async sendWaitlistJoinedEmail(to, data) {
+        emails.push({ kind: 'joined', to, data });
+        return true;
+      },
       async sendWaitlistResumeCode(to, data) {
         emails.push({ kind: 'resume_code', to, data });
         return true;
