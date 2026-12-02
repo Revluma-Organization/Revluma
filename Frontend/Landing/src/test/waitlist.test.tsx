@@ -330,15 +330,15 @@ describe("/waitlist application", () => {
     expect(done.textContent).not.toMatch(/you('| a)re (in|accepted)|guaranteed/i);
     expect((screen.getByLabelText("Your referral link") as HTMLInputElement).value).toContain("/waitlist?ref=RV-AB12CD34");
 
-    // Ends with where to follow Revluma: X first (major updates), then TikTok, Instagram and the founder's LinkedIn.
+    // Ends with where to follow Revluma: X first (major updates), then LinkedIn, TikTok and Instagram.
     const follow = screen.getByRole("region", { name: "Follow Revluma for daily updates" });
     expect(follow.textContent).toContain("Major announcements land on X first");
     const tiles = within(follow).getAllByRole("link");
     const expected: [string, string][] = [
       ["Follow on X for Revluma's major updates (opens in a new tab)", "https://x.com/Revluma"],
+      ["Revluma on LinkedIn (opens in a new tab)", "https://www.linkedin.com/company/revluma/"],
       ["Revluma on TikTok (opens in a new tab)", "https://www.tiktok.com/@revlumaai"],
       ["Revluma on Instagram (opens in a new tab)", "https://instagram.com/revluma.ai"],
-      ["Splendor Benjamin, Revluma's founder, on LinkedIn (opens in a new tab)", "https://www.linkedin.com/in/splendor-benjamin-6b2497377"],
     ];
     expect(tiles).toHaveLength(expected.length);
     expected.forEach(([name, href], i) => {
