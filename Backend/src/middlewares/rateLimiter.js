@@ -204,10 +204,11 @@ const notInTests = () => process.env.NODE_ENV === 'test';
  * safety net: the resilient store already absorbs Redis failures, and a store
  * fault must never turn into a 500 for the merchant.
  */
-function createLimiter(name, { windowMs, max, error, skip = notInTests, storeOptions = {} }) {
+function createLimiter(name, { windowMs, max, error, skip = notInTests, storeOptions = {}, skipSuccessfulRequests = false }) {
   return rateLimit({
     windowMs,
     max,
+    skipSuccessfulRequests,
     store: new ResilientRateLimitStore({ prefix: `rl:${name}:`, ...storeOptions }),
     standardHeaders: true,
     legacyHeaders: false,
@@ -224,11 +225,38 @@ const registerLimiter = createLimiter('register', {
   error: 'Too many registration attempts. Please try again in 30 minutes.',
 });
 
-// Login limiter (IP-based — per-email lockout is in authController)
+// Login limiter (IP-based — per-account lockout is in authController). Only
+// failed attempts count, so an office or a mobile carrier NAT full of real
+// merchants signing in is not throttled by its own successes.
 const loginLimiter = createLimiter('login', {
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
+  skipSuccessfulRequests: true,
   error: 'Too many login attempts. Please try again in 15 minutes.',
+});
+
+// Email verification codes (POST /verify-email). Each code also dies after 5
+// wrong guesses; this caps how many accounts one network can probe.
+const verificationLimiter = createLimiter('verify-email', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  error: 'Too many verification attempts. Please wait 15 minutes and try again.',
+});
+
+// Password-reset code checks and the final reset. Separate from the email
+// send so one complete reset does not use up the budget for sending codes.
+const resetCodeLimiter = createLimiter('reset-code', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  error: 'Too many attempts. Please wait 15 minutes and try again.',
+});
+
+// Admin API: failed key checks only.
+const adminLimiter = createLimiter('admin', {
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20,
+  skipSuccessfulRequests: true,
+  error: 'Too many requests.',
 });
 
 // Refresh token limiter
@@ -332,6 +360,9 @@ const sessionMutationLimiter = createLimiter('session-mutation', {
 module.exports = {
   registerLimiter,
   loginLimiter,
+  verificationLimiter,
+  resetCodeLimiter,
+  adminLimiter,
   refreshLimiter,
   resendLimiter,
   apiLimiter,

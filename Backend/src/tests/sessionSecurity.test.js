@@ -197,7 +197,7 @@ test('revokeSession is scoped to its owner, ends the session, deletes its tokens
   assert.equal(row.revoked_reason, 'revoked_by_user');
   assert.equal(row.revoked_by, a.result.sessionId);
   assert.equal(ctx.prisma._tables.refresh_tokens.filter((x) => x.family_id === b.result.sessionId).length, 0);
-  assert.equal(stateCache.has(b.result.sessionId), false, 'the session check cache is evicted at once');
+  assert.equal(stateCache.get(b.result.sessionId)?.revoked, true, 'the session check cache marks it revoked at once (and keeps that through a DB outage)');
   const event = ctx.prisma._tables.security_events.find((e) => e.type === 'session_revoked');
   assert.equal(event.metadata.target_device, 'Safari on iOS');
   assert.equal(await ctx.sessions.revokeSession('u1', b.result.sessionId), false, 'already revoked');

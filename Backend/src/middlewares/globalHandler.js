@@ -1,8 +1,16 @@
 const logger = require('../utils/logger');
+const { isProductionLikeEnvironment } = require('../utils/cookieOptions');
 
 module.exports = (err, req, res, next) => {
-  const isProd = process.env.NODE_ENV === 'production';
-  const exposeErrorDetails = process.env.EXPOSE_ERROR_DETAILS === 'true';
+  // Render and Vercel count as production even when NODE_ENV is unset: a
+  // missing variable must never turn on stack traces for the internet.
+  const isProd = isProductionLikeEnvironment({
+    NODE_ENV: process.env.NODE_ENV,
+    RENDER: process.env.RENDER,
+    VERCEL: process.env.VERCEL,
+  });
+  // Detail exposure is a local debugging switch only; it is ignored in production.
+  const exposeErrorDetails = !isProd && process.env.EXPOSE_ERROR_DETAILS === 'true';
 
   // Keep provider payloads, connection strings, and other exception details out
   // of production logs while retaining stable diagnostic context.
@@ -13,7 +21,7 @@ module.exports = (err, req, res, next) => {
     userId: req.user?.id || null,
     // Correlates this log line with the X-Request-ID the client received.
     request_id: req.requestId || null,
-    ...(!isProd && exposeErrorDetails ? { message: err.message, stack: err.stack } : {}),
+    ...(exposeErrorDetails ? { message: err.message, stack: err.stack } : {}),
   });
 
   // A disallowed browser origin is a client-side policy refusal, not a server
@@ -67,14 +75,14 @@ module.exports = (err, req, res, next) => {
     });
   }
 
-  return res.status(statusCode).json({
+  // Only deliberate client errors (4xx raised with a statusCode by our own
+  // code) carry their message; anything else is a generic 500.
+  const clientError = statusCode >= 400 && statusCode < 500;
+  return res.status(clientError ? statusCode : 500).json({
     success: false,
-    error: exposeErrorDetails || statusCode !== 500
-      ? err.message
-      : 'An unexpected server error occurred',
+    error: clientError ? err.message : 'An unexpected server error occurred',
     // Support reference only (a random correlation id, never a secret), so a
     // reported failure can be matched to the server log line above.
     ...(req.requestId ? { request_id: req.requestId } : {}),
-    ...(exposeErrorDetails ? { stack: err.stack } : {}),
   });
 };

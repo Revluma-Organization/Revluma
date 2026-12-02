@@ -27,7 +27,7 @@ const prisma = {
     create: async ({ data }) => (user = { ...makeUser(), ...data }),
   },
   organizations: { create: async () => ({ id: 'new-org' }) },
-  login_attempts: { count: async () => 0, create: async () => ({}) },
+  login_attempts: { count: async () => 0, findMany: async () => [], create: async () => ({}) },
   refresh_tokens: {
     findUnique: async () => ({ id: 'session', user_id: 'user', expires_at: new Date(Date.now() + 60000), family_id: 'family' }),
     create: async () => ({ id: 'session' }), updateMany: async () => ({ count: 1 }),
@@ -62,9 +62,9 @@ const controller = load('../authController.js', {
   '../services/sessionSecurity': fakeSessionSecurityModule(),
 });
 const middleware = load('../../middlewares/orgAuth.js', { '../configs/database': { prisma } });
-function response() { return { statusCode: 200, body: null, cookie() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
+function response() { return { statusCode: 200, body: null, cookie() {}, clearCookie() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
 async function call(method, organizationId) {
-  const req = { headers: {}, user: { id: 'user', tenantId: organizationId }, body: { account: { email: 'owner@example.test', password: 'A-valid-Password1!' }, credential: 'test-credential', refresh_token: 'test-only-refresh', ...(organizationId ? { organization_id: organizationId } : {}) } };
+  const req = { headers: {}, cookies: { refresh_token: 'a'.repeat(64) }, user: { id: 'user', tenantId: organizationId }, body: { account: { email: 'owner@example.test', password: 'A-valid-Password1!' }, credential: 'test-credential', refresh_token: 'test-only-refresh', ...(organizationId ? { organization_id: organizationId } : {}) } };
   const res = response();
   let error;
   await controller[method](req, res, failure => { error = failure; });

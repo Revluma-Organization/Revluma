@@ -20,18 +20,19 @@ assert.strictEqual(
 );
 
 assert.ok(
-  source.includes('clearCookie("refresh_token"'),
-  'logout must clear the refresh_token cookie',
+  /function clearRefreshCookies[\s\S]*?clearCookie\('refresh_token'/.test(source) &&
+    /exports\.logout[\s\S]*?clearRefreshCookies\(req, res\)/.test(source),
+  'logout must clear the refresh_token cookie (scoped and legacy paths)',
 );
 
 assert.ok(
   source.includes('readRefreshTokenFromRequest'),
-  'logout must read refresh token from body or cookie',
+  'logout must read the refresh token from the HttpOnly cookie',
 );
 
 assert.ok(
-  source.includes('rawRefresh'),
-  'login must set cookie from rawRefresh (not undefined refreshToken)',
+  source.includes('setRefreshCookie(req, res, session.refreshToken'),
+  'login must set the cookie from the session refresh token (not an undefined variable)',
 );
 
 assert.ok(

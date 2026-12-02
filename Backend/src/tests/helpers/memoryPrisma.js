@@ -73,7 +73,20 @@ const DEFAULTS = {
   security_events: () => ({ session_id: null, metadata: null, created_at: new Date() }),
   security_action_tokens: () => ({ used_at: null, session_id: null, created_at: new Date() }),
   refresh_tokens: () => ({ is_revoked: false, created_at: new Date(), last_used_at: null }),
+  login_attempts: () => ({ ip_address: null, attempted_at: new Date() }),
 };
+
+// Prisma atomic number operations ({ increment: 1 }) on update data.
+function applyData(row, data) {
+  for (const [key, value] of Object.entries(data || {})) {
+    if (value && typeof value === 'object' && !(value instanceof Date) && !Array.isArray(value) && 'increment' in value) {
+      row[key] = (Number(row[key]) || 0) + value.increment;
+    } else {
+      row[key] = value;
+    }
+  }
+  return row;
+}
 
 function createMemoryPrisma(seed = {}, { now = () => Date.now() } = {}) {
   const tables = {};
@@ -126,19 +139,19 @@ function createMemoryPrisma(seed = {}, { now = () => Date.now() } = {}) {
           error.code = 'P2025';
           throw error;
         }
-        Object.assign(row, data);
+        applyData(row, data);
         return pick(row, select);
       },
       async updateMany({ where, data } = {}) {
         calls.push([name, 'updateMany', where, data]);
         const found = rows().filter((row) => matches(row, where));
-        found.forEach((row) => Object.assign(row, data));
+        found.forEach((row) => applyData(row, data));
         return { count: found.length };
       },
       async upsert({ where, create, update } = {}) {
         calls.push([name, 'upsert', where]);
         const row = rows().find((candidate) => matches(candidate, where));
-        if (row) return Object.assign(row, update);
+        if (row) return applyData(row, update);
         return api.create({ data: create });
       },
       async deleteMany({ where } = {}) {

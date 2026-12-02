@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type FC, type FormEvent, type MouseEvent } from "react";
-import { AlertCircle, Check, Copy, Loader2, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, Copy, Loader2, LogIn, RefreshCw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -9,7 +9,8 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { performLogout } from "@/lib/auth/logout";
 import { apiErrorMessage } from "@/lib/profileSettings";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
@@ -27,8 +28,19 @@ interface TwoFactorSetupDialogProps {
 
 type SetupState =
   | { status: "loading" }
+  | { status: "password"; message: string | null }
+  | { status: "sign_in"; message: string }
   | { status: "error"; message: string }
   | { status: "ready"; qrCode: string; secret: string };
+
+/** The API's step-up answer: which proof it wants before showing a secret. */
+function reauthKind(error: unknown): { kind: "password" | "sign_in"; message: string; failed: boolean } | null {
+  if (!(error instanceof ApiError) || error.status !== 403) return null;
+  const body = (error.body ?? {}) as { code?: unknown; reauth?: unknown; error?: unknown };
+  if (body.code !== "REAUTH_REQUIRED" && body.code !== "REAUTH_FAILED") return null;
+  const message = typeof body.error === "string" ? body.error : error.message;
+  return { kind: body.reauth === "sign_in" ? "sign_in" : "password", message, failed: body.code === "REAUTH_FAILED" };
+}
 
 /** Groups a base32 secret in fours so it can be read aloud or typed. */
 function groupSecret(secret: string): string {
@@ -39,6 +51,10 @@ function groupSecret(secret: string): string {
  * Authenticator-app enrolment: fetches a fresh secret each time it opens
  * (POST /auth/2fa/setup), then confirms with a 6-digit code
  * (POST /auth/2fa/verify). Nothing is enabled until the code verifies.
+ *
+ * The API asks for proof first (step-up): the current password, or for
+ * Google/Apple-only accounts a sign-in from the last 15 minutes. A hijacked
+ * session alone therefore cannot enrol an attacker's authenticator.
  */
 export const TwoFactorSetupDialog: FC<TwoFactorSetupDialogProps> = ({ open, onOpenChange, onEnabled }) => {
   const [setup, setSetup] = useState<SetupState>({ status: "loading" });
@@ -46,30 +62,47 @@ export const TwoFactorSetupDialog: FC<TwoFactorSetupDialogProps> = ({ open, onOp
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [password, setPassword] = useState("");
+  const [checkingPassword, setCheckingPassword] = useState(false);
   const requestRef = useRef(0);
   const codeRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const codeId = useId();
   const errorId = useId();
+  const passwordId = useId();
+  const passwordErrorId = useId();
 
-  const loadSetup = useCallback(async () => {
+  const loadSetup = useCallback(async (currentPassword?: string) => {
     const request = ++requestRef.current;
-    setSetup({ status: "loading" });
+    if (!currentPassword) setSetup({ status: "loading" });
     try {
-      const res = await api.post<SetupPayload>("/auth/2fa/setup");
+      const res = await api.post<SetupPayload>(
+        "/auth/2fa/setup",
+        currentPassword ? { current_password: currentPassword } : {},
+      );
       if (request !== requestRef.current) return;
       const qrCode = res.data?.qrCode ?? "";
       const secret = res.data?.secret ?? "";
       if (!qrCode || !secret) throw new Error("incomplete");
+      setPassword("");
       setSetup({ status: "ready", qrCode, secret });
     } catch (error) {
       if (request !== requestRef.current) return;
-      setSetup({ status: "error", message: apiErrorMessage(error, "We couldn't start two-factor setup. Try again.") });
+      const reauth = reauthKind(error);
+      if (reauth?.kind === "sign_in") {
+        setSetup({ status: "sign_in", message: reauth.message });
+      } else if (reauth) {
+        setSetup({ status: "password", message: reauth.failed ? reauth.message : null });
+      } else {
+        setSetup({ status: "error", message: apiErrorMessage(error, "We couldn't start two-factor setup. Try again.") });
+      }
     }
   }, []);
 
   useEffect(() => {
     if (!open) {
       requestRef.current += 1;
+      setPassword("");
       return;
     }
     setCode("");
@@ -80,7 +113,19 @@ export const TwoFactorSetupDialog: FC<TwoFactorSetupDialogProps> = ({ open, onOp
 
   useEffect(() => {
     if (setup.status === "ready") codeRef.current?.focus();
+    if (setup.status === "password") passwordRef.current?.focus();
   }, [setup.status]);
+
+  const handlePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!password || checkingPassword) return;
+    setCheckingPassword(true);
+    try {
+      await loadSetup(password);
+    } finally {
+      setCheckingPassword(false);
+    }
+  };
 
   const handleCopy = async () => {
     if (setup.status !== "ready") return;
@@ -121,6 +166,44 @@ export const TwoFactorSetupDialog: FC<TwoFactorSetupDialogProps> = ({ open, onOp
           </DialogDescription>
         </div>
 
+        {setup.status === "password" ? (
+          <form onSubmit={handlePassword} className="space-y-2 px-6 py-5" noValidate>
+            <label htmlFor={passwordId} className="text-[13px] font-semibold text-ink">Confirm your password</label>
+            <p className={ui.helper}>For your security, enter your current password before setting up two-factor authentication.</p>
+            <input
+              ref={passwordRef}
+              id={passwordId}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              disabled={checkingPassword}
+              aria-invalid={setup.message ? true : undefined}
+              aria-describedby={setup.message ? passwordErrorId : undefined}
+              onChange={(event) => { setPassword(event.target.value); if (setup.message) setSetup({ status: "password", message: null }); }}
+              className={cn(ui.input, "h-11")}
+            />
+            {setup.message ? (
+              <p id={passwordErrorId} role="alert" className={ui.fieldError}><AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />{setup.message}</p>
+            ) : null}
+            <div className="flex flex-col-reverse gap-2 pt-3 sm:flex-row sm:justify-end">
+              <button type="button" className={ui.secondaryButton} onClick={() => onOpenChange(false)} disabled={checkingPassword}>Cancel</button>
+              <button type="submit" className={ui.primaryButton} disabled={!password || checkingPassword}>
+                {checkingPassword ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                {checkingPassword ? "Checking" : "Continue"}
+              </button>
+            </div>
+          </form>
+        ) : setup.status === "sign_in" ? (
+          <div className="space-y-3 px-6 py-5">
+            <p className="text-[13px] leading-5 text-ink" role="status">{setup.message}</p>
+            <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+              <button type="button" className={ui.secondaryButton} onClick={() => onOpenChange(false)}>Cancel</button>
+              <button type="button" className={ui.primaryButton} onClick={() => { void performLogout(); }}>
+                <LogIn className="h-4 w-4" aria-hidden="true" /> Sign in again
+              </button>
+            </div>
+          </div>
+        ) : (
         <div className="space-y-5 px-6 py-5">
           <div>
             <p className="text-[13px] font-semibold text-ink">1. Scan this QR code</p>
@@ -191,6 +274,7 @@ export const TwoFactorSetupDialog: FC<TwoFactorSetupDialogProps> = ({ open, onOp
             </div>
           </form>
         </div>
+        )}
       </DialogContent>
     </Dialog>
   );

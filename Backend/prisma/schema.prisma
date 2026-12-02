@@ -149,8 +149,13 @@ model users {
   archived_at                DateTime?                    @db.Timestamptz(6)
   created_at                 DateTime?                    @default(now()) @db.Timestamptz(6)
   updated_at                 DateTime?                    @default(now()) @db.Timestamptz(6)
+  /// Keyed hash ("h1:<hmac>") of the pending 6-digit email code, never the code itself.
   verification_code          String?
   verification_expires_at    DateTime?                    @db.Timestamptz(6)
+  /// What the pending code may be used for: email_verification | password_reset.
+  verification_purpose       String?
+  /// Wrong guesses spent on the pending code; it is destroyed at 5.
+  verification_attempts      Int                          @default(0)
   two_factor_enabled         Boolean                      @default(false)
   two_factor_secret          String?
   two_factor_temp_secret     String?
@@ -928,6 +933,7 @@ model login_attempts {
 
   @@index([email], map: "idx_login_attempts_email")
   @@index([attempted_at], map: "idx_login_attempts_time")
+  @@index([email, attempted_at(sort: Desc)], map: "idx_login_attempts_email_time")
 }
 
 /// RBAC: maps users to organizations with a role and status.

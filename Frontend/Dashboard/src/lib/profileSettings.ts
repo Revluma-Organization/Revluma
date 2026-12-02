@@ -105,15 +105,15 @@ export interface PasswordRequirement {
 }
 
 /**
- * Mirrors validateChangePassword on the API: ≥ 8 chars with a lowercase,
- * uppercase, number and one of @ $ ! % * ? &.
+ * Mirrors Backend/src/utils/passwordPolicy.js: 8 to 128 characters with a
+ * lowercase, uppercase, number and any symbol.
  */
 export function passwordRequirements(password: string): PasswordRequirement[] {
   return [
-    { id: "length", label: "At least 8 characters", met: password.length >= 8 },
+    { id: "length", label: "8 to 128 characters", met: password.length >= 8 && password.length <= 128 },
     { id: "lower", label: "A lowercase letter", met: /[a-z]/.test(password) },
     { id: "upper", label: "An uppercase letter", met: /[A-Z]/.test(password) },
     { id: "number", label: "A number", met: /\d/.test(password) },
-    { id: "symbol", label: "One of @ $ ! % * ? &", met: /[@$!%*?&]/.test(password) },
+    { id: "symbol", label: "A symbol, such as # - @ or !", met: /[^A-Za-z0-9]/.test(password) },
   ];
 }

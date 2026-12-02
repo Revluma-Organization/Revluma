@@ -2,7 +2,7 @@
  * Production logout orchestrator.
  *
  * Flow:
- *  1. Best-effort server revoke (refresh token + cookie).
+ *  1. Best-effort server revoke (HttpOnly refresh cookie + access token).
  *  2. Clear all client auth storage.
  *  3. Clear TanStack Query caches.
  *  4. Sync logout across tabs.
@@ -18,7 +18,6 @@ import {
   broadcastLogout,
   clearAuthStorage,
   getAccessToken,
-  getRefreshToken,
   redirectToLogin,
 } from "./session";
 
@@ -45,10 +44,10 @@ function clearClientSession(): void {
 }
 
 async function revokeServerSession(allSessions: boolean, accessToken?: string): Promise<void> {
-  const refreshToken = getRefreshToken();
   const endpoint = allSessions ? "/auth/logout-all" : "/auth/logout";
   try {
-    await api.post(endpoint, { refresh_token: refreshToken }, { skipAuthRedirect: true, accessToken });
+    // The HttpOnly refresh cookie (and the access token) identify the session.
+    await api.post(endpoint, {}, { skipAuthRedirect: true, accessToken });
   } catch (err) {
     // Network / 401 / 404 — local clear still proceeds.
     const status = typeof err === "object" && err !== null && "status" in err

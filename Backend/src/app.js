@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
+const { allowedOriginsFor, isAllowedOrigin } = require('./utils/corsOrigins');
 
 const globalErrorHandler = require('./middlewares/globalHandler');
 const { apiLimiter } = require('./middlewares/rateLimiter');
@@ -67,26 +68,16 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// ── CORS — explicit allowlist only (no *.vercel.app wildcard)
-const allowedOrigins = [
-  process.env.FRONTEND_URL,
-  'http://localhost:8080',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  // revluma.com is owned by an unrelated third party: never allow it.
-  'https://getrevluma.com',
-  'https://www.getrevluma.com',
-  'https://revluma.vercel.app',
-  'https://revluma-git-main-revluma-organization.vercel.app',
-  // Exact URL for *this* Vercel deployment only (not any *.vercel.app subdomain)
-  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
-].filter(Boolean);
+// ── CORS — explicit allowlist of origins Revluma controls (utils/corsOrigins).
+// Any listed origin can read credentialed responses, so nothing claimable by a
+// third party (foreign *.vercel.app aliases, localhost in production) belongs here.
+const allowedOrigins = allowedOriginsFor(process.env);
 
 app.use(cors({
   origin: function (origin, callback) {
     // Allow requests with no origin (Postman, mobile apps, curl, same-origin)
     if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin)) {
+    if (isAllowedOrigin(origin, allowedOrigins)) {
       return callback(null, true);
     }
     const error = new Error('CORS: origin not allowed');

@@ -76,7 +76,7 @@ const controller = load('../authController.js', {
   '../utils/appleIdentity': apple,
   '../services/sessionSecurity': fakeSessionSecurityModule(),
 });
-function response() { return { statusCode: 200, body: null, headers: {}, set(k, v) { this.headers[k] = v; return this; }, cookie() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
+function response() { return { statusCode: 200, body: null, headers: {}, set(k, v) { this.headers[k] = v; return this; }, cookie() {}, clearCookie() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } }; }
 async function call(method, body, user) {
   const res = response(); let error;
   await controller[method]({ headers: {}, body, user }, res, (failure) => { error = failure; });
@@ -167,7 +167,7 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal(res.body.code, 'APPLE_EMAIL_REQUIRED');
 
     // ── Existing password account: linking requires a signed-in session.
-    users.push({ id: 'pw-user', email: 'owner@example.test', status: 'active', password_hash: 'hash', apple_id: null });
+    users.push({ id: 'pw-user', email: 'owner@example.test', status: 'active', email_verified: true, password_hash: 'hash', apple_id: null });
     memberships.push({ user_id: 'pw-user', organization_id: 'org-pw', role: 'owner', status: 'active' });
     const ownerToken = () => token({ sub: 'apple-sub-owner', email: 'Owner@Example.test' });
     res = await call('appleLogin', { id_token: ownerToken(), nonce: RAW_NONCE, terms_agreed: true });

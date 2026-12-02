@@ -18,10 +18,11 @@ describe("auth session helpers", () => {
     vi.restoreAllMocks();
   });
 
-  it("stores and reads refresh tokens", () => {
+  it("never keeps a refresh token in script-readable storage", () => {
+    // The refresh token is cookie-only: nothing is ever stored, and legacy copies are removed.
+    localStorage.setItem("revluma_refresh_token", "legacy-copy");
     storeRefreshToken("refresh-abc");
-    expect(getRefreshToken()).toBe("refresh-abc");
-    storeRefreshToken(null);
+    expect(localStorage.getItem("revluma_refresh_token")).toBeNull();
     expect(getRefreshToken()).toBeNull();
   });
 

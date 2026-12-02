@@ -125,7 +125,10 @@ function getStateContext(state, signedCookies = {}, cookies = {}) {
 }
 
 function isStateAccepted(storedState, incomingState) {
-  return Boolean(storedState && incomingState && storedState === incomingState);
+  if (typeof storedState !== 'string' || typeof incomingState !== 'string' || !storedState || !incomingState) return false;
+  // Constant-time: hashing first equalises lengths.
+  const digest = (value) => require('crypto').createHash('sha256').update(value).digest();
+  return require('crypto').timingSafeEqual(digest(storedState), digest(incomingState));
 }
 
 /*** Validate Shopify shop domain Example: mystore.myshopify.com*/

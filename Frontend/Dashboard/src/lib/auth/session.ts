@@ -36,28 +36,24 @@ export function clearAuthStorage(): void {
   }
 }
 
-/** Persist refresh token for server-side revocation on logout. */
-export function storeRefreshToken(token: string | null | undefined): void {
-  try {
-    if (token) {
-      localStorage.setItem("revluma_refresh_token", token);
-    } else {
-      localStorage.removeItem("revluma_refresh_token");
+/**
+ * The refresh token lives only in the HttpOnly cookie the API sets; scripts
+ * can never read it, so an XSS bug cannot steal a long-lived credential.
+ * Older releases kept a copy in storage: this removes it and stores nothing.
+ */
+export function storeRefreshToken(_token?: string | null): void {
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      storage.removeItem("revluma_refresh_token");
+    } catch {
+      // Storage may be unavailable (private mode / iframe restrictions).
     }
-  } catch {
-    // ignore
   }
 }
 
-export function getRefreshToken(): string | null {
-  try {
-    return (
-      localStorage.getItem("revluma_refresh_token") ||
-      sessionStorage.getItem("revluma_refresh_token")
-    );
-  } catch {
-    return null;
-  }
+/** Always null: the refresh token is never available to scripts. */
+export function getRefreshToken(): null {
+  return null;
 }
 
 /**

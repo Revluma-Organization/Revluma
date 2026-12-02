@@ -8,10 +8,16 @@ const adminSyncCoverageController = require('../controller/adminSyncCoverageCont
 const adminUniversalCoverageController = require('../controller/adminUniversalCoverageController');
 const adminSchemaDriftController = require('../controller/adminSchemaDriftController');
 const adminReconciliationController = require('../controller/adminReconciliationController');
-const { requireAdminKey } = require('../middlewares/adminAuth');
+const { requireAdminKey, requireRootAdmin, requireAdminScope } = require('../middlewares/adminAuth');
+const { adminLimiter } = require('../middlewares/rateLimiter');
 
-// All admin routes require a valid admin key
-router.use(requireAdminKey);
+// All admin routes require a valid admin key; failed checks are rate limited.
+router.use(adminLimiter, requireAdminKey);
+
+// Key management is root-only: a scoped key can never mint a broader key.
+router.use('/keys', requireRootAdmin);
+// Everything else here is read-only diagnostics.
+router.use('/shopify', requireAdminScope('read'));
 
 // ─── API Keys ────────────────────────────────────────────────────────────────
 

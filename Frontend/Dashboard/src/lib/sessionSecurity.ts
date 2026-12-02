@@ -242,6 +242,10 @@ export function describeEvent(event: SecurityEvent): EventDescription {
       return { title: `Account secured from an email link, ${plural(m.count, "session", "sessions")} ended`, tone: "positive" };
     case "refresh_token_reuse":
       return { title: "A session was ended because its sign-in token was reused", tone: "danger" };
+    case "account_claimed":
+      return { title: "Email confirmed by Google or Apple, an unverified password was removed", tone: "positive" };
+    case "google_linked":
+      return { title: "Google sign-in linked", tone: "positive" };
     default:
       return { title: "Security event", tone: "neutral" };
   }
