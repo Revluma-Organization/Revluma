@@ -1,0 +1,41 @@
+name: Wake backend after nightly nap
+
+# Render free plan (750 instance hours a month per workspace). The backend
+# skips its own keep-alive ping during a short nightly nap that ends at
+# 05:30 UTC (Backend/src/utils/keepAlive.js), so Render puts it to sleep and
+# the saved hours go to the on-demand Python service. A sleeping service
+# cannot wake itself, so this wakes it. Two runs because GitHub can delay or
+# drop scheduled runs. Free for this public repository.
+# See deploy/render-free-tier.md.
+
+on:
+  schedule:
+    - cron: "31 5 * * *"
+    - cron: "47 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-wake
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    name: Wake Render backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Request /health until it answers
+        env:
+          BACKEND_URL: https://revluma-backend-lqve.onrender.com
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 40 "$BACKEND_URL/health" || true)
+            echo "attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 15
+          done
+          echo "::warning::Backend did not answer /health after 8 attempts"
+          exit 1

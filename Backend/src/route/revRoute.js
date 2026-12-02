@@ -21,6 +21,15 @@ const router     = express.Router();
 
 const { authenticateToken } = require('../middlewares/authMiddleware');
 const revController          = require('../controller/revController');
+const pythonPresence         = require('../services/pythonPresence');
+
+// Opening Rev loads the conversation list first. When Python runs on demand
+// (Render free plan) this starts waking it in the background, so it is
+// usually up by the time the merchant has typed a question. Never blocks.
+function prewarmPython(req, res, next) {
+  try { pythonPresence.prewarm(); } catch { /* never block the page */ }
+  next();
+}
 
 // ── Rate limiter: chat endpoint ───────────────────────────────────────────────
 // 30 messages per minute per IP — enough for active merchant usage,
@@ -158,7 +167,7 @@ router.get('/evidence/:id',               authenticateToken,               revCo
 router.get('/tools',                      authenticateToken,               revController.getToolCatalog);
 
 // Conversation history — sidebar list
-router.get('/conversations',              authenticateToken,               revController.getConversations);
+router.get('/conversations',              authenticateToken, prewarmPython, revController.getConversations);
 
 // Full conversation thread
 router.get('/conversation/:id',           authenticateToken,               revController.getConversation);

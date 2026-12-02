@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
 const { rfmSync } = require('./mlService');
+const { runInBackground } = require('./pythonPresence');
 const { lastCheckoutActivity, nextCheckoutStatus } = require('./checkoutInactivity');
 const { shopifyNetOrderTotal, shopifyRefundedAmount } = require('./shopifyOrderFinancials');
 const {
@@ -963,10 +964,12 @@ async function processCommerceWebhook({ provider, store, topic, payload, occurre
     } else {
       logger.info('order_enrichment_webhook_skipped', { store_id: store.id, reason: 'no_resolvable_order_gid' });
     }
-    const rfm = await rfmSync({
+    // Background work: RFM is deferrable and must not wake an on-demand
+    // Python service (pythonPresence.js); it runs on the next sync instead.
+    const rfm = await runInBackground('commerce-webhook-rfm', () => rfmSync({
       storeId: store.id,
       correlationId: `commerce-webhook-${store.id}-${order.id}`,
-    });
+    }));
     if (!rfm.success) logger.warn('commerce_rfm_sync_deferred', { store_id: store.id, code: rfm.error?.code });
     return { action: 'order_upserted', orderId: order.id };
   }

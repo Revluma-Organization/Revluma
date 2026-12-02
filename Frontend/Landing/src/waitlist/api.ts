@@ -95,8 +95,9 @@ export async function request(method: string, action: string, body?: unknown, op
 const application = (json: Record<string, unknown>) => ((json.data as { application?: Application | null })?.application ?? null) as Application | null;
 
 export const waitlistApi = {
+  /** Retries cover a backend cold start (about a minute on Render free). */
   async resume() {
-    return application(await request("GET", "resume", undefined, { retries: 2 }));
+    return application(await request("GET", "resume", undefined, { retries: 5 }));
   },
   /** First save. The key makes a retried or doubled request return the same application. */
   async start(payload: Record<string, unknown>, idempotencyKey: string) {

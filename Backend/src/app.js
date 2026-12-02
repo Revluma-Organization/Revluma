@@ -33,6 +33,7 @@ const { prisma } = require('./configs/database');
 const { isRedisReady, isRedisConfigured } = require('./configs/redis');
 const { BUSINESS_STATE_JOB } = require('./services/schedulerLocks');
 const { checkPythonHealth } = require('./services/mlService');
+const { snapshot: pythonPresenceSnapshot } = require('./services/pythonPresence');
 
 // Build marker for deploy verification: the commit this Node process is
 // actually running. Best effort — falls back to 'unknown' when the runtime
@@ -160,7 +161,9 @@ app.get('/ready', async (req, res) => {
   } catch {
     databaseReady = false;
   }
-  const python = await checkPythonHealth();
+  // wake:false: a readiness probe must not keep an on-demand Python awake.
+  const python = await checkPythonHealth({ wake: false });
+  const pythonOk = python.healthy || python.sleeping === true;
 
   // Scheduler heartbeat. A silently skipped job is indistinguishable from a
   // healthy idle one in application logs, so the last claim is surfaced here and
@@ -209,11 +212,13 @@ app.get('/ready', async (req, res) => {
     automationConfigMissing.length === 0 &&
     redisConfigured &&
     isRedisReady();
-  const ready = databaseReady && python.healthy && (!automationEnabled || automationReady);
+  const ready = databaseReady && pythonOk && (!automationEnabled || automationReady);
   return res.status(ready ? 200 : 503).json({
     status: ready ? 'ready' : 'not_ready',
     database_ready: databaseReady,
     python_ready: python.healthy,
+    python_sleeping: python.sleeping === true,
+    python_presence: pythonPresenceSnapshot(),
     python_model_status: python.modelStatus || null,
     python_models_missing: python.modelsMissing || [],
     python_version: python.version || null,

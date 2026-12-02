@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Info, LockKeyhole, RotateCw, TriangleAlert } from "lucide-react";
 import revlumaLogo from "@/assets/revluma-icon.png";
 import { MONTHLY_ORDERS, labelOf, normaliseShopifyUrl } from "./schema";
@@ -43,11 +43,26 @@ function Notice({ state }: { state: ApplicationState }) {
   );
 }
 
+/**
+ * The backend can be asleep for a short nightly window (Render free plan), and
+ * the first request then takes up to a minute. Say so instead of looking stuck.
+ */
+function SlowLoadHint() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  if (!slow) return null;
+  return <p className="wl-skeleton__hint">Starting up. This can take up to a minute, please keep this page open.</p>;
+}
+
 function Panel({ state }: { state: ApplicationState }) {
   if (state.view === "loading") {
     return (
       <div className="wl-step wl-skeleton" aria-busy="true" aria-live="polite">
         <span className="wl-sr">Loading your application</span>
+        <SlowLoadHint />
         <i style={{ width: "28%" }} />
         <i style={{ width: "62%", height: 28 }} />
         <i style={{ width: "88%" }} />

@@ -37,6 +37,7 @@ const { validateRecommendationBoundary } = require('./revRecommendations');
 const {
   TIMEOUT_POLICY_MS, safeId, safeFailure, normalizePythonFailure,
 } = require('./revFailureContract');
+const pythonPresence = require('./pythonPresence');
 
 const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL;
 const ML_INTERNAL_KEY = process.env.ML_INTERNAL_KEY;
@@ -85,7 +86,39 @@ const ML_ERRORS = {
   INVALID_RESPONSE: 'INTELLIGENCE_INVALID_RESPONSE',
   AUTH_FAILED: 'INTELLIGENCE_AUTH_FAILED',
   INVALID_REQUEST: 'INTELLIGENCE_INVALID_REQUEST',
+  // Python is asleep (Render free plan, on demand mode) and this was
+  // background work, which must not wake it. Not a failure: retry later.
+  SLEEPING: 'INTELLIGENCE_SLEEPING',
 };
+
+/**
+ * Python on demand gate. Background work (scheduler passes, webhooks) never
+ * wakes a sleeping Python service; a person using Rev does, and waits for one
+ * shared wake-up call instead of getting a cold-start error.
+ * Returns null to proceed, or the "sleeping" result to hand back.
+ */
+async function pythonPresenceGate({ correlationId, executionId }) {
+  if (!pythonPresence.isOnDemand()) return null;
+  if (pythonPresence.isBackgroundContext()) {
+    // Only real use opens the window. Background calls refresh "last contact"
+    // too, so letting them through on contact alone would keep Python awake
+    // forever on the scheduler's own traffic.
+    if (pythonPresence.backgroundPythonAllowed()) return null;
+    return {
+      success: false,
+      skipped: true,
+      correlationId,
+      executionId,
+      error: {
+        code: ML_ERRORS.SLEEPING,
+        message: 'Intelligence service is asleep; background work will run when it is next in use.',
+      },
+    };
+  }
+  pythonPresence.markInteractiveUse();
+  await pythonPresence.ensureAwake({ pythonUrl: PYTHON_SERVICE_URL });
+  return null;
+}
 
 /* -------------------------------------------------------------------------- */
 /* ORCHESTRATOR CONTRACT                                                      */
@@ -279,6 +312,11 @@ async function pythonRequest({
     };
   }
 
+  const asleep = await pythonPresenceGate({
+    correlationId: requestCorrelationId, executionId: requestExecutionId,
+  });
+  if (asleep) return asleep;
+
   try {
     const response = await axios({
       method,
@@ -300,6 +338,7 @@ async function pythonRequest({
     });
 
     const latencyMs = Date.now() - startTime;
+    pythonPresence.markContact();
 
     logger.info(
       {
@@ -1386,12 +1425,23 @@ async function runIntelligenceAutomation({ correlationId }) {
 /* PYTHON HEALTH                                                              */
 /* -------------------------------------------------------------------------- */
 
-async function checkPythonHealth() {
+async function checkPythonHealth({ wake = true } = {}) {
   if (!PYTHON_SERVICE_URL) {
     return {
       healthy: false,
       reason:
         'PYTHON_SERVICE_URL not set',
+    };
+  }
+
+  // Readiness probes and monitors must not wake an on-demand Python service:
+  // probing it every few minutes would keep it running around the clock.
+  if (!wake && pythonPresence.isOnDemand() && !pythonPresence.isKnownAwake()) {
+    return {
+      healthy: false,
+      sleeping: true,
+      reason: 'asleep_on_demand',
+      presence: pythonPresence.snapshot(),
     };
   }
 
@@ -1407,6 +1457,7 @@ async function checkPythonHealth() {
         }
       );
 
+    pythonPresence.markContact();
     const data = response.data;
     const allowedStatuses = new Set(
       String(process.env.PYTHON_ALLOWED_MODEL_STATUSES || 'ready,beta_ready')
@@ -1848,6 +1899,10 @@ async function streamInvestigation({
       },
     };
   }
+  const asleep = await pythonPresenceGate({
+    correlationId: requestCorrelationId, executionId: requestExecutionId,
+  });
+  if (asleep) return asleep;
   const startedAt = Date.now();
   const timeoutSignal = AbortSignal.timeout(STREAM_TIMEOUT_MS);
   const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
@@ -1905,6 +1960,7 @@ async function streamInvestigation({
     };
   }
 
+  pythonPresence.markContact();
   if (response.status === 401 || response.status === 403) {
     return { success: false, error: { code: ML_ERRORS.AUTH_FAILED,
       failure: safeFailure('authorization_failed', 'node_python_stream', { correlationId: requestCorrelationId, executionId: requestExecutionId }),

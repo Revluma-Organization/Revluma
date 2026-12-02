@@ -1,6 +1,6 @@
 # Revluma Python intelligence service.
-# Build context is this python/ folder. Used by the free Koyeb deployment
-# (deploy/koyeb-python/README.md); works on any Docker host.
+# Build context is this python/ folder. Production runs on Render (see
+# deploy/render-free-tier.md); this image works on any Docker host.
 FROM python:3.11.9-slim
 
 # lightgbm and xgboost need OpenMP at runtime.
