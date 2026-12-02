@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const { isFirstPartyApiHost, requestHostname } = require("./publicApiHost");
 
 function getShopifyApiVersion() {
   const now = new Date();
@@ -155,8 +156,22 @@ const generateState = (userId) => {
  * being requested. Only read scopes may ever be added here; anything else is
  * a programming error and is refused rather than sent to Shopify.
  */
-const buildInstallUrl = ({ shop, state, scopePlan = null }) => {
-  const { apiKey, redirectUri } = getShopifyOAuthConfig();
+/**
+ * Shopify must send the merchant back to the hostname that set the OAuth
+ * state cookies, or the callback cannot read them. A connect started through
+ * the first-party API domain returns there; anything else uses the
+ * configured SHOPIFY_REDIRECT_URI. Both must be in the app's allowed
+ * redirection URLs.
+ */
+function redirectUriForRequest(configuredRedirectUri, req) {
+  if (!req || !isFirstPartyApiHost(req)) return configuredRedirectUri;
+  const configured = new URL(configuredRedirectUri);
+  return `https://${requestHostname(req)}${configured.pathname}`;
+}
+
+const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
+  const { apiKey, redirectUri: configuredRedirectUri } = getShopifyOAuthConfig();
+  const redirectUri = redirectUriForRequest(configuredRedirectUri, req);
   const configuredScopes = String(process.env.SHOPIFY_SCOPES || '')
     .split(',')
     .map((scope) => scope.trim())
@@ -242,5 +257,6 @@ module.exports = {
   getShopifyApiVersion,
   getShopifyOAuthConfig,
   buildInstallUrl,
+  redirectUriForRequest,
   verifyHmac,
 };

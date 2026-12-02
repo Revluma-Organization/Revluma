@@ -160,6 +160,7 @@ exports.installShopify = async (req, res, next) => {
       shop: normalizedShop,
       state,
       scopePlan,
+      req,
     });
     if (mode === 'reauthorize') {
       logger.info('shopify_reauthorization_started', {

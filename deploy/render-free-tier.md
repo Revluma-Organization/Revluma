@@ -4,7 +4,7 @@ Both services run on Render's free plan in one workspace:
 
 | Service | URL |
 |---|---|
-| Revluma-backend (Node) | https://revluma-backend-lqve.onrender.com |
+| Revluma-backend (Node) | https://api.getrevluma.com (app traffic, see api-custom-domain.md) and https://revluma-backend-lqve.onrender.com |
 | Revluma-Python (FastAPI) | https://revluma-python-swwk.onrender.com |
 
 Render Free gives **750 instance hours per workspace per month**. When they run

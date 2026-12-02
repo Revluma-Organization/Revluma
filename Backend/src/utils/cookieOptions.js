@@ -1,3 +1,5 @@
+const { isFirstPartyApiHost } = require('./publicApiHost');
+
 function isProductionLikeEnvironment(env = process.env) {
   if (!env) return false;
 
@@ -23,10 +25,15 @@ function buildCookieOptions(req, overrides = {}) {
     FORWARDED_PROTO: req.headers['x-forwarded-proto'] || req.headers['X-Forwarded-Proto'],
   } : process.env);
 
+  // Through api.getrevluma.com the API is the same site as the app, so its
+  // cookies are first-party and Lax is enough (and stricter). Through the
+  // onrender.com hostname the cookie is cross-site and needs SameSite=None.
+  const sameSite = secure && !isFirstPartyApiHost(req) ? 'none' : 'lax';
+
   return {
     httpOnly: true,
     secure,
-    sameSite: secure ? 'none' : 'lax',
+    sameSite,
     path: '/',
     ...overrides,
   };
