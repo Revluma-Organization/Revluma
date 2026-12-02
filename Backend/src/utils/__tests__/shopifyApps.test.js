@@ -64,6 +64,13 @@ const pilotUrl = new URL(buildInstallUrl({ shop: PILOT.shop, state: 'state-1' })
 assert.strictEqual(pilotUrl.hostname, PILOT.shop);
 assert.strictEqual(pilotUrl.searchParams.get('client_id'), PILOT.apiKey);
 assert.strictEqual(pilotUrl.searchParams.get('redirect_uri'), process.env.SHOPIFY_REDIRECT_URI);
+process.env.SHOPIFY_SCOPES = 'read_checkouts,write_discounts,read_reports';
+const pilotScopes = new URL(buildInstallUrl({ shop: PILOT.shop, state: 'state-1' })).searchParams.get('scope').split(',');
+assert.ok(pilotScopes.includes('read_checkouts') && pilotScopes.includes('read_orders'));
+assert.ok(pilotScopes.every((scope) => scope.startsWith('read_')), 'pilot apps request read scopes only');
+const mainScopes = new URL(buildInstallUrl({ shop: 'other-store.myshopify.com', state: 'state-2' })).searchParams.get('scope').split(',');
+assert.ok(mainScopes.includes('write_discounts'), 'main app scopes are unchanged');
+delete process.env.SHOPIFY_SCOPES;
 const mainUrl = new URL(buildInstallUrl({ shop: 'other-store.myshopify.com', state: 'state-2' }));
 assert.strictEqual(mainUrl.searchParams.get('client_id'), process.env.SHOPIFY_API_KEY);
 

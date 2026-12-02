@@ -36,8 +36,10 @@ app:
    - **Allowed redirection URLs:**
      - `https://api.getrevluma.com/api/v1/shopify/callback`
      - `https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback`
-   - **Access scopes:** the same list as the main app. Open the main app's
-     active version and copy its scopes exactly.
+   - **Access scopes:** the main app's **read** scopes only (open the main
+     app's active version and copy every scope that starts with `read_`).
+     Leave out `write_discounts`: the backend requests read scopes only for
+     pilot stores, so a pilot connection is strictly read-only.
    - **Compliance webhooks:**
      - Customer data request: `https://api.getrevluma.com/api/v1/webhooks/shopify/customers/data_request`
      - Customer data erasure: `https://api.getrevluma.com/api/v1/webhooks/shopify/customers/redact`
