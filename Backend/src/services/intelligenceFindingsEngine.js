@@ -22,6 +22,7 @@ const TYPES = Object.freeze({
   INVENTORY_STOCKOUTS: 'inventory_stockouts',
   UNFULFILLED_ORDERS_BACKLOG: 'unfulfilled_orders_backlog',
   NO_STOREFRONT_EVENTS: 'no_storefront_events',
+  ACTIVE_PRODUCTS_ZERO_PRICE: 'active_products_zero_price',
 });
 
 const EVALUATION_STATES = Object.freeze({
@@ -332,31 +333,97 @@ function detectOpenAbandonedCheckouts({ scope, evidence }) {
   return item;
 }
 
+const plural = (count, one, many) => (count === 1 ? one : many);
+const nonNegativeInt = value => Number.isInteger(value) && value >= 0;
+
+// Stockout methodology v2: only tracked, shippable inventory items on variants of
+// active products, at active locations, are counted. Untracked items (stock not
+// managed in Shopify, e.g. print-on-demand) and non-shipping items (digital
+// formats) cannot run out of physical stock, so counting them overstates risk.
+const INVENTORY_STOCKOUT_METHOD = 'tracked_physical_active_v2';
+
 function detectInventoryStockouts({ scope, evidence }) {
   if (!scope?.organizationId || !scope?.storeId || !evidence ||
       evidence.verified !== true || evidence.complete !== true ||
+      evidence.methodology !== INVENTORY_STOCKOUT_METHOD ||
+      !Number.isInteger(evidence.outOfStockVariantsCount) || evidence.outOfStockVariantsCount < 1 ||
+      !Number.isInteger(evidence.trackedPhysicalVariantsCount) ||
+      evidence.trackedPhysicalVariantsCount < evidence.outOfStockVariantsCount ||
+      !Number.isInteger(evidence.affectedProductsCount) || evidence.affectedProductsCount < 1 ||
       !Number.isInteger(evidence.zeroStockCount) || evidence.zeroStockCount < 1 ||
-      !Number.isInteger(evidence.totalLevelsCount) || evidence.totalLevelsCount < 1 ||
+      !Number.isInteger(evidence.totalLevelsCount) || evidence.totalLevelsCount < evidence.zeroStockCount ||
       !iso(evidence.observed_at)) return null;
-  const zeroCount = evidence.zeroStockCount;
-  const totalCount = evidence.totalLevelsCount;
-  const ratio = zeroCount / totalCount;
-  const severity = zeroCount >= 5 || ratio >= 0.2 ? 'high' : 'medium';
+  const variants = evidence.outOfStockVariantsCount;
+  const tracked = evidence.trackedPhysicalVariantsCount;
+  const products = evidence.affectedProductsCount;
+  const ratio = variants / tracked;
+  const severity = variants >= 10 || ratio >= 0.25 ? 'high' : variants >= 3 || ratio >= 0.05 ? 'medium' : 'low';
+  const excluded = [
+    nonNegativeInt(evidence.excludedUntrackedLevelsCount) && evidence.excludedUntrackedLevelsCount > 0
+      ? `${evidence.excludedUntrackedLevelsCount} untracked` : null,
+    nonNegativeInt(evidence.excludedNonShippingLevelsCount) && evidence.excludedNonShippingLevelsCount > 0
+      ? `${evidence.excludedNonShippingLevelsCount} non-shipping (digital)` : null,
+    nonNegativeInt(evidence.excludedInactiveLevelsCount) && evidence.excludedInactiveLevelsCount > 0
+      ? `${evidence.excludedInactiveLevelsCount} inactive-product or inactive-location` : null,
+  ].filter(Boolean);
+  const exclusionNote = excluded.length
+    ? ` Not counted: ${excluded.join(', ')} inventory levels, which are outside this physical stock check.`
+    : '';
   const item = finding(
     TYPES.INVENTORY_STOCKOUTS,
     scope,
     severity,
-    `${zeroCount} inventory ${zeroCount === 1 ? 'level shows' : 'levels show'} zero available stock`,
-    `Current synchronized inventory snapshots record ${zeroCount} of ${totalCount} tracked inventory levels at zero or below available units. This reflects the latest stock snapshot only and does not assert historical stockouts or estimate missed demand.`,
+    `${variants} physical ${plural(variants, 'variant', 'variants')} on ${products} active ${plural(products, 'product', 'products')} ${plural(variants, 'has', 'have')} no available stock`,
+    `Current synchronized inventory shows ${variants} of ${tracked} tracked, shippable ${plural(tracked, 'variant', 'variants')} on active products with zero or fewer available units at every active location.${exclusionNote} This reflects the latest stock snapshot only and does not assert how long items have been out of stock or estimate missed demand.`,
     { ...evidence, source: 'inventory_levels', storeId: scope.storeId },
     {
-      label: 'Review zero-stock inventory',
+      label: 'Review out-of-stock variants',
       route: '/dashboard/rev-intell',
-      guidance: 'Audit zero-stock SKUs in Shopify Admin (Products -> Inventory) to confirm whether active listings need replenishment, incoming transfers, or archiving.',
-      measurement: 'Track the count of zero-stock inventory levels after replenishment updates synchronize.',
+      guidance: 'Open Shopify Admin (Products -> Inventory), filter to the affected variants, and decide whether each needs replenishment, an incoming transfer, a continue-selling-when-out-of-stock setting, or archiving.',
+      measurement: 'Track the count of out-of-stock tracked physical variants after inventory updates synchronize.',
     }
   );
   item.dedupe_key = `${TYPES.INVENTORY_STOCKOUTS}:${scope.storeId}:current`;
+  return item;
+}
+
+function detectActiveProductsZeroPrice({ scope, evidence }) {
+  if (!scope?.organizationId || !scope?.storeId || !evidence ||
+      evidence.verified !== true || evidence.complete !== true ||
+      !Number.isInteger(evidence.zeroPriceProductsCount) || evidence.zeroPriceProductsCount < 1 ||
+      !Number.isInteger(evidence.zeroPriceVariantsCount) || evidence.zeroPriceVariantsCount < evidence.zeroPriceProductsCount ||
+      !nonNegativeInt(evidence.purchasableZeroPriceVariantsCount) ||
+      evidence.purchasableZeroPriceVariantsCount > evidence.zeroPriceVariantsCount ||
+      !nonNegativeInt(evidence.physicalPurchasableZeroPriceVariantsCount) ||
+      evidence.physicalPurchasableZeroPriceVariantsCount > evidence.purchasableZeroPriceVariantsCount ||
+      !iso(evidence.observed_at)) return null;
+  const products = evidence.zeroPriceProductsCount;
+  const variants = evidence.zeroPriceVariantsCount;
+  const purchasable = evidence.purchasableZeroPriceVariantsCount;
+  const physical = evidence.physicalPurchasableZeroPriceVariantsCount;
+  const severity = physical > 0 ? 'high' : purchasable > 0 ? 'medium' : 'low';
+  const names = Array.isArray(evidence.zeroPriceProducts)
+    ? evidence.zeroPriceProducts.map(p => (p && typeof p.name === 'string' ? p.name.trim() : '')).filter(Boolean)
+    : [];
+  const named = products === 1 && names.length === 1 ? ` (${names[0].slice(0, 120)})` : '';
+  const purchasableNote = purchasable > 0
+    ? ` ${purchasable} of these ${plural(purchasable, 'variant is', 'variants are')} marked available for sale${physical > 0 ? `, including ${physical} that ${plural(physical, 'requires', 'require')} shipping` : ''}, so shoppers may be able to check out without paying for ${plural(purchasable, 'it', 'them')}.`
+    : ' None of these variants are currently marked available for sale.';
+  const item = finding(
+    TYPES.ACTIVE_PRODUCTS_ZERO_PRICE,
+    scope,
+    severity,
+    `${products} active ${plural(products, 'product has', 'products have')} ${variants} ${plural(variants, 'variant', 'variants')} priced at zero`,
+    `Synchronized catalog records show ${variants} ${plural(variants, 'variant', 'variants')} with a price of 0 on ${products} active ${plural(products, 'product', 'products')}${named}.${purchasableNote} A zero price can be intentional, such as a free sample, gift, or lead magnet, so confirm the intended price before editing anything.`,
+    { ...evidence, source: 'product_variants', storeId: scope.storeId },
+    {
+      label: 'Review zero-priced variants',
+      route: '/dashboard/rev-intell',
+      guidance: 'Open each listed product in Shopify Admin (Products), check the price of every variant, and set the intended price or record that the zero price is deliberate.',
+      measurement: 'Confirm the count of zero-priced variants on active products after catalog updates synchronize.',
+    }
+  );
+  item.dedupe_key = `${TYPES.ACTIVE_PRODUCTS_ZERO_PRICE}:${scope.storeId}:current`;
   return item;
 }
 
@@ -433,7 +500,9 @@ module.exports = {
   detectNoRecordedTraffic,
   detectTrafficWithoutOrders,
   detectOpenAbandonedCheckouts,
+  INVENTORY_STOCKOUT_METHOD,
   detectInventoryStockouts,
+  detectActiveProductsZeroPrice,
   detectUnfulfilledOrdersBacklog,
   detectNoStorefrontEvents,
   prioritizeFindings,

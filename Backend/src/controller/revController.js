@@ -1555,6 +1555,7 @@ exports.getIntelligenceFinding = async (req, res, next) => {
       : finding.type === 'storefront_domain_unconfigured' ? 'store_domains'
       : finding.type === 'abandoned_checkouts_open' ? 'abandoned_checkouts'
       : finding.type === 'inventory_stockouts' ? 'inventory'
+      : finding.type === 'active_products_zero_price' ? 'products'
       : (finding.type === 'integration_failure' || finding.type === 'no_storefront_events') ? null
       : 'orders';
     if (syncDomain) {

@@ -15,8 +15,10 @@ const {
   detectTrafficWithoutOrders,
   detectOpenAbandonedCheckouts,
   detectInventoryStockouts,
+  detectActiveProductsZeroPrice,
   detectUnfulfilledOrdersBacklog,
   prioritizeFindings,
+  INVENTORY_STOCKOUT_METHOD,
 } = require('./intelligenceFindingsEngine');
 
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
@@ -383,7 +385,7 @@ function buildSignalEvaluationSummary({
   // 5. Product & inventory
   const inventoryCheck = domainFreshness(byDomain.get('inventory'), now);
   const productsCheck = domainFreshness(byDomain.get('products'), now);
-  const inventoryFindings = [TYPES.INVENTORY_STOCKOUTS, TYPES.PRODUCTS_UNPUBLISHED_OR_UNAVAILABLE].filter(t => findingTypes.has(t));
+  const inventoryFindings = [TYPES.INVENTORY_STOCKOUTS, TYPES.ACTIVE_PRODUCTS_ZERO_PRICE, TYPES.PRODUCTS_UNPUBLISHED_OR_UNAVAILABLE].filter(t => findingTypes.has(t));
   if (inventoryFindings.length > 0) {
     signals.push({
       id: 'product_inventory',
@@ -393,7 +395,7 @@ function buildSignalEvaluationSummary({
       finding_types: inventoryFindings,
       source: 'products, inventory_levels',
       last_evaluated_at: inventoryCheck.syncedAt || productsCheck.syncedAt || evaluatedAtIso,
-      reason: 'Verified inventory stockout or catalog availability issue detected.',
+      reason: 'Verified inventory stockout, zero-price, or catalog availability issue detected.',
     });
   } else if (inventoryCheck.state === EVALUATION_STATES.EVALUATION_FAILED || productsCheck.state === EVALUATION_STATES.EVALUATION_FAILED) {
     signals.push({
@@ -426,7 +428,7 @@ function buildSignalEvaluationSummary({
       finding_types: [],
       source: 'products, inventory_levels',
       last_evaluated_at: inventoryCheck.syncedAt || productsCheck.syncedAt,
-      reason: 'Product catalog and inventory levels evaluated with no zero-stock alerts.',
+      reason: 'Product catalog, pricing, and tracked physical inventory evaluated with no alerts.',
     });
   } else {
     signals.push({
@@ -514,6 +516,159 @@ function buildSignalEvaluationSummary({
  * categories. Never fabricates zero traffic when analytics failed or is
  * unavailable, and never emits findings from stale or unverified records.
  */
+const IN_CHUNK = 5000; // keep IN (...) lists well under the Postgres bind-parameter limit
+const SAMPLE_PRODUCTS = 10;
+const modelReady = (prisma, model) => Boolean(prisma?.[model] && typeof prisma[model].findMany === 'function');
+
+async function findManyIn(prisma, model, field, values, args) {
+  const rows = [];
+  const unique = [...new Set(values.filter(v => typeof v === 'string' && v))];
+  for (let i = 0; i < unique.length; i += IN_CHUNK) {
+    const where = { ...args.where, [field]: { in: unique.slice(i, i + IN_CHUNK) } };
+    rows.push(...await prisma[model].findMany({ ...args, where }));
+  }
+  return rows;
+}
+
+const productSample = (counts, names) => [...counts.entries()]
+  .sort((a, b) => b[1] - a[1] || String(names.get(a[0]) || '').localeCompare(String(names.get(b[0]) || '')))
+  .slice(0, SAMPLE_PRODUCTS)
+  .map(([id, variants]) => ({ external_id: id, name: String(names.get(id) || '').slice(0, 200), variants }));
+
+/**
+ * Current stockouts among tracked, shippable inventory (methodology v2).
+ * Joins inventory_levels -> inventory_items (tracked, requires_shipping),
+ * -> locations (is_active), -> product_variants -> products (status active).
+ * A variant counts as out of stock only when every active-location level with
+ * a known quantity is at or below zero. Returns null when the join inputs are
+ * unavailable so the signal fails closed instead of guessing.
+ */
+async function evaluateTrackedPhysicalStockouts(prisma, storeId) {
+  if (!['inventory_levels', 'inventory_items', 'product_variants', 'products'].every(m => modelReady(prisma, m))) return null;
+  const levels = await prisma.inventory_levels.findMany({
+    where: { store_id: storeId },
+    select: { inventory_item_external_id: true, location_external_id: true, quantities: true },
+  });
+  if (!levels.length) return null;
+  const [items, locations] = await Promise.all([
+    prisma.inventory_items.findMany({
+      where: { store_id: storeId },
+      select: { external_id: true, tracked: true, requires_shipping: true },
+    }),
+    modelReady(prisma, 'locations')
+      ? prisma.locations.findMany({ where: { store_id: storeId }, select: { external_id: true, is_active: true } })
+      : [],
+  ]);
+  const itemById = new Map(items.map(i => [i.external_id, i]));
+  // Unknown or unsynced locations stay included; only explicitly deactivated ones are excluded.
+  const inactiveLocations = new Set(locations.filter(l => l.is_active === false).map(l => l.external_id));
+
+  const physicalItemIds = items.filter(i => i.tracked === true && i.requires_shipping === true).map(i => i.external_id);
+  const variants = await findManyIn(prisma, 'product_variants', 'inventory_item_external_id', physicalItemIds, {
+    where: { store_id: storeId },
+    select: { inventory_item_external_id: true, product_external_id: true },
+  });
+  const activeProducts = await findManyIn(prisma, 'products', 'external_id', variants.map(v => v.product_external_id), {
+    where: { store_id: storeId, status: 'active' },
+    select: { external_id: true, name: true },
+  });
+  const activeProductNames = new Map(activeProducts.map(p => [p.external_id, p.name]));
+  const productByItem = new Map();
+  for (const v of variants) {
+    if (activeProductNames.has(v.product_external_id)) productByItem.set(v.inventory_item_external_id, v.product_external_id);
+  }
+
+  const counts = {
+    allLevelsCount: levels.length,
+    excludedUntrackedLevelsCount: 0,
+    excludedNonShippingLevelsCount: 0,
+    excludedInactiveLevelsCount: 0,
+    excludedUnclassifiedLevelsCount: 0,
+    unknownQuantityLevelsCount: 0,
+    zeroStockCount: 0,
+    inStockCount: 0,
+    totalLevelsCount: 0,
+  };
+  const perItem = new Map(); // itemId -> { known, positive }
+  for (const row of levels) {
+    const item = itemById.get(row.inventory_item_external_id);
+    if (!item || item.tracked == null || item.requires_shipping == null) { counts.excludedUnclassifiedLevelsCount += 1; continue; }
+    if (item.tracked !== true) { counts.excludedUntrackedLevelsCount += 1; continue; }
+    if (item.requires_shipping !== true) { counts.excludedNonShippingLevelsCount += 1; continue; }
+    if (inactiveLocations.has(row.location_external_id) || !productByItem.has(row.inventory_item_external_id)) {
+      counts.excludedInactiveLevelsCount += 1; continue;
+    }
+    counts.totalLevelsCount += 1;
+    const q = row?.quantities && typeof row.quantities === 'object' ? row.quantities : {};
+    const avail = q.available === null || q.available === undefined || q.available === '' ? NaN : Number(q.available);
+    const state = perItem.get(row.inventory_item_external_id) || { known: 0, positive: 0 };
+    if (!Number.isFinite(avail)) counts.unknownQuantityLevelsCount += 1;
+    else {
+      state.known += 1;
+      if (avail > 0) { state.positive += 1; counts.inStockCount += 1; } else counts.zeroStockCount += 1;
+    }
+    perItem.set(row.inventory_item_external_id, state);
+  }
+
+  let outOfStockVariantsCount = 0;
+  const affected = new Map();
+  for (const [itemId, state] of perItem) {
+    if (state.known > 0 && state.positive === 0) {
+      outOfStockVariantsCount += 1;
+      const productId = productByItem.get(itemId);
+      affected.set(productId, (affected.get(productId) || 0) + 1);
+    }
+  }
+  return {
+    ...counts,
+    methodology: INVENTORY_STOCKOUT_METHOD,
+    trackedPhysicalVariantsCount: perItem.size,
+    outOfStockVariantsCount,
+    affectedProductsCount: affected.size,
+    affectedProducts: productSample(affected, activeProductNames),
+  };
+}
+
+/**
+ * Active products whose variants carry a recorded price of exactly 0.
+ * Variants with an unknown (null) price are not counted.
+ */
+async function evaluateActiveZeroPrice(prisma, storeId) {
+  if (!modelReady(prisma, 'product_variants') || !modelReady(prisma, 'products')) return null;
+  const zeroVariants = await prisma.product_variants.findMany({
+    where: { store_id: storeId, price: 0 },
+    select: { product_external_id: true, available_for_sale: true, requires_shipping: true, price: true },
+  });
+  const candidates = zeroVariants.filter(v => v.price !== null && v.price !== undefined && Number(v.price) === 0);
+  if (!candidates.length) return { zeroPriceVariantsCount: 0 };
+  const activeProducts = await findManyIn(prisma, 'products', 'external_id', candidates.map(v => v.product_external_id), {
+    where: { store_id: storeId, status: 'active' },
+    select: { external_id: true, name: true },
+  });
+  const names = new Map(activeProducts.map(p => [p.external_id, p.name]));
+  const perProduct = new Map();
+  let zeroPriceVariantsCount = 0;
+  let purchasable = 0;
+  let physical = 0;
+  for (const v of candidates) {
+    if (!names.has(v.product_external_id)) continue;
+    zeroPriceVariantsCount += 1;
+    perProduct.set(v.product_external_id, (perProduct.get(v.product_external_id) || 0) + 1);
+    // Unknown availability is treated as purchasable so a possible free checkout is not understated.
+    if (v.available_for_sale !== false) {
+      purchasable += 1;
+      if (v.requires_shipping === true) physical += 1;
+    }
+  }
+  return {
+    zeroPriceVariantsCount,
+    zeroPriceProductsCount: perProduct.size,
+    purchasableZeroPriceVariantsCount: purchasable,
+    physicalPurchasableZeroPriceVariantsCount: physical,
+    zeroPriceProducts: productSample(perProduct, names),
+  };
+}
+
 async function evaluateOrganizationFindings(prisma, organizationId, options = {}) {
   const now = options.now ? new Date(options.now) : new Date();
   const periodDays = options.periodDays || 7;
@@ -649,6 +804,27 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     }
 
     // ------------------------------------------------------------------
+    // A2. Active products with variants priced at zero
+    // ------------------------------------------------------------------
+    if (productsAllowed) {
+      const zeroPrice = await evaluateActiveZeroPrice(prisma, store.id);
+      if (zeroPrice && zeroPrice.zeroPriceVariantsCount > 0) {
+        storeCandidates.push(detectActiveProductsZeroPrice({
+          scope,
+          evidence: {
+            verified: true,
+            complete: true,
+            source: 'product_variants',
+            storeId: store.id,
+            ...zeroPrice,
+            activeProductsCount,
+            observed_at: observedAtIso,
+          },
+        }));
+      }
+    }
+
+    // ------------------------------------------------------------------
     // B. Traffic & acquisition (STRICT: never fabricate zero traffic!)
     // ------------------------------------------------------------------
     const analyticsSyncRow = domainByKey.get('analytics.reports');
@@ -746,40 +922,25 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     }
 
     // ------------------------------------------------------------------
-    // E. Zero-stock inventory levels (current synchronized snapshot)
+    // E. Out-of-stock tracked physical variants (current synchronized snapshot)
     // ------------------------------------------------------------------
     const inventorySync = domainByKey.get('inventory') ? domainFreshness(domainByKey.get('inventory'), now) : null;
     const inventoryAllowed = !inventorySync || inventorySync.state === 'fresh';
-    if (inventoryAllowed && prisma.inventory_levels && typeof prisma.inventory_levels.findMany === 'function') {
-      const levels = await prisma.inventory_levels.findMany({
-        where: { store_id: store.id },
-        select: { quantities: true, synced_at: true },
-      });
-      if (levels.length > 0) {
-        let zeroStockCount = 0;
-        let inStockCount = 0;
-        for (const row of levels) {
-          const q = row?.quantities && typeof row.quantities === 'object' ? row.quantities : {};
-          const avail = Number(q.available);
-          if (Number.isFinite(avail) && avail <= 0) zeroStockCount += 1;
-          else if (Number.isFinite(avail) && avail > 0) inStockCount += 1;
-        }
-        if (zeroStockCount > 0) {
-          storeCandidates.push(detectInventoryStockouts({
-            scope,
-            evidence: {
-              verified: true,
-              complete: true,
-              source: 'inventory_levels',
-              storeId: store.id,
-              zeroStockCount,
-              totalLevelsCount: levels.length,
-              inStockCount,
-              inventory_history_available: false,
-              observed_at: observedAtIso,
-            },
-          }));
-        }
+    if (inventoryAllowed && productsAllowed) {
+      const stock = await evaluateTrackedPhysicalStockouts(prisma, store.id);
+      if (stock && stock.outOfStockVariantsCount > 0) {
+        storeCandidates.push(detectInventoryStockouts({
+          scope,
+          evidence: {
+            verified: true,
+            complete: true,
+            source: 'inventory_levels',
+            storeId: store.id,
+            ...stock,
+            inventory_history_available: false,
+            observed_at: observedAtIso,
+          },
+        }));
       }
     }
 
