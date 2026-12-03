@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
  * Billing model for the dashboard.
  *
  * Plans mirror the public pricing page (Landing `PRICING`) and the backend
- * registry (subscriptionController `PLANS`): Starter $29, Premium $79, yearly
+ * registry (subscriptionController `PLANS`): Starter $19, Premium $29, yearly
  * 20% off, Enterprise sold by the team. Invoices and the card on file come
  * from real Paystack payments (`/billing/invoices`, `/billing/payment-methods`).
  * Revluma never sees card numbers: only brand, last 4 and expiry.
@@ -35,7 +35,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     name: "Starter",
     tier: 1,
     description: "For merchants getting started with operational intelligence.",
-    price: { monthly: 29, yearly: 23 },
+    price: { monthly: 19, yearly: 15 },
     features: [
       "1 Shopify store",
       "Core store intelligence",
@@ -53,7 +53,7 @@ export const PLAN_CATALOG: PlanDefinition[] = [
     tier: 2,
     recommended: true,
     description: "For growing merchants who want deeper intelligence.",
-    price: { monthly: 79, yearly: 63 },
+    price: { monthly: 29, yearly: 23 },
     includes: "Everything in Starter, plus:",
     features: [
       "Deeper business investigations",

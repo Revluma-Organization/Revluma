@@ -112,7 +112,7 @@
           <div class="pr-grid">
             <article class="pr-card" style="--i: 1" aria-labelledby="plan-starter">
               <div class="pr-price">
-                <p class="pr-price__row"><span class="pr-price__amount" data-amount="starter">$29</span><span class="pr-price__per">/month</span></p>
+                <p class="pr-price__row"><span class="pr-price__amount" data-amount="starter">$19</span><span class="pr-price__per">/month</span></p>
                 <p class="pr-price__note" data-note="starter">Billed monthly</p>
               </div>
               <h2 id="plan-starter" class="pr-card__name">Starter</h2>
@@ -134,7 +134,7 @@
             <article class="pr-card pr-card--featured" style="--i: 2" aria-labelledby="plan-premium">
               <span class="pr-badge">Recommended</span>
               <div class="pr-price">
-                <p class="pr-price__row"><span class="pr-price__amount" data-amount="premium">$79</span><span class="pr-price__per">/month</span></p>
+                <p class="pr-price__row"><span class="pr-price__amount" data-amount="premium">$29</span><span class="pr-price__per">/month</span></p>
                 <p class="pr-price__note" data-note="premium">Billed monthly</p>
               </div>
               <h2 id="plan-premium" class="pr-card__name">Premium</h2>
@@ -197,7 +197,7 @@
 
   <script>
     // Prices mirror the landing page; the server decides what is charged.
-    const PRICES = { starter: { monthly: 29, annual: 23 }, premium: { monthly: 79, annual: 63 } };
+    const PRICES = { starter: { monthly: 19, annual: 15 }, premium: { monthly: 29, annual: 23 } };
     const API = (window.revlumaAuth && window.revlumaAuth.apiBase) || window.REVLUMA_API_BASE || 'https://api.getrevluma.com/api/v1';
     let billing = 'monthly';
     let busy = false;

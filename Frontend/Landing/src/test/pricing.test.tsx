@@ -16,7 +16,7 @@ describe("Pricing", () => {
   it("shows the three approved plans with their exact copy", () => {
     const el = section();
     const starter = card(el, "Starter");
-    expect(starter).toHaveTextContent("$29/month");
+    expect(starter).toHaveTextContent("$19/month");
     expect(starter).toHaveTextContent("For merchants getting started with operational intelligence.");
     expect(
       within(starter)
@@ -35,7 +35,7 @@ describe("Pricing", () => {
 
     const premium = card(el, "Premium");
     expect(premium).toHaveTextContent("Recommended");
-    expect(premium).toHaveTextContent("$79/month");
+    expect(premium).toHaveTextContent("$29/month");
     expect(premium).toHaveTextContent("Everything in Starter, plus:");
     expect(within(premium).getAllByRole("listitem")).toHaveLength(7);
     expect(premium).toHaveTextContent("Priority support");
@@ -51,10 +51,10 @@ describe("Pricing", () => {
     const el = section();
     fireEvent.click(within(el).getByRole("radio", { name: /Yearly/ }));
     expect(within(el).getByRole("radio", { name: /Yearly/ })).toHaveAttribute("aria-checked", "true");
-    expect(card(el, "Starter")).toHaveTextContent("$23/month");
-    expect(card(el, "Starter")).toHaveTextContent("Billed yearly · $276/year");
-    expect(card(el, "Premium")).toHaveTextContent("$63/month");
-    expect(card(el, "Premium")).toHaveTextContent("Billed yearly · $756/year");
+    expect(card(el, "Starter")).toHaveTextContent("$15/month");
+    expect(card(el, "Starter")).toHaveTextContent("Billed yearly · $180/year");
+    expect(card(el, "Premium")).toHaveTextContent("$23/month");
+    expect(card(el, "Premium")).toHaveTextContent("Billed yearly · $276/year");
     for (const plan of PRICING.plans) {
       if ("price" in plan) expect(plan.price.yearly).toBe(Math.floor(plan.price.monthly * 0.8));
     }

@@ -24,10 +24,10 @@ beforeEach(() => {
 
 describe("Checkout", () => {
   it("resolves plan and cycle with USD prices", () => {
-    expect(resolveCheckoutSelection("premium", "yearly")).toMatchObject({ plan: "premium", cycle: "annual", perMonth: 63, total: 756 });
-    expect(resolveCheckoutSelection("starter", "monthly")).toMatchObject({ plan: "starter", cycle: "monthly", total: 29 });
+    expect(resolveCheckoutSelection("premium", "yearly")).toMatchObject({ plan: "premium", cycle: "annual", perMonth: 23, total: 276 });
+    expect(resolveCheckoutSelection("starter", "monthly")).toMatchObject({ plan: "starter", cycle: "monthly", total: 19 });
     expect(resolveCheckoutSelection("growth", null)).toMatchObject({ plan: "starter" });
-    expect(resolveCheckoutSelection("scale", "annual")).toMatchObject({ plan: "premium", total: 756 });
+    expect(resolveCheckoutSelection("scale", "annual")).toMatchObject({ plan: "premium", total: 276 });
     expect(resolveCheckoutSelection("enterprise", "weekly")).toMatchObject({ plan: "starter", cycle: "monthly" });
   });
 
@@ -36,7 +36,7 @@ describe("Checkout", () => {
     expect(container.querySelectorAll("input")).toHaveLength(0);
     expect(screen.queryByText(/card number|cvv/i)).not.toBeInTheDocument();
     expect(screen.getByTestId("checkout-plan")).toHaveTextContent("Revluma Premium");
-    expect(screen.getByTestId("checkout-total")).toHaveTextContent("$756");
+    expect(screen.getByTestId("checkout-total")).toHaveTextContent("$276");
     expect(screen.getByText("US dollars (USD)")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/₦|NGN/);
   });

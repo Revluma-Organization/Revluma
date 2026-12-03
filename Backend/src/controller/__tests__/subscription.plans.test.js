@@ -1,5 +1,5 @@
 // Plan registry and initialize validation for the public pricing plans
-// (Starter $29 / Premium $79, yearly 20% off), all billed in USD. Runs without a database or
+// (Starter $19 / Premium $29, yearly 20% off), all billed in USD. Runs without a database or
 // Paystack: dependencies are stubbed before the controller is loaded.
 const assert = require('node:assert/strict');
 const Module = require('node:module');
@@ -61,17 +61,17 @@ async function initialize(body) {
 (async () => {
   // Registry matches the pricing page.
   assert.deepEqual(Object.keys(controller.PLANS).sort(), ['premium', 'starter']);
-  assert.equal(controller.resolveAmount('starter', 'monthly', 'USD'), 2900);
-  assert.equal(controller.resolveAmount('starter', 'annual', 'USD'), 23 * 12 * 100);
-  assert.equal(controller.resolveAmount('premium', 'monthly', 'USD'), 7900);
-  assert.equal(controller.resolveAmount('premium', 'annual', 'USD'), 63 * 12 * 100);
+  assert.equal(controller.resolveAmount('starter', 'monthly', 'USD'), 1900);
+  assert.equal(controller.resolveAmount('starter', 'annual', 'USD'), 15 * 12 * 100);
+  assert.equal(controller.resolveAmount('premium', 'monthly', 'USD'), 2900);
+  assert.equal(controller.resolveAmount('premium', 'annual', 'USD'), 23 * 12 * 100);
   for (const plan of ['starter', 'premium']) {
     const monthly = controller.resolveAmount(plan, 'monthly', 'USD');
     const annual = controller.resolveAmount(plan, 'annual', 'USD');
     // Yearly is 20% off, rounded down to the dollar per month.
     assert.equal(annual / 12, Math.floor((monthly / 100) * 0.8) * 100);
   }
-  assert.equal(controller.resolveAmount('premium', 'monthly'), 7900);
+  assert.equal(controller.resolveAmount('premium', 'monthly'), 2900);
   assert.throws(() => controller.resolveAmount('premium', 'monthly', 'NGN'), /Unsupported currency/);
 
   // A charge only counts when amount and currency match what the server asked for.

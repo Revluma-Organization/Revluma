@@ -376,8 +376,14 @@
         try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
 
         await glassReady;
-        const next = () => { window.location.href = '/auth/choose-plan.html'; };
-        showGlassmorphismCard('success', 'Store profile saved', 'Next, choose the plan you want to try free for 7 days.', next, 'Choose your plan');
+        // Merchants arriving from an install link go straight back to finish
+        // connecting their store; everyone else chooses a plan.
+        const destination = auth.destinationAfterOnboarding();
+        const toPlans = destination === '/auth/choose-plan.html';
+        const next = () => { window.location.href = destination; };
+        showGlassmorphismCard('success', 'Store profile saved',
+          toPlans ? 'Next, choose the plan you want to try free for 7 days.' : 'Next, connect your Shopify store.',
+          next, toPlans ? 'Choose your plan' : 'Connect your store');
         setTimeout(next, 3000);
       });
     });

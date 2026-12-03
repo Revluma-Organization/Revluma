@@ -375,7 +375,7 @@ export const FAQ = {
 
 // Pricing: the plans, prices and feature lists exactly as approved by the
 // founder (2026-11-25). Yearly billing is 20% off the monthly price, rounded
-// down to the dollar ($29 -> $23, $79 -> $63). Starter and Premium start at
+// down to the dollar ($19 -> $15, $29 -> $23). Starter and Premium start at
 // the real sign-up page; Starter and Premium include the backend's 7-day
 // trial, which starts without payment details (subscriptionController
 // startTrial). Enterprise goes to the team by email.
@@ -393,7 +393,7 @@ export const PRICING = {
     {
       id: "starter",
       name: "Starter",
-      price: { monthly: 29, yearly: 23 },
+      price: { monthly: 19, yearly: 15 },
       description: "For merchants getting started with operational intelligence.",
       features: [
         "1 Shopify store",
@@ -411,7 +411,7 @@ export const PRICING = {
       id: "premium",
       name: "Premium",
       badge: "Recommended",
-      price: { monthly: 79, yearly: 63 },
+      price: { monthly: 29, yearly: 23 },
       description: "For growing merchants who want deeper intelligence.",
       includes: "Everything in Starter, plus:",
       features: [

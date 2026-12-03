@@ -347,7 +347,7 @@
     // New social accounts go to store setup; returning ones go where they left off.
     function finishSocialSignUp(user) {
       const destination = window.revlumaAuth.destinationAfterSignIn(user);
-      const toSetup = destination !== '/dashboard/overview';
+      const toSetup = destination.startsWith('/auth/');
       showGlassmorphismCard(
         'success',
         toSetup ? 'You are in' : 'Welcome back',
@@ -401,6 +401,7 @@
     }
   </script>
   <script src="/assets/js/domain-moved.js" defer></script>
+  <script>window.revlumaAuth && window.revlumaAuth.showInstallNotice(document.querySelector('.card'));</script>
 </body>
 
 </html>
