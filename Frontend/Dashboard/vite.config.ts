@@ -16,6 +16,8 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
+    // Arena/E2B live previews proxy through {port}-{sandbox}.e2b.app.
+    allowedHosts: [".e2b.app"],
     hmr: {
       overlay: false,
     },

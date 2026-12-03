@@ -2,7 +2,6 @@ import { useMemo } from "react";
 import { OperationalActivity } from "./CommandCenterSections";
 import { SignalsTable } from "./SignalsTable";
 import { selectQueueFindings } from "./findingDisplay";
-import { cc } from "./tokens";
 import type { CommandCenterData } from "./types";
 
 export interface SignalsActivitySectionProps {
@@ -26,7 +25,13 @@ export function SignalsActivitySection({ data }: SignalsActivitySectionProps) {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="signals-activity-heading" className={cc.sectionTitle}>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand">
+            Explore
+          </p>
+          <h2
+            id="signals-activity-heading"
+            className="mt-0.5 font-display text-[1.35rem] font-bold leading-7 tracking-[-0.02em] text-ink"
+          >
             Signals &amp; Activity
           </h2>
           <p className="mt-0.5 text-[13px] leading-5 text-ink-muted">

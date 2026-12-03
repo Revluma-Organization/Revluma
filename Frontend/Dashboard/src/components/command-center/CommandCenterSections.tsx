@@ -111,18 +111,29 @@ function canonicalValue(indicator: BusinessIndicator) {
   return INTEGRATION_STATE_LABELS[indicator.value as keyof typeof INTEGRATION_STATE_LABELS] || String(indicator.value).replaceAll("_", " ");
 }
 
-function CanonicalHealthIndicators({ data, layout }: { data: CommandCenterData; layout: "grid" | "stacked" }) {
+function CanonicalHealthIndicators({ data, layout, embedded = false }: { data: CommandCenterData; layout: "grid" | "stacked"; embedded?: boolean }) {
   const health = data.business_health!;
   const reporting = resolveReportingContext(data);
-  return <section aria-labelledby="business-health-heading" className={cc.surface}>
+  return <section aria-labelledby="business-health-heading" className={embedded ? "min-w-0 bg-white" : cc.surface}>
     <SectionHeader
       id="business-health-heading"
       title="Supporting intelligence"
       description={`Verified operational indicators · ${reporting.periodLabel} · ${reporting.timezone.label}`}
     />
-    <p className={cn("border-b bg-subtle px-5 py-2.5 sm:px-6", cc.divider, cc.metadata)}>
-      {health.business_status_explanation} Business severity and data quality are independent.
-    </p>
+    {layout === "stacked" ? (
+      <details className={cn("border-b bg-subtle px-5 py-2.5 sm:px-6", cc.divider)}>
+        <summary className={cn("cursor-pointer text-xs font-semibold text-ink-muted", cc.focus)}>
+          How to read these indicators
+        </summary>
+        <p className={cn("mt-2", cc.metadata)}>
+          {health.business_status_explanation} Business severity and data quality are independent.
+        </p>
+      </details>
+    ) : (
+      <p className={cn("border-b bg-subtle px-5 py-2.5 sm:px-6", cc.divider, cc.metadata)}>
+        {health.business_status_explanation} Business severity and data quality are independent.
+      </p>
+    )}
     <dl className={layout === "stacked" ? cn("grid divide-y", cc.divider) : cn("grid divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-5", cc.divider)}>{health.indicators.map(indicator => {
       const Icon = canonicalIcons[indicator.category];
       return <div key={indicator.id} data-health-domain={indicator.category === "product_availability" ? "product-availability" : indicator.category} className={cn(layout === "stacked" ? "min-w-0 border-b p-5 last:border-b-0" : "min-w-0 border-b p-5 last:border-b-0 sm:border-r xl:border-b-0 xl:last:border-r-0", cc.divider)}>
@@ -130,15 +141,15 @@ function CanonicalHealthIndicators({ data, layout }: { data: CommandCenterData; 
         <dd className="mt-3 break-words text-lg font-semibold leading-6 tracking-[-0.02em] text-ink tabular-nums">{canonicalValue(indicator)}</dd>
         <dd className="mt-2 flex flex-wrap items-center gap-2"><Availability value={indicator.status} /><span className={cc.metadata}>{DATA_QUALITY_LABEL[indicator.data_quality]}</span></dd>
         {indicator.change_pct !== null && <dd className={cn("mt-2 tabular-nums", cc.metadata)}>{indicator.change_pct > 0 ? "+" : ""}{indicator.change_pct}% vs previous period</dd>}
-        <dd className={cn("mt-2", cc.metadata)}>{indicator.explanation}</dd>
-        <dd className="mt-3"><details><summary className={cc.disclosure}>Metric &amp; coverage</summary><div className={cn("mt-2 space-y-2", cc.metadata)}><p>{indicator.metric_definition || "Metric definition unavailable."}</p><p>{indicator.coverage.reason}</p>{indicator.limitations.map(item => <p key={item}>• {item}</p>)}{indicator.next_step && <p><span className="font-semibold text-ink">Next step: </span>{indicator.next_step}</p>}<p className="tabular-nums">Last verified {dateTime(indicator.last_verified_at)}</p></div></details></dd>
+        {layout !== "stacked" && <dd className={cn("mt-2", cc.metadata)}>{indicator.explanation}</dd>}
+        <dd className="mt-3"><details><summary className={cc.disclosure}>Metric &amp; coverage</summary><div className={cn("mt-2 space-y-2", cc.metadata)}>{layout === "stacked" && <p>{indicator.explanation}</p>}<p>{indicator.metric_definition || "Metric definition unavailable."}</p><p>{indicator.coverage.reason}</p>{indicator.limitations.map(item => <p key={item}>• {item}</p>)}{indicator.next_step && <p><span className="font-semibold text-ink">Next step: </span>{indicator.next_step}</p>}<p className="tabular-nums">Last verified {dateTime(indicator.last_verified_at)}</p></div></details></dd>
       </div>;
     })}</dl>
   </section>;
 }
 
-export function HealthIndicators({ data, layout = "grid" }: { data: CommandCenterData; layout?: "grid" | "stacked" }) {
-  if (data.business_health) return <CanonicalHealthIndicators data={data} layout={layout} />;
+export function HealthIndicators({ data, layout = "grid", embedded = false }: { data: CommandCenterData; layout?: "grid" | "stacked"; embedded?: boolean }) {
+  if (data.business_health) return <CanonicalHealthIndicators data={data} layout={layout} embedded={embedded} />;
   const revenue = data.metrics.find(item => item.id === "net_sales_today") || null;
   const change = data.metrics.find(item => item.id === "revenue_change") || null;
   const checkout = data.metrics.find(item => item.id === "abandoned_checkouts") || null;
@@ -151,7 +162,7 @@ export function HealthIndicators({ data, layout = "grid" }: { data: CommandCente
     { id: "product-availability", label: "Product availability", icon: PackageCheck, value: availabilityLabel[inventory?.availability || "unknown"], availability: inventory?.availability || "unknown", detail: inventory?.reason || (inventory ? "Inventory levels evidence" : "Inventory evidence is unavailable"), freshness: inventory ? `${inventory.freshness} evidence` : "Freshness unknown" },
     { id: "integration", label: "Integration", icon: PlugZap, value: data.integration ? INTEGRATION_STATE_LABELS[data.integration.overall_status] : "Not connected", availability: data.integration?.overall_status || "unknown", detail: data.integration?.status_explanation || "No verified integration state is available", freshness: data.evidence.last_successful_sync_at ? `Last sync ${relative(data.evidence.last_successful_sync_at)}` : "No successful sync recorded" },
   ];
-  return <section aria-labelledby="business-health-heading" className={cc.surface}>
+  return <section aria-labelledby="business-health-heading" className={embedded ? "min-w-0 bg-white" : cc.surface}>
     <SectionHeader
       id="business-health-heading"
       title="Supporting intelligence"
@@ -238,9 +249,9 @@ function EvidenceRow({ resource }: { resource: EvidenceResource }) {
   </div>;
 }
 
-export function EvidenceFreshness({ data }: { data: CommandCenterData }) {
+export function EvidenceFreshness({ data, embedded = false }: { data: CommandCenterData; embedded?: boolean }) {
   const limited = data.evidence.resources.filter(item => item.availability !== "available");
-  return <section aria-labelledby="evidence-heading" className={cc.surface}>
+  return <section aria-labelledby="evidence-heading" className={embedded ? "min-w-0 bg-white" : cc.surface}>
     <SectionHeader id="evidence-heading" title="Data readiness & limitations" description="Source-specific freshness and coverage; no overall health score is inferred" aside={<span className={cc.metadata}>{limited.length} limited</span>} />
     <div className="p-5 sm:px-6">
       {limited.length > 0 && <ul className={cn("mb-4 space-y-2", cc.metadata)}>{limited.slice(0, 3).map(resource => <li key={`${resource.store_id}-${resource.resource}-limit`}><span className="font-semibold text-ink">{resource.label}: </span>{resource.reason || availabilityLabel[resource.availability]}</li>)}</ul>}

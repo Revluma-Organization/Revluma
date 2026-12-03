@@ -511,3 +511,42 @@ new components.
 - ✅ Sidebar/topbar alignment, Priorities/Signals destinations → Stage 2 (landed 2026-11-26; see header note).
 - Dark-theme adaptation of command-center → still deferred (v1 light-locked).
 - `duration-200` → 150ms normalization → with each component's rebuild.
+
+---
+
+## Stage 5 Addendum — Command Surface (2026-12-03)
+
+**Direction (user feedback):** the overview read as "a bunch of text inside
+cards." Stage 5 removes card-on-card repetition and gives the page one clear
+focal hierarchy while keeping every data contract and honesty rule intact.
+
+**What changed:**
+
+- **Command summary band:** the three standalone KPI cards now sit inside one
+  dark brand-gradient surface (`palette.gradient.band`). Each KPI keeps its
+  verified value and link, and gains a real visual encoding: severity-mix bar
+  for the priority queue, evaluated-signal progress, and available-source
+  progress. No percentages, trends, scores, or comparisons were invented —
+  the strip's no-trend contract is unchanged and still tested.
+- **Priorities on the canvas:** the glass hero wrapper is gone. Section
+  identity (eyebrow + DM Sans heading + live status chips) sits directly on
+  the workspace background. The three severity cards became one compact
+  distribution-and-filter bar; the queue is one surface with hairline rows.
+  The primary finding is marked by a brand accent rail instead of another
+  nested card.
+- **Consolidated rails:** the workspace rail (supporting intelligence, recent
+  signals, data readiness) and the briefing rail (evidence coverage, data
+  health) are each one bordered surface with divided sections instead of
+  three/two separate cards. Explanatory copy moved behind progressive
+  disclosure (`How to read these indicators`, `Metric & coverage`).
+- **Briefing identity:** the operational briefing header is a dark brand band
+  with the narrative on white below, giving the page a second deliberate
+  focal point without recoloring the content.
+- **Typography:** DM Sans display is used for the greeting, section titles,
+  and KPI numerals; Instrument Sans remains body/UI.
+
+**Unchanged:** data contracts, finding order, severity semantics, Rev
+handoffs, deep links, empty/loading/error honesty, reduced-motion behavior,
+and the token source of truth. `tokens.test.ts` still forbids raw hex outside
+`tokens.ts`; new surfaces use palette utilities, `white` alpha, and CSS-variable
+gradients only.

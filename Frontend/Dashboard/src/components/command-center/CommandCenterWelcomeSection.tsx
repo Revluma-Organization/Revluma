@@ -352,7 +352,7 @@ export function CommandCenterWelcomeSection({
         <div className="min-w-0 shrink-0">
           <h1
             id="command-center-welcome-heading"
-            className="text-[1.75rem] font-semibold leading-[1.18] tracking-[-0.03em] text-ink"
+            className="font-display text-[1.85rem] font-bold leading-[1.15] tracking-[-0.03em] text-ink"
           >
             {greeting.text}.
           </h1>

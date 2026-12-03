@@ -64,9 +64,15 @@ export interface RecentSignalsPanelProps {
   evaluation: SignalEvaluationCoverage;
   /** `list` stacks rows single-column for the narrow workspace rail. */
   layout?: "grid" | "list";
+  /** Removes the standalone card chrome when composed inside a shared rail. */
+  embedded?: boolean;
 }
 
-export function RecentSignalsPanel({ evaluation, layout = "grid" }: RecentSignalsPanelProps) {
+export function RecentSignalsPanel({
+  evaluation,
+  layout = "grid",
+  embedded = false,
+}: RecentSignalsPanelProps) {
   const reducedMotion = Boolean(useReducedMotion());
   const evaluatedAgo = relativeTime(evaluation.evaluated_at);
 
@@ -74,11 +80,20 @@ export function RecentSignalsPanel({ evaluation, layout = "grid" }: RecentSignal
     <section
       id="recent-signals"
       aria-label="Signal evaluation coverage"
-      className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line-soft bg-white"
-      style={{
-        boxShadow:
-          "0 1px 2px rgba(12, 10, 29, 0.03), 0 12px 26px -22px rgba(12, 10, 29, 0.14), inset 0 1px 0 rgb(var(--rv-surface-panel) / 0.96)",
-      }}
+      className={cn(
+        "flex min-w-0 flex-col bg-white",
+        embedded
+          ? "overflow-visible"
+          : "overflow-hidden rounded-2xl border border-line-soft",
+      )}
+      style={
+        embedded
+          ? undefined
+          : {
+              boxShadow:
+                "0 1px 2px rgba(12, 10, 29, 0.03), 0 12px 26px -22px rgba(12, 10, 29, 0.14), inset 0 1px 0 rgb(var(--rv-surface-panel) / 0.96)",
+            }
+      }
     >
       {/* Header matching Landing Command Center visual */}
       <header className="flex items-center justify-between gap-2 border-b border-line-soft px-5 py-3.5">

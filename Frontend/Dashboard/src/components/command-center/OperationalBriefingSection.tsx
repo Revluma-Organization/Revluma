@@ -23,7 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { investigationRoute } from "@/lib/workspaceNavigation";
 import { StateBadge, type CommandCenterAppState } from "./StateBadge";
-import { cc } from "./tokens";
+import { cc, palette } from "./tokens";
 import type { CommandCenterData } from "./types";
 
 export interface OperationalBriefingSectionProps {
@@ -237,14 +237,14 @@ export function OperationalBriefingSection({
     >
       {/* LEFT: Editorial Briefing Centrepiece (A. Business overview, B. Recent developments, C. Areas worth investigating) */}
       <div className={cn(cc.surface, "overflow-hidden")}>
-        {/* Briefing Header & A. Business Overview */}
-        <div className="px-5 py-6 sm:px-7 sm:py-7">
+        {/* Briefing identity band: a confident dark surface, not another white card. */}
+        <div className="px-5 py-4 sm:px-7" style={{ background: palette.gradient.band }}>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-band-accent">
                 Operational briefing
               </p>
-              <p className="mt-1 text-xs text-ink-muted">
+              <p className="mt-1 text-xs text-band-faint">
                 Business overview · {context.reportingPeriodLabel}
               </p>
             </div>
@@ -253,10 +253,7 @@ export function OperationalBriefingSection({
               {/* Independent business assessment posture & data quality axis */}
               <div className="flex flex-wrap items-center gap-2">
                 <span
-                  className={cn(
-                    "inline-flex items-center gap-1.5 font-medium",
-                    TONE_TEXT[assessment.tone],
-                  )}
+                  className="inline-flex items-center gap-1.5 font-medium text-band-body"
                 >
                   <span
                     aria-hidden="true"
@@ -264,7 +261,7 @@ export function OperationalBriefingSection({
                   />
                   <span>{assessment.label}</span>
                 </span>
-                <span aria-hidden="true" className="text-ink-ghost">
+                <span aria-hidden="true" className="text-white/25">
                   ·
                 </span>
                 <StateBadge
@@ -273,14 +270,14 @@ export function OperationalBriefingSection({
                 />
               </div>
 
-              <span aria-hidden="true" className="hidden text-ink-ghost sm:inline">
+              <span aria-hidden="true" className="hidden text-white/25 sm:inline">
                 |
               </span>
 
               {/* Authoritative briefing generation time (distinct from sync time) */}
               <span
                 title={timestamp.exactTitle ?? undefined}
-                className="text-ink-muted tabular-nums"
+                className="text-band-faint tabular-nums"
               >
                 {timestamp.label}
               </span>
@@ -290,14 +287,14 @@ export function OperationalBriefingSection({
                   {refreshFeedback === "succeeded" && (
                     <span
                       role="status"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-success"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-success-bright"
                     >
                       <Check className="h-3 w-3" aria-hidden="true" />
                       <span>Updated</span>
                     </span>
                   )}
                   {refreshFeedback === "failed" && (
-                    <span role="status" className="text-xs font-medium text-danger">
+                    <span role="status" className="text-xs font-medium text-danger-line">
                       Update failed
                     </span>
                   )}
@@ -310,7 +307,7 @@ export function OperationalBriefingSection({
                       refreshing ? "Updating operational briefing…" : "Update operational briefing"
                     }
                     className={cn(
-                      "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-ink-muted transition-colors hover:bg-workspace hover:text-ink disabled:cursor-not-allowed disabled:opacity-55",
+                      "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-band-faint transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-55",
                       cc.focus,
                     )}
                   >
@@ -327,9 +324,11 @@ export function OperationalBriefingSection({
               )}
             </div>
           </div>
+        </div>
 
-          {/* A. Business Overview Narrative */}
-          <div className="mt-5 max-w-3xl">
+        {/* A. Business Overview Narrative */}
+        <div className="px-5 py-6 sm:px-7 sm:py-7">
+          <div className="max-w-3xl">
             <h2
               id="operational-briefing-heading"
               className="text-[1.3rem] font-semibold leading-[1.28] tracking-[-0.025em] text-ink sm:text-[1.45rem]"
@@ -665,12 +664,13 @@ export function OperationalBriefingSection({
       </div>
 
       {/* RIGHT: Compact Supporting Intelligence Panels (D. Evidence & data coverage, E. Operational data health) */}
-      <aside aria-label="Briefing evidence and operational data health" className="min-w-0 space-y-5">
+      <aside aria-label="Briefing evidence and operational data health" className="min-w-0">
+        <div className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line-soft bg-white">
         {/* D. Evidence and Data Coverage */}
         <section
           id="evidence-heading-panel"
           aria-labelledby="evidence-coverage-heading"
-          className={cn(cc.surface, "overflow-hidden")}
+          className="min-w-0 bg-white"
         >
           <div className={cn("flex items-start justify-between gap-3 border-b px-5 py-4", cc.divider)}>
             <div className="flex min-w-0 items-center gap-2">
@@ -861,7 +861,7 @@ export function OperationalBriefingSection({
         {/* E. Operational Data Health */}
         <section
           aria-labelledby="operational-data-health-heading"
-          className={cn(cc.surface, "overflow-hidden")}
+          className="min-w-0 bg-white"
         >
           <div className={cn("flex items-start justify-between gap-3 border-b px-5 py-4", cc.divider)}>
             <div className="flex min-w-0 items-center gap-2">
@@ -933,6 +933,7 @@ export function OperationalBriefingSection({
             )}
           </div>
         </section>
+        </div>
       </aside>
     </section>
   );

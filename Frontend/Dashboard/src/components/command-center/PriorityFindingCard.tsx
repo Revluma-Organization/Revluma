@@ -191,7 +191,14 @@ export function PriorityFindingCard({
         className="group min-w-0 cursor-pointer"
       >
         {/* Dense queue row: single compact surface, trailing actions on md+ */}
-        <div className="rounded-xl border border-line-soft bg-white p-4 transition-colors hover:border-line-strong motion-reduce:transition-none sm:px-5">
+        <div
+          className={cn(
+            "border-l-[3px] px-5 py-5 transition-colors motion-reduce:transition-none sm:px-6",
+            isPrimary
+              ? "border-l-brand bg-veil/60"
+              : "border-l-transparent bg-white hover:bg-subtle",
+          )}
+        >
           <div className="flex flex-col gap-3.5 md:flex-row md:gap-4">
             <div className="flex min-w-0 flex-1 gap-3.5">
               {/* Rank gutter */}
