@@ -297,6 +297,25 @@ export default function Integrations() {
     };
   }, [organizationId]);
 
+  // Opened from Shopify (custom-distribution install link, or the app in the
+  // Shopify admin): Shopify appends ?shop=<store>.myshopify.com. When that
+  // store is not connected yet, open Connect Shopify with it filled in so the
+  // merchant does not have to type the store they just approved.
+  const installShopRef = useRef<string | null>(null);
+  if (installShopRef.current === null) {
+    const arrivedFromCallback = Boolean(searchParams.get("shopify")) || searchParams.has("connected");
+    const installShop = (searchParams.get("shop") || "").trim().toLowerCase();
+    installShopRef.current = !arrivedFromCallback && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(installShop) ? installShop : "";
+  }
+  useEffect(() => {
+    const installShop = installShopRef.current;
+    if (!installShop || loading || storeLoadError) return;
+    installShopRef.current = "";
+    if (stores.some(store => store.shop_domain === installShop && store.connection_status === "connected")) return;
+    setShopDomain(installShop.replace(/\.myshopify\.com$/, ""));
+    setShopifyModalOpen(true);
+  }, [loading, storeLoadError, stores]);
+
   useEffect(() => {
     const callbackStatus = searchParams.get("shopify");
     if (callbackStatus === "cancelled") {

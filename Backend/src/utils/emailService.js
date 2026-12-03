@@ -10,47 +10,102 @@ function escapeHtml(str) {
     .replace(/'/g, '&#039;');
 }
 
+function clean(value) {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function storeHost(url) {
+  if (!clean(url)) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(String(url || '')) ? String(url) : `https://${url}`).hostname.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+// What the merchant can count on after asking for early access.
+const EARLY_ACCESS_STEPS = [
+  '',
+  'What happens next:',
+  '1. Within 24 hours we set up Revluma for your store and email you a secure link to connect it.',
+  '2. You approve the connection in your Shopify admin. It takes about 3 minutes.',
+  '3. Rev starts reading your store and shows you where revenue may be slipping.',
+  '',
+  'Revluma can see your store data but cannot change anything in your store. The first 30 days are free.',
+];
+
+const ALERT_KINDS = {
+  quick: { subject: 'Early access request', intro: 'A store asked for early access.' },
+  joined_from_application: { subject: 'Early access request', intro: 'A store asked for early access (from the full application).' },
+  full: { subject: 'Early access request, full application', intro: 'A store asked for early access with a full application.' },
+  details_added: { subject: 'Early access: details added', intro: 'A store that already asked for early access sent its full application.' },
+};
+
+function earlyAccessHtml({ heading, greeting, intro, position, after, button = null }) {
+  const steps = [
+    'Within 24 hours we set up Revluma for your store and email you a secure link to connect it.',
+    'You approve the connection in your Shopify admin. It takes about 3 minutes.',
+    'Rev starts reading your store and shows you where revenue may be slipping.',
+  ];
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+      <body style="margin:0;padding:32px 12px;background:#fbfaf8;font-family:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#0c0a1d;">
+        <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e6e1;border-radius:20px;padding:36px 32px;">
+          <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-bottom:28px;">Revluma</div>
+          <h1 style="margin:0 0 14px;font-size:24px;line-height:1.2;letter-spacing:-0.02em;">${escapeHtml(heading)}</h1>
+          <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">${greeting}</p>
+          <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">${escapeHtml(intro)}</p>
+          <p style="margin:0 0 6px;font-size:15px;font-weight:700;">What happens next</p>
+          <ol style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#3f3d4e;">
+            ${steps.map((step) => `<li style="margin:0 0 4px;">${escapeHtml(step)}</li>`).join('')}
+          </ol>
+          <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#3f3d4e;">Revluma can see your store data but cannot change anything in your store. The first 30 days are free.</p>
+          ${position ? `<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #e8e6e1;border-radius:14px;background:#f4f2ee;font-size:14px;color:#3f3d4e;">You are Founding Merchant <strong style="color:#0c0a1d;">#${position}</strong>. We set stores up in the order they arrive.</div>` : ''}
+          <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#3f3d4e;">${escapeHtml(after)}</p>
+          ${button ? `<p style="margin:0 0 24px;"><a href="${button.href}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#0c0a1d;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">${escapeHtml(button.label)}</a></p>` : ''}
+          <p style="margin:0;font-size:15px;line-height:1.6;color:#3f3d4e;">The Revluma Team</p>
+          <hr style="border:0;border-top:1px solid #eeece7;margin:28px 0 16px;">
+          <p style="margin:0;font-size:12.5px;line-height:1.5;color:#6b6977;">Questions? Reply to this email. We only use your answers to set up Revluma for your store and shape what we build.</p>
+        </div>
+      </body>
+    </html>
+  `;
+}
+
 const emailService = {
-  // Confirmation for a submitted Founding Merchants application. It says the
-  // application arrived and how we will be in touch. It does not promise
-  // acceptance, early access, pricing or features.
+  // Confirmation for a submitted Founding Merchants application. Early access
+  // is set up by hand (a store-specific Shopify app with read scopes only, see
+  // deploy/shopify-pilot-store.md), so the email promises exactly that: a
+  // connect link within 24 hours and 30 days free. No price, no results.
   async sendWelcomeEmail(recipientEmail, userData) {
     try {
       const position = Number.isInteger(userData.waitlist_position) && userData.waitlist_position > 0 ? userData.waitlist_position : null;
       const msg = {
         to: recipientEmail,
-        subject: 'We received your Revluma Founding Merchants application',
+        subject: 'Your Revluma early access: we are setting up your store',
         text: [
           `Hi ${userData.full_name},`,
           '',
-          'Thanks for applying to the Revluma Founding Merchants program. Your application has been received.',
-          'You are now being considered for Founding Merchant access. We read every application and will contact you at this email address about next steps.',
-          position ? `Your place in the review queue: #${position}.` : '',
+          'Thanks for applying to the Revluma Founding Merchants program. Your application is in.',
+          ...EARLY_ACCESS_STEPS,
+          position ? `You are Founding Merchant #${position}. We set stores up in the order they arrive.` : '',
+          '',
+          'Thanks for the detail you gave us: your first report starts with what you told us.',
+          '',
+          'Questions? Just reply to this email.',
           '',
           'The Revluma Team',
         ].filter((line) => line !== '').join('\n'),
-        html: `
-          <!DOCTYPE html>
-          <html>
-            <head>
-              <meta charset="UTF-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1">
-            </head>
-            <body style="margin:0;padding:32px 12px;background:#fbfaf8;font-family:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#0c0a1d;">
-              <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e6e1;border-radius:20px;padding:36px 32px;">
-                <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-bottom:28px;">Revluma</div>
-                <h1 style="margin:0 0 14px;font-size:24px;line-height:1.2;letter-spacing:-0.02em;">Your application has been received</h1>
-                <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">Hi <strong>${escapeHtml(userData.full_name)}</strong>,</p>
-                <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">Thanks for applying to the Revluma Founding Merchants program. You are now being considered for Founding Merchant access.</p>
-                <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#3f3d4e;">We read every application ourselves and will contact you at this email address about next steps.</p>
-                ${position ? `<div style="margin:0 0 22px;padding:14px 16px;border:1px solid #e8e6e1;border-radius:14px;background:#f4f2ee;font-size:14px;color:#3f3d4e;">Your place in the review queue: <strong style="color:#0c0a1d;">#${position}</strong></div>` : ''}
-                <p style="margin:0;font-size:15px;line-height:1.6;color:#3f3d4e;">The Revluma Team</p>
-                <hr style="border:0;border-top:1px solid #eeece7;margin:28px 0 16px;">
-                <p style="margin:0;font-size:12.5px;line-height:1.5;color:#6b6977;">Questions? Reply to this email. We only use your answers to review your application and shape Revluma.</p>
-              </div>
-            </body>
-          </html>
-        `,
+        html: earlyAccessHtml({
+          heading: 'We are setting up your store',
+          greeting: `Hi <strong>${escapeHtml(userData.full_name)}</strong>,`,
+          intro: 'Thanks for applying to the Revluma Founding Merchants program. Your application is in.',
+          position,
+          after: 'Thanks for the detail you gave us: your first report starts with what you told us.',
+        }),
       };
 
       await sendMail(msg, { kind: 'welcome' });
@@ -64,49 +119,95 @@ const emailService = {
     }
   },
 
-  // Confirmation for a quick join (email and store only). Says the store is
-  // on the waitlist and that the full application is optional. Like the
-  // application email, it promises no acceptance, access date or pricing.
+  // Confirmation for an early access request (email and store only). Same
+  // promise as above; the full application stays optional.
   async sendWaitlistJoinedEmail(recipientEmail, { waitlist_position }) {
     const position = Number.isInteger(waitlist_position) && waitlist_position > 0 ? waitlist_position : null;
     const link = 'https://getrevluma.com/waitlist';
     const msg = {
       to: recipientEmail,
-      subject: "You're on the Revluma Founding Merchants waitlist",
+      subject: 'Your Revluma early access: we are setting up your store',
       text: [
         'Hi there,',
         '',
-        'Thanks for joining the Revluma Founding Merchants waitlist. Your store is on the list.',
-        ...(position ? [`Your place in the review queue: #${position}. A place is not a guarantee of access.`] : []),
+        'Thanks for requesting early access to Revluma.',
+        ...EARLY_ACCESS_STEPS,
+        ...(position ? [`You are Founding Merchant #${position}. We set stores up in the order they arrive.`] : []),
         '',
-        `Optional: tell us a little more about your store (about three minutes) so we can review it properly: ${link}`,
+        `Optional: tell us where it hurts (about four minutes) so your first report starts with what matters to you: ${link}`,
         '',
-        'We will contact you at this email address about next steps.',
+        'Questions? Just reply to this email.',
         '',
         'The Revluma Team',
+      ].join('\n'),
+      html: earlyAccessHtml({
+        heading: 'We are setting up your store',
+        greeting: 'Hi there,',
+        intro: 'Thanks for requesting early access to Revluma.',
+        position,
+        after: 'Optional: tell us where it hurts (about four minutes) so your first report starts with what matters to you.',
+        button: { href: link, label: 'Tell us about your store' },
+      }),
+    };
+    await sendMail(msg, { kind: 'waitlist_joined' });
+    logger.info('waitlist_joined_email_sent');
+    return true;
+  },
+
+  // Internal alert to the team: a store asked for early access and is waiting
+  // for its personal setup (24-hour promise). Never sent to the merchant.
+  // Merchant-supplied values are escaped; nothing secret is included.
+  async sendEarlyAccessAlert(request) {
+    const to = clean(process.env.EARLY_ACCESS_ALERT_EMAIL) || 'hello@getrevluma.com';
+    const host = storeHost(request.store_url);
+    const label = ALERT_KINDS[request.kind] || ALERT_KINDS.quick;
+    const rows = [
+      ['Email', request.work_email],
+      ['Store', host || request.store_url || 'not given'],
+      ['Name', request.full_name || null],
+      ['Founding no.', request.position ? `#${request.position}` : null],
+      ['Came from', request.source || 'direct'],
+      ['Referred', request.referred ? 'yes' : null],
+      ['Orders / month', request.monthly_orders || null],
+    ].filter(([, value]) => value);
+    const steps = [
+      host ? `Find the myshopify address: https://${host}/meta.json ("myshopify_domain").` : 'Find the store\'s myshopify address.',
+      'Create its pilot app and install link: deploy/shopify-pilot-store.md (steps 1 to 6).',
+      'Add the app to Revluma (admin API, no redeploy), then email the merchant the link within 24 hours of this alert.',
+    ];
+    const msg = {
+      to,
+      subject: `${label.subject}: ${host || request.work_email}`,
+      text: [
+        label.intro,
+        '',
+        ...rows.map(([key, value]) => `${key}: ${value}`),
+        '',
+        'Next:',
+        ...steps.map((step, index) => `${index + 1}. ${step}`),
       ].join('\n'),
       html: `
         <!DOCTYPE html>
         <html>
           <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-          <body style="margin:0;padding:32px 12px;background:#fbfaf8;font-family:'Instrument Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#0c0a1d;">
-            <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e6e1;border-radius:20px;padding:36px 32px;">
-              <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;margin-bottom:28px;">Revluma</div>
-              <h1 style="margin:0 0 14px;font-size:24px;line-height:1.2;letter-spacing:-0.02em;">You're on the waitlist</h1>
-              <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3f3d4e;">Thanks for joining the Revluma Founding Merchants waitlist. Your store is on the list.</p>
-              ${position ? `<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #e8e6e1;border-radius:14px;background:#f4f2ee;font-size:14px;color:#3f3d4e;">Your place in the review queue: <strong style="color:#0c0a1d;">#${position}</strong>. A place is not a guarantee of access.</div>` : ''}
-              <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#3f3d4e;">Optional: tell us a little more about your store (about three minutes) so we can review it properly.</p>
-              <p style="margin:0 0 24px;"><a href="${link}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#0c0a1d;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Finish your application</a></p>
-              <p style="margin:0;font-size:15px;line-height:1.6;color:#3f3d4e;">The Revluma Team</p>
-              <hr style="border:0;border-top:1px solid #eeece7;margin:28px 0 16px;">
-              <p style="margin:0;font-size:12.5px;line-height:1.5;color:#6b6977;">Questions? Reply to this email. We only use your answers to review your store and shape Revluma.</p>
+          <body style="margin:0;padding:24px 12px;background:#fbfaf8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#0c0a1d;">
+            <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e8e6e1;border-radius:16px;padding:28px 26px;">
+              <p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#1f06ac;">Early access</p>
+              <h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;">${escapeHtml(label.intro)}</h1>
+              <table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;margin:0 0 18px;">
+                ${rows.map(([key, value]) => `<tr><td style="padding:7px 0;color:#6b6977;width:130px;vertical-align:top;">${escapeHtml(key)}</td><td style="padding:7px 0;font-weight:600;word-break:break-all;">${escapeHtml(value)}</td></tr>`).join('')}
+              </table>
+              <p style="margin:0 0 8px;font-size:14px;font-weight:700;">Next</p>
+              <ol style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#3f3d4e;">
+                ${steps.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}
+              </ol>
             </div>
           </body>
         </html>
       `,
     };
-    await sendMail(msg, { kind: 'waitlist_joined' });
-    logger.info('waitlist_joined_email_sent');
+    await sendMail(msg, { kind: 'early_access_alert' });
+    logger.info('early_access_alert_sent', { kind: request.kind || 'quick' });
     return true;
   },
 

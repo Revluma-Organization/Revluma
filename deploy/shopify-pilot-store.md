@@ -6,9 +6,17 @@ live merchant store today, we use a **separate app per merchant with custom
 distribution**. Shopify lets a custom app skip review and install on one
 specific store through a private link.
 
-The backend supports this through one environment variable,
-`SHOPIFY_PILOT_APPS` (see `Backend/src/utils/shopifyApps.js`). When it is
-unset, nothing changes.
+The backend keeps the list of pilot apps in the `shopify_pilot_apps` table,
+managed through a root-only admin API (step 2). The older environment
+variable `SHOPIFY_PILOT_APPS` still works as a fallback. See
+`Backend/src/utils/shopifyApps.js`. With no pilot apps, nothing changes.
+
+> **Expiring tokens.** Shopify requires every app created on or after
+> 1 December 2026, custom apps included, to use expiring offline access
+> tokens. The backend always asks pilot apps for one (`expiring=1`), stores
+> the encrypted refresh token, and refreshes the access token automatically
+> before it expires (every hour). Nothing to configure. A pilot store that
+> stays disconnected for more than 90 days has to reconnect.
 
 > **Never choose a distribution method on the main Revluma app here.**
 > The choice is permanent. Custom distribution on the main app would lock it
@@ -36,10 +44,17 @@ app:
    - **Allowed redirection URLs:**
      - `https://api.getrevluma.com/api/v1/shopify/callback`
      - `https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback`
-   - **Access scopes:** the main app's **read** scopes only (open the main
-     app's active version and copy every scope that starts with `read_`).
-     Leave out `write_discounts`: the backend requests read scopes only for
-     pilot stores, so a pilot connection is strictly read-only.
+   - **Access scopes:** paste exactly this list (read scopes only; leave
+     out `write_discounts`, the backend never requests write scopes for
+     pilot stores):
+
+     ```
+     read_analytics,read_assigned_fulfillment_orders,read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_fulfillments,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_payment_terms,read_price_rules,read_products,read_reports,read_returns,read_shipping,read_shopify_payments_accounts,read_shopify_payments_disputes,read_shopify_payments_payouts,read_themes
+     ```
+
+     This is the main app's read scopes plus `read_legal_policies` (store
+     policies) and `read_online_store_navigation` (menus), which the backend
+     always asks for. Add those two to the main app as well.
    - **Compliance webhooks:**
      - Customer data request: `https://api.getrevluma.com/api/v1/webhooks/shopify/customers/data_request`
      - Customer data erasure: `https://api.getrevluma.com/api/v1/webhooks/shopify/customers/redact`
@@ -62,10 +77,36 @@ app:
    installs".
 6. **Settings → Credentials:** copy the **Client ID** and **Client secret**.
 
-## 2. Tell the backend about it (Render)
+## 2. Tell the backend about it
+
+### Preferred: the admin API (no redeploy)
+
+Uses the root `ADMIN_API_KEY` set on Render. The backend picks up a change
+within 60 seconds.
+
+```bash
+# Add or update a pilot app
+curl -X PUT https://api.getrevluma.com/api/v1/admin/shopify-pilot-apps/1nhnek-mr.myshopify.com \
+  -H "x-admin-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"apiKey":"<client id>","apiSecret":"<client secret>","note":"Casa Carlini"}'
+
+# List pilot apps (credentials masked)
+curl https://api.getrevluma.com/api/v1/admin/shopify-pilot-apps -H "x-admin-key: $ADMIN_API_KEY"
+
+# Remove one (kept for audit, no longer used)
+curl -X DELETE https://api.getrevluma.com/api/v1/admin/shopify-pilot-apps/1nhnek-mr.myshopify.com \
+  -H "x-admin-key: $ADMIN_API_KEY"
+```
+
+Responses: `201` created, `200` updated, `400` invalid domain or credential,
+`409` the credential is already used by another store or is the main app's,
+`503` the table is missing (run the migration).
+
+### Fallback: environment variable
 
 In Render, open the backend service → **Environment** → add or edit
-`SHOPIFY_PILOT_APPS`. It is one JSON array with one entry per pilot store:
+`SHOPIFY_PILOT_APPS`. It is one JSON array with one entry per pilot store.
+An entry here wins over the database entry for the same store.
 
 ```json
 [{"shop":"1nhnek-mr.myshopify.com","apiKey":"<client id>","apiSecret":"<client secret>"},
@@ -77,8 +118,8 @@ request:
 
 - `shopify_pilot_apps_loaded` with the shop list: configured correctly.
 - `shopify_pilot_apps_config_ignored` with an error code: the value is
-  malformed. All pilot entries are ignored and the main app keeps working.
-  The error codes are:
+  malformed. All pilot entries in the variable are ignored and the main app
+  keeps working. The error codes are:
   - `SHOPIFY_PILOT_APPS_INVALID_JSON`
   - `SHOPIFY_PILOT_APPS_NOT_ARRAY`
   - `SHOPIFY_PILOT_APPS_ENTRY_INVALID` (bad domain or credential)
@@ -87,6 +128,12 @@ request:
 
 Only add a store once its app exists. A listed store whose app does not exist
 will fail to connect.
+
+### Early access alerts
+
+Every early access request emails the team (to `EARLY_ACCESS_ALERT_EMAIL`,
+or hello@getrevluma.com when unset) with the store and the next steps. Aim
+to send the merchant their connect link within 24 hours.
 
 ## 3. The merchant connects (about 3 minutes)
 
@@ -104,18 +151,22 @@ Send the merchant:
 In Supabase, run:
 
 ```sql
-select shop_domain, status, initial_sync_status, integration_state, last_synced_at
+select shop_domain, status, initial_sync_status, integration_state, last_synced_at,
+       refresh_token is not null as expiring_token, access_token_expires_at
 from stores where shop_domain in ('1nhnek-mr.myshopify.com', 'matsilver-se.myshopify.com');
 ```
 
 `initial_sync_status` should move from `queued` to `initial_completed` (or
 `initial_completed_with_limitations`), and `last_synced_at` should fill in.
+For a pilot store, `expiring_token` should be `true`; Render logs show
+`shopify_token_refreshed` about once an hour while the store syncs.
 
 ## Removing a pilot
 
 - The merchant uninstalls the app in Shopify (we receive `app/uninstalled`
   and `shop/redact` as usual).
-- Remove their entry from `SHOPIFY_PILOT_APPS`.
+- Remove their pilot app (admin API `DELETE`, or their entry in
+  `SHOPIFY_PILOT_APPS`).
 - When the main app is approved, the merchant can install it from the App
   Store. Remove the pilot entry first, then reconnect with the main app.
 

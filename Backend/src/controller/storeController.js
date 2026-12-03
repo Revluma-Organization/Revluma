@@ -73,6 +73,7 @@ function responseStore(store, registrations, deliveries, syncRows, events, extra
   const webhooksFailed = diagnostics.webhooks.topics.some(item => item.registration_status === 'registration_failed');
   const safeStore = { ...store };
   delete safeStore.access_token;
+  delete safeStore.refresh_token;
   return {
     ...safeStore,
     connection_status: connected ? 'connected' : 'disconnected',
@@ -149,6 +150,7 @@ exports.getStores = async (req, res, next) => {
       responseStores = stores.map(store => {
         const safeStore = { ...store };
         delete safeStore.access_token;
+        delete safeStore.refresh_token;
         return {
           ...safeStore,
           connection_status: 'unknown', connection_state: 'unknown', setup_status: 'unknown', sync_status: 'unknown',

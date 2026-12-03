@@ -64,7 +64,7 @@ function backend(handlers: Record<string, (call: Call) => Response | Promise<Res
 
 /** New visitors land on the quick join; this opens the full application from there. */
 async function openFullForm(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findByRole("heading", { name: "Join the waitlist" });
+  await screen.findByRole("heading", { name: "Get early access" });
   await user.click(screen.getByRole("button", { name: "Fill in the full application" }));
   return screen.findByRole("heading", { name: "About your store" });
 }
@@ -324,9 +324,10 @@ describe("/waitlist application", () => {
     expect(await screen.findByRole("heading", { name: /application received, amina/i })).toBeInTheDocument();
     expect(api.of("POST submit")).toHaveLength(1);
     const done = document.querySelector(".wl-done")!;
-    expect(done.textContent).toContain("being considered for Founding Merchant access");
+    expect(done.textContent).toContain("Within 24 hours we'll set up Revluma for your store");
+    expect(done.textContent).toContain("The first 30 days are free");
     expect(done.textContent).toContain("#12");
-    expect(done.textContent).toContain("not a guarantee of access");
+    expect(done.textContent).toContain("Your Founding Merchant number");
     expect(done.textContent).not.toMatch(/you('| a)re (in|accepted)|guaranteed/i);
     expect((screen.getByLabelText("Your referral link") as HTMLInputElement).value).toContain("/waitlist?ref=RV-AB12CD34");
 
@@ -370,7 +371,7 @@ describe("/waitlist application", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await screen.findByRole("heading", { name: "Get early access" });
     await user.click(screen.getByRole("button", { name: /continue with your email/i }));
     await user.type(await screen.findByLabelText("Work email"), "amina@kanothreads.com");
     await user.click(screen.getByRole("button", { name: /email me a code/i }));
@@ -419,12 +420,12 @@ describe("/waitlist application", () => {
   it("follows the house style (no em-dashes, no read-only wording)", async () => {
     backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) });
     const { container } = render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await screen.findByRole("heading", { name: "Get early access" });
     for (const text of [container.textContent ?? "", page]) {
       expect(text).not.toContain("\u2014");
       expect(text.toLowerCase()).not.toContain("read-only");
     }
-    await waitFor(() => expect(container.querySelector("h1")).toHaveTextContent("Become a Founding Merchant"));
+    await waitFor(() => expect(container.querySelector("h1")).toHaveTextContent("Run Revluma on your real store"));
   });
 
   it("ships a static page that loads the app and works without a modal", () => {
@@ -453,12 +454,12 @@ describe("/waitlist quick join", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    expect(await screen.findByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Get early access" })).toBeInTheDocument();
     expect(screen.getByLabelText("Shopify store URL")).toHaveValue("kanothreads.myshopify.com");
     expect(screen.getByLabelText("Work email")).toHaveValue("");
     await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
-    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
+    expect(await screen.findByRole("heading", { name: "Early access requested" })).toBeInTheDocument();
     expect(api.of("POST join")[0].body).toMatchObject({ work_email: "amina@kanothreads.com", store_url: "kanothreads.myshopify.com", source: "email-b4" });
   });
 
@@ -479,7 +480,7 @@ describe("/waitlist quick join", () => {
     });
     const user = userEvent.setup();
     const { container } = render(<WaitlistApp />);
-    expect(await screen.findByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Get early access" })).toBeInTheDocument();
     // Only the two answers that matter, with visible labels and the right keyboards.
     const email = screen.getByLabelText("Work email");
     const store = screen.getByLabelText("Shopify store URL");
@@ -494,9 +495,9 @@ describe("/waitlist quick join", () => {
     await user.type(email, "Amina@KanoThreads.com");
     await user.type(store, "kanothreads");
     expect(screen.getByText("kanothreads.myshopify.com", { selector: ".wl-hint strong" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
 
-    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Early access requested" })).toBeInTheDocument();
     const [join] = api.of("POST join");
     expect(api.of("POST join")).toHaveLength(1);
     expect(join.headers["Idempotency-Key"]).toMatch(/^[0-9a-f-]{32,36}$/);
@@ -504,7 +505,9 @@ describe("/waitlist quick join", () => {
 
     const done = document.querySelector(".wl-done")!;
     expect(done.textContent).toContain("#7");
-    expect(done.textContent).toContain("not a guarantee of access");
+    expect(done.textContent).toContain("Within 24 hours we'll set up Revluma for your store");
+    expect(done.textContent).toContain("We set stores up in the order they arrive");
+    expect(done.textContent).not.toMatch(/waitlist/i);
     expect(done.textContent).toContain("A confirmation is on its way");
     expect(done.textContent).not.toMatch(/accepted|guaranteed/i);
     expect((screen.getByLabelText("Your referral link") as HTMLInputElement).value).toContain("/waitlist?ref=RV-AB12CD34");
@@ -544,8 +547,8 @@ describe("/waitlist quick join", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "Join the waitlist" });
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    await screen.findByRole("heading", { name: "Get early access" });
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
     const summary = await screen.findByRole("alert");
     expect(summary).toHaveTextContent("2 answers need attention");
     expect(document.activeElement).toBe(summary);
@@ -554,13 +557,13 @@ describe("/waitlist quick join", () => {
 
     await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
     await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads.com");
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
-    const busy = await screen.findByRole("button", { name: /joining/i });
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
+    const busy = await screen.findByRole("button", { name: /sending/i });
     expect(busy).toBeDisabled();
     await user.click(busy);
     expect(api.of("POST join")).toHaveLength(1);
     await act(async () => release());
-    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Early access requested" })).toBeInTheDocument();
   });
 
   it("explains an email that is already on the list and offers the code", async () => {
@@ -570,13 +573,13 @@ describe("/waitlist quick join", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await screen.findByRole("heading", { name: "Get early access" });
     await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
     await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads");
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
     expect(await screen.findByText(/already has an application/, { selector: ".wl-notice p" })).toBeInTheDocument();
     expect(screen.getByLabelText("Work email")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Get early access" })).toBeInTheDocument();
   });
 
   it("keeps a failed join on screen with a retry that reuses the key, and leaves no full form draft", async () => {
@@ -590,14 +593,14 @@ describe("/waitlist quick join", () => {
     });
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await screen.findByRole("heading", { name: "Get early access" });
     await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
     await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads");
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
     expect(await screen.findByText("Unable to join. Retry.", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(window.localStorage.getItem("rv_wl_recovery")).toBeNull();
     await user.click(screen.getByRole("button", { name: /retry/i }));
-    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Early access requested" })).toBeInTheDocument();
     expect(new Set(api.of("POST join").map((c) => c.headers["Idempotency-Key"])).size).toBe(1);
   }, 10000);
 
@@ -605,9 +608,9 @@ describe("/waitlist quick join", () => {
     backend({ "GET resume": () => json(200, { success: true, data: { application: { ...JOINED(), current_step: 3, answers: { ...EMPTY_ANSWERS, ...STEP1 } } } }) });
     const user = userEvent.setup();
     const { container } = render(<WaitlistApp />);
-    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Early access requested" })).toBeInTheDocument();
     expect(document.querySelector(".wl-done")!.textContent).not.toContain("A confirmation is on its way");
-    expect(container.querySelector(".wl-pass")).toHaveTextContent("On the list");
+    expect(container.querySelector(".wl-pass")).toHaveTextContent("Access requested");
     expect(container.querySelector(".wl-pass-flip")).not.toHaveClass("is-flipped");
     await user.click(screen.getByRole("button", { name: /continue your application/i }));
     expect(await screen.findByRole("heading", { name: "Pricing and priorities" })).toBeInTheDocument();
@@ -621,8 +624,8 @@ describe("/waitlist quick join", () => {
     const user = userEvent.setup();
     render(<WaitlistApp />);
     expect(await screen.findByRole("heading", { name: "Your challenges" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /short on time\? join the waitlist now/i }));
-    expect(await screen.findByRole("heading", { name: "You're on the waitlist" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /short on time\? request access now/i }));
+    expect(await screen.findByRole("heading", { name: "Early access requested" })).toBeInTheDocument();
     expect(api.of("POST join")[0].body).toEqual({});
   });
 
@@ -633,7 +636,7 @@ describe("/waitlist quick join", () => {
     await openFullForm(user);
     await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
     await user.click(screen.getByRole("button", { name: /join with email and store/i }));
-    expect(await screen.findByRole("heading", { name: "Join the waitlist" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Get early access" })).toBeInTheDocument();
     expect(screen.getByLabelText("Work email")).toHaveValue("amina@kanothreads.com");
   });
 
@@ -641,10 +644,10 @@ describe("/waitlist quick join", () => {
     backend({ "GET resume": () => json(200, { success: true, data: { application: null } }) }); // POST join -> 404
     const user = userEvent.setup();
     render(<WaitlistApp />);
-    await screen.findByRole("heading", { name: "Join the waitlist" });
+    await screen.findByRole("heading", { name: "Get early access" });
     await user.type(screen.getByLabelText("Work email"), "amina@kanothreads.com");
     await user.type(screen.getByLabelText("Shopify store URL"), "kanothreads");
-    await user.click(screen.getByRole("button", { name: /join the waitlist/i }));
+    await user.click(screen.getByRole("button", { name: /get early access/i }));
     expect(await screen.findByRole("heading", { name: "About your store" })).toBeInTheDocument();
     expect(screen.getByText(/quick join isn't available right now/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Work email")).toHaveValue("amina@kanothreads.com");

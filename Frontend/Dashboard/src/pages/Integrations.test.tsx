@@ -306,3 +306,30 @@ describe('Task 214 — secure reconnect, diagnostics and truthful resource state
     expect(screen.getByText(/not progress estimates/)).toBeInTheDocument();
   });
 });
+
+describe('Arriving from a Shopify install link', () => {
+  beforeEach(() => { vi.restoreAllMocks(); });
+
+  it('opens Connect Shopify with the store Shopify sent, so the merchant does not retype it', async () => {
+    mockApi();
+    render(<MemoryRouter initialEntries={['/dashboard/integrations?shop=live-merchant.myshopify.com&hmac=abc&timestamp=1']}><Integrations /></MemoryRouter>);
+    await waitFor(() => expect(document.getElementById('shopify-domain')).not.toBeNull());
+    expect((document.getElementById('shopify-domain') as HTMLInputElement).value).toBe('live-merchant');
+  });
+
+  it('does not open it when that store is already connected', async () => {
+    mockApi({ stores: [connectedStore], states: [canonicalState('connected')] });
+    render(<MemoryRouter initialEntries={['/dashboard/integrations?shop=shop.myshopify.com&hmac=abc']}><Integrations /></MemoryRouter>);
+    expect(await screen.findAllByText(/shop\.myshopify\.com/)).not.toHaveLength(0);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(document.getElementById('shopify-domain')).toBeNull();
+  });
+
+  it('ignores a value that is not a myshopify domain', async () => {
+    mockApi();
+    render(<MemoryRouter initialEntries={['/dashboard/integrations?shop=evil.example.com']}><Integrations /></MemoryRouter>);
+    expect(await screen.findAllByText(/Shopify/)).not.toHaveLength(0);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(document.getElementById('shopify-domain')).toBeNull();
+  });
+});

@@ -9,6 +9,7 @@ const { encrypt, decrypt } = require("../utils/encryption");
 const logger = require('../utils/logger');
 const { isValidShopDomain } = require('../utils/shopify');
 const { shopifyAppForShop } = require('../utils/shopifyApps');
+const { usesExpiringTokens, tokenFromResponse, tokenColumns } = require('./shopifyTokens');
 
 function createStoreTrackingKey(storeId) {
   const secret = process.env.EVENT_TRACKING_SECRET || process.env.JWT_SECRET;
@@ -17,7 +18,11 @@ function createStoreTrackingKey(storeId) {
   return `${storeId}.${signature}`;
 }
 
-/**Exchange Shopify authorization code for a permanent access token.*/
+/**
+ * Exchange a Shopify authorization code for an offline access token.
+ * Pilot apps (and the main app when SHOPIFY_EXPIRING_OFFLINE_TOKENS=true) ask
+ * for an expiring token (expiring=1) and get a refresh token with it.
+ */
 const exchangeAccessToken = async (shop, code) => {
   try {
     const missingConfig = ['SHOPIFY_API_KEY', 'SHOPIFY_API_SECRET']
@@ -35,12 +40,14 @@ const exchangeAccessToken = async (shop, code) => {
     }
 
     const app = shopifyAppForShop(shop);
+    const expiring = usesExpiringTokens(shop);
     const response = await axios.post(
       `https://${shop}/admin/oauth/access_token`,
       {
         client_id: app.apiKey,
         client_secret: app.apiSecret,
         code,
+        ...(expiring ? { expiring: 1 } : {}),
       },
       {
         headers: {
@@ -61,8 +68,13 @@ const exchangeAccessToken = async (shop, code) => {
       access_token_received: true,
       pilot_app: app.pilot,
       granted_scopes_present: Boolean(response.data.scope),
+      expiring_token: Boolean(response.data.refresh_token),
     });
-    return { accessToken: response.data.access_token, grantedScopes: String(response.data.scope || '') };
+    if (expiring && !response.data.refresh_token) {
+      // Asked for an expiring token but got a permanent one: still usable.
+      logger.warn('shopify_expiring_token_not_returned', { shop_domain: shop, pilot_app: app.pilot });
+    }
+    return tokenFromResponse(response.data);
   } catch (error) {
     logger.error('shopify_token_exchange_failed', {
       error_type: error.code || error.name || 'shopify_exchange_error',
@@ -93,7 +105,13 @@ const upsertStore = async ({
   shop,
   accessToken,
   grantedScopes = '',
+  expiresIn = null,
+  refreshToken = null,
+  refreshTokenExpiresIn = null,
 }) => {
+  // Expiring tokens store their refresh token and expiry times; a permanent
+  // token clears them, so a store never refreshes with a stale pair.
+  const tokens = tokenColumns({ accessToken, expiresIn, refreshToken, refreshTokenExpiresIn });
   const store = await prisma.stores.upsert({
     where: {
       organization_id_shop_domain: {
@@ -104,7 +122,7 @@ const upsertStore = async ({
 
     update: {
       platform: "shopify",
-      access_token: encrypt(accessToken),
+      ...tokens,
       granted_scopes: grantedScopes,
       status: "active",
       integration_state: "reconnecting",
@@ -121,7 +139,7 @@ const upsertStore = async ({
       organization_id: organizationId,
       platform: "shopify",
       shop_domain: shop,
-      access_token: encrypt(accessToken),
+      ...tokens,
       granted_scopes: grantedScopes,
       status: "active",
       integration_state: "reconnecting",

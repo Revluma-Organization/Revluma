@@ -48,6 +48,13 @@ const key = () => require('node:crypto').randomUUID();
       assert.ok(browser.jar.get('rv_wl_session'), 'session cookie for the optional full application');
       assert.deepEqual(emailsTo('ada@adathreads.com').map((mail) => mail.kind), ['joined']);
       assert.deepEqual(emailsTo('ada@adathreads.com')[0].data, { waitlist_position: 1 });
+      // The team is alerted to set the store up (24-hour promise).
+      const alerts = h.alerts.filter((alert) => alert.work_email === 'ada@adathreads.com');
+      assert.equal(alerts.length, 1);
+      assert.equal(alerts[0].kind, 'quick');
+      assert.equal(alerts[0].store_url, 'https://ada-threads.myshopify.com');
+      assert.equal(alerts[0].position, 1);
+      assert.equal(alerts[0].source, 'email');
 
       // The session resumes as joined, and status reports the place.
       const resumed = await browser.call('GET', 'resume');
@@ -77,6 +84,11 @@ const key = () => require('node:crypto').randomUUID();
       assert.equal(rowFor('ada@adathreads.com').full_name, 'Ada Obi');
       assert.equal(rowFor('ada@adathreads.com').source, 'email', 'the source survives the full application');
       assert.deepEqual(emailsTo('ada@adathreads.com').map((mail) => mail.kind), ['joined', 'welcome']);
+      assert.deepEqual(
+        h.alerts.filter((alert) => alert.work_email === 'ada@adathreads.com').map((alert) => alert.kind),
+        ['quick', 'details_added'],
+        'one alert for the request, one when the full application arrives',
+      );
       // Submitted rows are no longer editable through join or steps.
       assert.equal((await browser.call('PUT', 'steps/2', STEP2)).body.code, 'ALREADY_SUBMITTED');
       assert.equal((await browser.call('POST', 'join', {})).body.data.application.status, 'submitted');

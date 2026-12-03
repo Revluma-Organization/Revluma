@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { firstPartyApiHosts, requestHostname } = require("./publicApiHost");
 const { shopifyAppForShop } = require("./shopifyApps");
+const { REQUIRED_BASELINE_SCOPES } = require("../services/shopifyAuthorization");
 
 function getShopifyApiVersion() {
   const now = new Date();
@@ -229,8 +230,13 @@ const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
   ])].join(',');
   // Pilot (custom-distribution) apps run on live merchant stores before
   // review: they only ever ask for read access.
+  // They also always ask for every scope the post-install authorization check
+  // requires, so a pilot connect can never fail on a missing baseline scope
+  // when SHOPIFY_SCOPES is shorter than expected.
   const requestedScope = pilot
-    ? scope.split(',').filter((item) => /^read_[a-z_]+$/.test(item)).join(',')
+    ? [...new Set([...scope.split(','), ...REQUIRED_BASELINE_SCOPES])]
+      .filter((item) => /^read_[a-z_]+$/.test(item))
+      .join(',')
     : scope;
   const params = new URLSearchParams({
     client_id: apiKey,

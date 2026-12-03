@@ -212,7 +212,7 @@ test('the real email templates go out through Resend unchanged', async (t) => {
     'Verify Your Email Address',
     'Reset Your Revluma Password',
     'Your Revluma Password Was Changed',
-    'We received your Revluma Founding Merchants application',
+    'Your Revluma early access: we are setting up your store',
     '123456 is your code to continue your Revluma application',
     'Update',
     'New sign-in from Chrome on Windows in Lagos, NG',

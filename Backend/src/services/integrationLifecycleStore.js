@@ -26,7 +26,7 @@ async function recordIntegrationEvent({ storeId, type, reasonCode, observedAt = 
         integration_changed_at: transition.observedAt,
         integration_version: { increment: 1 },
         updated_at: now,
-        ...(transition.clearAuthorization ? { status: 'disconnected', access_token: null, granted_scopes: null } : {}),
+        ...(transition.clearAuthorization ? { status: 'disconnected', access_token: null, access_token_expires_at: null, refresh_token: null, refresh_token_expires_at: null, granted_scopes: null } : {}),
         ...(type === 'authorization_verified' ? { status: 'active', authorization_verified_at: transition.observedAt } : {}),
         ...(type === 'reconnect_started' ? { status: store.status === 'disconnected' ? 'disconnected' : store.status } : {}),
       },
