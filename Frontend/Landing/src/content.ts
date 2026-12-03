@@ -17,8 +17,8 @@ export const NAV_LINKS = [
 
 export const CTA = {
   // The Founding Merchants application (Frontend/waitlist.html, served at /waitlist).
-  primary: { label: "Join Waitlist", href: "/waitlist" },
-  primaryShort: { label: "Join Waitlist", href: "/waitlist" },
+  primary: { label: "Get Early Access", href: "/waitlist" },
+  primaryShort: { label: "Get Early Access", href: "/waitlist" },
   secondary: { label: "Sign Up", href: SIGN_UP_URL },
 } as const;
 
@@ -228,28 +228,29 @@ export const MEET_REV = {
   },
 } as const;
 
-// Founding Merchants Program: an honest early-access invitation. No number of
-// places is stated (capacity is not fixed), and nothing is promised that the
-// programme cannot deliver: early access, a direct line to the team, and a say
-// in what Revluma investigates. Revluma stays read-only.
+// Founding Merchants Program: early access on the merchant's real store. No
+// number of places is stated (capacity is not fixed). What is promised is what
+// the team delivers by hand: a personal setup within 24 hours (a store-specific
+// Shopify app with read scopes only, see deploy/shopify-pilot-store.md), 30 days free, a
+// direct line to the team, and a say in what gets built. No price is stated.
 export const FOUNDING = {
   eyebrow: "Founding Merchants Program",
   headline: { lead: "Help shape the next generation", accent: "of store intelligence." },
   description:
-    "We're inviting a select group of Shopify merchants to experience Revluma early, share their operational challenges, and help shape a more useful way to understand their businesses.",
-  cta: "Apply to Become a Founding Merchant",
-  ctaNote: "For Shopify merchants. After you apply, we'll get in touch about next steps.",
+    "We're inviting Shopify merchants to run Revluma on their real store now, free for 30 days. We set it up with you, it can't change anything in your store, and what you tell us decides what we build next.",
+  cta: "Get Early Access",
+  ctaNote: "For Shopify merchants. Free for 30 days. We set up your store within 24 hours.",
   steps: [
-    { title: "Apply", body: "Tell us about your store and what's hard to understand today." },
-    { title: "Talk with us", body: "We'll reach out to learn about the operational challenges you face." },
-    { title: "Get early access", body: "Connect your Shopify store and start using Revluma." },
+    { title: "Request access", body: "Your work email and store address. It takes under a minute." },
+    { title: "We set you up", body: "Within 24 hours we prepare Revluma for your store and email you a secure connect link." },
+    { title: "Connect and use it", body: "Approve the connection in your Shopify admin, then Rev starts reading your store." },
   ],
   pass: {
     label: "Founding Merchant",
     program: "Early access invitation",
     fields: [
       { label: "Store", value: "your-store.myshopify.com" },
-      { label: "Status", value: "Applications open" },
+      { label: "Status", value: "Early access open" },
     ],
   },
   offer: {
@@ -286,7 +287,7 @@ export const FAQ = {
   description: "Straight answers about what Revluma is, what it can see in your store, and how Rev reaches its conclusions today.",
   aside: {
     title: "Still have a question?",
-    body: "Apply to the Founding Merchants Program and ask us directly. You'll talk with the people building Revluma.",
+    body: "Request early access and ask us directly. You'll talk with the people building Revluma, and we set up your store ourselves.",
   },
   items: [
     {
@@ -365,7 +366,7 @@ export const FAQ = {
       id: "founding",
       q: "How can I become a founding merchant?",
       a: [
-        "Apply through the Founding Merchants Program and tell us about your store and what's hard to understand today. We'll get in touch to learn about your challenges. Then you connect your store and start using Revluma.",
+        "Request early access with your work email and store address. Within 24 hours we set up Revluma for your store and email you a secure connect link. Revluma can see your store data but can't change anything, and the first 30 days are free.",
       ],
       cta: true,
     },
@@ -493,7 +494,7 @@ export const FINAL_CTA = {
   headline: { lead: "Stop guessing.", accent: "Start understanding your store." },
   description: "Connect your Shopify store and let Rev show you where revenue may be slipping, why, and what deserves your attention first.",
   primary: "Start free trial",
-  secondary: "Apply as a Founding Merchant",
+  secondary: "Get early access",
   notes: ["7-day free trial", "No credit card required"],
 } as const;
 

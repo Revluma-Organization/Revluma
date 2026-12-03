@@ -5,21 +5,19 @@ import { Burst } from "./Burst";
 import { FollowUs } from "./FollowUs";
 import { ArrowChip } from "./StepFrame";
 
+// What happens next is done by hand: we create a read-only Shopify app for the
+// store (read scopes only, deploy/shopify-pilot-store.md) and email the connect link.
+const SETUP = "Within 24 hours we'll set up Revluma for your store and email you a secure connect link. Revluma can see your store data but can't change anything. The first 30 days are free.";
+
 const STATUS: Record<string, { label: string; body: string }> = {
-  joined: {
-    label: "On the waitlist",
-    body: "Your store has a place on the Founding Merchants waitlist. We review every store ourselves and will contact you by email.",
-  },
-  submitted: {
-    label: "Received",
-    body: "You're being considered for Founding Merchant access. We review every application ourselves and will contact you by email.",
-  },
+  joined: { label: "Access requested", body: SETUP },
+  submitted: { label: "Received", body: `${SETUP} Thanks for the detail: your first report starts with what you told us.` },
   reviewed: { label: "In review", body: "Our team has looked at your application. We'll contact you by email about next steps." },
   accepted: { label: "Accepted", body: "Welcome to the Founding Merchants Program. Check your email for how to get started." },
   rejected: { label: "Reviewed", body: "Thanks for applying. We've reviewed your application and sent an update to your email." },
 };
 
-/** After submit (and on every later visit): what happens next. No promises, no invented numbers. */
+/** After submit (and on every later visit): what happens next. Only what we deliver by hand, no invented numbers. */
 export function SuccessView({ app, justSubmitted, onFinish }: { app: Application; justSubmitted: boolean; onFinish?: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [copied, setCopied] = useState(false);
@@ -27,7 +25,7 @@ export function SuccessView({ app, justSubmitted, onFinish }: { app: Application
   const joined = app.status === "joined";
   const firstName = (app.answers.full_name ?? "").split(" ")[0];
   const title = joined
-    ? "You're on the waitlist"
+    ? "Early access requested"
     : app.status === "submitted"
       ? `Application received${firstName ? `, ${firstName}` : ""}`
       : "Your application";
@@ -80,8 +78,7 @@ export function SuccessView({ app, justSubmitted, onFinish }: { app: Application
               #{app.queue_position}
             </span>
             <span>
-              Your place in the review queue<span className="wl-sr">: number {app.queue_position}</span>. Applications are reviewed in order, and a place is not
-              a guarantee of access.
+              Your Founding Merchant number<span className="wl-sr">: number {app.queue_position}</span>. We set stores up in the order they arrive.
             </span>
           </div>
         ) : null}
@@ -93,9 +90,10 @@ export function SuccessView({ app, justSubmitted, onFinish }: { app: Application
             <ClipboardList size={20} strokeWidth={2} />
           </span>
           <div className="wl-next__copy">
-            <p className="wl-next__title">Optional: help us review your store</p>
+            <p className="wl-next__title">Optional: tell us where it hurts</p>
             <p className="wl-hint">
-              Three short steps about your store, challenges and priorities. About four minutes, saved as you go. Your place in the queue stays the same.
+              Three short steps about your store, challenges and priorities, so your first report starts with what matters to you. About four minutes, saved as
+              you go.
             </p>
           </div>
           <button type="button" className="wl-btn wl-btn--primary wl-next__go" onClick={onFinish}>
@@ -108,7 +106,7 @@ export function SuccessView({ app, justSubmitted, onFinish }: { app: Application
       {shareUrl ? (
         <div className="wl-share">
           <p className="wl-share__title">Know another Shopify merchant?</p>
-          <p className="wl-hint">Share your link. Applications that come through it are credited to you.</p>
+          <p className="wl-hint">Share your link. Stores that join through it are credited to you.</p>
           <div className="wl-share__row">
             <input className="wl-input wl-share__url" value={shareUrl} readOnly aria-label="Your referral link" onFocus={(e) => e.currentTarget.select()} />
             <button type="button" className="wl-btn wl-btn--secondary" onClick={() => void copy()}>

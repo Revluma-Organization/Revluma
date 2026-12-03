@@ -19,9 +19,9 @@ describe("Founding Merchants Program", () => {
     expect(within(el).getByText(FOUNDING.description)).toBeInTheDocument();
     expect(within(el).getByRole("link", { name: FOUNDING.cta })).toBeInTheDocument();
     expect(FOUNDING.description).toBe(
-      "We're inviting a select group of Shopify merchants to experience Revluma early, share their operational challenges, and help shape a more useful way to understand their businesses.",
+      "We're inviting Shopify merchants to run Revluma on their real store now, free for 30 days. We set it up with you, it can't change anything in your store, and what you tell us decides what we build next.",
     );
-    expect(FOUNDING.cta).toBe("Apply to Become a Founding Merchant");
+    expect(FOUNDING.cta).toBe("Get Early Access");
   });
 
   it("explains how the program works, what merchants get and what we ask", () => {

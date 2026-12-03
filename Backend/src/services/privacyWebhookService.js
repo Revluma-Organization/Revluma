@@ -395,6 +395,9 @@ async function handleShopRedact({ store }) {
     data: {
       status: 'redacted',
       access_token: null,
+      access_token_expires_at: null,
+      refresh_token: null,
+      refresh_token_expires_at: null,
       granted_scopes: null,
       public_tracking_key: null,
       updated_at: new Date(),

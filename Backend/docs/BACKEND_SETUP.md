@@ -50,6 +50,15 @@ Shopify and messaging:
 - `SHOPIFY_SCOPES` is optional. The OAuth request always includes
   `read_orders`, `read_customers`, and `write_discounts` in addition to any
   configured comma-separated scopes.
+- `SHOPIFY_EXPIRING_OFFLINE_TOKENS=true` makes the main app request expiring
+  offline access tokens (`expiring=1`). The backend stores the encrypted
+  refresh token and refreshes the hourly access token automatically
+  (`src/services/shopifyTokens.js`). Pilot apps always use expiring tokens.
+  Public apps must use them by 1 January 2027; existing installs switch when
+  they reconnect.
+- Pilot apps (custom distribution, one live store each) are managed through
+  the root-only `/api/v1/admin/shopify-pilot-apps` API or the
+  `SHOPIFY_PILOT_APPS` variable. See `deploy/shopify-pilot-store.md`.
 - Configure those requested scopes and Shopify protected-customer-data access
   in the Shopify app dashboard. Confirm the production app URL and callback
   URL match the deployed Revluma backend; the current flow is standalone

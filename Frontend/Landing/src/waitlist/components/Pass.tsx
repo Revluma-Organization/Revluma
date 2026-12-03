@@ -106,7 +106,7 @@ export function Pass({ store, orders, status, answered, total, done, queue }: Pr
             <div className="wl-pass__back-body">
               {queue ? (
                 <>
-                  <span className="wl-pass__k">Review queue</span>
+                  <span className="wl-pass__k">Founding no.</span>
                   <span className="wl-pass__queue">#{queue}</span>
                 </>
               ) : (

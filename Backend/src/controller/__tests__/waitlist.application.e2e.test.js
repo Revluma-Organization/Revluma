@@ -93,6 +93,7 @@ async function completeApplication(client, email, extra = {}) {
       assert.deepEqual(h.emails.map((e) => e.kind), ['welcome'], 'existing confirmation email sent once');
       assert.equal(h.emails[0].data.waitlist_position, 1);
       assert.equal(rowsFor('ada@adathreads.com')[0].welcome_email_sent, true);
+      assert.deepEqual(h.alerts.map((alert) => alert.kind), ['full'], 'the team is alerted once to set the store up');
 
       // Submitting again or editing afterwards changes nothing.
       const again = await browser.call('POST', 'submit', {});

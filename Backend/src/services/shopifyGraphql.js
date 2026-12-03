@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { decrypt } = require('../utils/encryption');
 const { getShopifyApiVersion } = require('../utils/shopify');
+const { freshAccessToken, refreshStoreAccessToken, canRefreshAfterUnauthorized } = require('./shopifyTokens');
 
 const API_VERSION = process.env.SHOPIFY_API_VERSION || '2026-10';
 const MAX_ATTEMPTS = 3;
@@ -46,7 +47,10 @@ function throttled(errors) {
 
 async function shopifyGraphql(store, query, variables = {}) {
   const apiVersion = getShopifyApiVersion();
-  const token = accessToken(store);
+  // Non-expiring tokens decrypt exactly as before; expiring ones (pilot apps,
+  // apps created on or after 2026-12-01) are refreshed first when about to expire.
+  let token = store?.refresh_token ? await freshAccessToken(store) : accessToken(store);
+  let refreshedAfter401 = false;
   let lastError;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     let response;
@@ -71,6 +75,13 @@ async function shopifyGraphql(store, query, variables = {}) {
       error.networkCode = cause.code || null;
       error.retryable = retryable(cause);
       lastError = error;
+      // An expired expiring token: refresh once and try again straight away.
+      if (error.status === 401 && !refreshedAfter401 && await canRefreshAfterUnauthorized(store)) {
+        refreshedAfter401 = true;
+        token = await refreshStoreAccessToken(store, { force: true });
+        attempt -= 1;
+        continue;
+      }
       if (attempt + 1 < MAX_ATTEMPTS && error.retryable) {
         await new Promise(resolve => setTimeout(resolve, retryDelay(cause, attempt)));
         continue;

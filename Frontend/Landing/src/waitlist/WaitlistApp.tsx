@@ -140,7 +140,7 @@ export function WaitlistApp() {
       ? "Accepted"
       : "Submitted"
     : joined
-      ? "On the list"
+      ? "Access requested"
       : state.app
         ? "In progress"
         : "Not started";
@@ -166,14 +166,14 @@ export function WaitlistApp() {
         <aside className="wl-aside">
           <p className="wl-eyebrow">
             <span aria-hidden="true" />
-            Founding Merchants Program
+            Founding Merchants early access
           </p>
           <h1 className="wl-h1">
-            Become a <span>Founding Merchant</span>
+            Run Revluma on <span>your real store</span>
           </h1>
           <p className="wl-lede">
-            Join the waitlist with your email and store address in under a minute. The full application is optional: a few questions about your store, about
-            four minutes, saved as you go.
+            Free for 30 days. Leave your email and store address, and we set up Revluma for your store ourselves within 24 hours. Revluma can see your store
+            data but can't change anything. Tell us what's missing and we build it.
           </p>
           <div className="wl-aside__pass">
             <Pass
@@ -201,7 +201,7 @@ export function WaitlistApp() {
             {state.view === "form" && state.app?.status === "in_progress" ? (
               <p className="wl-aside__links">
                 <button type="button" className="wl-link" onClick={() => void state.join()} disabled={state.save.kind === "saving"}>
-                  Short on time? Join the waitlist now and finish later
+                  Short on time? Request access now and finish later
                 </button>
               </p>
             ) : null}
@@ -223,7 +223,7 @@ export function WaitlistApp() {
 
         <section
           className="wl-panel"
-          aria-label={done ? (joined ? "On the waitlist" : "Application received") : state.view === "join" ? "Join the waitlist" : `Application, ${STEP_NAMES[state.screen - 1]}`}
+          aria-label={done ? (joined ? "Early access requested" : "Application received") : state.view === "join" ? "Get early access" : `Application, ${STEP_NAMES[state.screen - 1]}`}
         >
           <Notice state={state} />
           <div ref={card} className="wl-card">

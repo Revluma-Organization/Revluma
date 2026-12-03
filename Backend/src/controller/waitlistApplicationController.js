@@ -330,6 +330,26 @@ async function creditReferrer(tx, referredBy, ownCode) {
   });
 }
 
+// Tell the team a store is waiting for its personal setup (24-hour promise).
+// Fire-and-forget: the merchant's response never waits on, or fails with, it.
+function alertTeam(row, kind) {
+  if (!row?.work_email) return;
+  Promise.resolve()
+    .then(() => emailService.sendEarlyAccessAlert({
+      kind,
+      work_email: row.work_email,
+      store_url: row.store_url,
+      full_name: row.full_name,
+      position: row.waitlist_position,
+      source: row.source,
+      referred: Boolean(row.referred_by_code),
+      monthly_orders: row.monthly_order_volume,
+    }))
+    .catch((error) => {
+      logger.error('early_access_alert_failed', { kind, error_type: error?.code || error?.name || 'email_provider_error' });
+    });
+}
+
 async function sendJoinedConfirmation(row) {
   try {
     await emailService.sendWaitlistJoinedEmail(row.work_email, { waitlist_position: row.waitlist_position });
@@ -373,6 +393,7 @@ exports.join = async (req, res, next) => {
       if (outcome.joinedNow) {
         logger.info('waitlist_application_joined', { from: 'application', referred: Boolean(outcome.row.referred_by_code) });
         await sendJoinedConfirmation(outcome.row);
+        alertTeam(outcome.row, 'joined_from_application');
       }
       return ok(res, 200, outcome.row);
     }
@@ -461,6 +482,7 @@ exports.join = async (req, res, next) => {
     setSessionCookie(req, res, token);
     logger.info('waitlist_application_joined', { from: 'quick', referred: Boolean(referredBy), source: row.source || null });
     await sendJoinedConfirmation(row);
+    alertTeam(row, 'quick');
     return ok(res, 201, row);
   } catch (error) {
     return next(error);
@@ -512,12 +534,13 @@ exports.submit = async (req, res, next) => {
       });
       // The referrer was credited at the quick join if there was one.
       if (!listedBefore) await creditReferrer(tx, current.referred_by_code, ownCode);
-      return { row, submittedNow: true };
+      return { row, submittedNow: true, listedBefore };
     });
 
     if (outcome.submittedNow) {
       logger.info('waitlist_application_submitted', { referred: Boolean(outcome.row.referred_by_code) });
       await sendConfirmation(outcome.row);
+      alertTeam(outcome.row, outcome.listedBefore ? 'details_added' : 'full');
       const token = presentedToken(req);
       if (token) setSessionCookie(req, res, token);
     }

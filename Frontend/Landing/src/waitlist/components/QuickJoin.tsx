@@ -12,9 +12,11 @@ export const JOIN_LABELS: Record<string, string> = {
 };
 
 /**
- * The quick join: two answers and the store is on the waitlist, with a place
- * in the queue and a share link. The full application is offered afterwards
- * (optional), with these two answers already filled in.
+ * Early access: two answers and the store is in, with a Founding Merchant
+ * number and a share link. We then set up a store-specific Shopify app (read
+ * scopes only) by hand (deploy/shopify-pilot-store.md) and email a connect link within
+ * 24 hours. The full application is offered afterwards (optional), with these
+ * two answers already filled in.
  */
 export function QuickJoin({ state }: { state: ApplicationState }) {
   const { answers: a, errors, update, blur } = state;
@@ -29,17 +31,17 @@ export function QuickJoin({ state }: { state: ApplicationState }) {
       total={4}
       idBase="wl-join"
       countLabel="Takes under a minute"
-      title="Join the waitlist"
+      title="Get early access"
       icon={Zap}
-      description="Your work email and store address are all we need to hold your place. You can tell us more afterwards, if you like."
+      description="Your work email and store address are all we need. We set up Revluma for your store ourselves and email you a secure connect link within 24 hours."
       errors={errors}
       labels={JOIN_LABELS}
       showSummary={state.attempted}
       attemptKey={state.attemptKey}
       save={state.save}
       onContinue={() => void state.join()}
-      continueLabel="Join the waitlist"
-      busyLabel="Joining"
+      continueLabel="Get early access"
+      busyLabel="Sending"
     >
       <div className="wl-grid">
         <TextField
@@ -74,7 +76,7 @@ export function QuickJoin({ state }: { state: ApplicationState }) {
           hint={
             storeHost && !errors.store_url ? (
               <>
-                We'll save it as <strong>{storeHost}</strong>. No store connection needed.
+                We'll set up Revluma for <strong>{storeHost}</strong>. Nothing to install yet.
               </>
             ) : (
               "Your myshopify.com address or your store's own domain."

@@ -8,6 +8,7 @@ const adminSyncCoverageController = require('../controller/adminSyncCoverageCont
 const adminUniversalCoverageController = require('../controller/adminUniversalCoverageController');
 const adminSchemaDriftController = require('../controller/adminSchemaDriftController');
 const adminReconciliationController = require('../controller/adminReconciliationController');
+const adminShopifyPilotAppsController = require('../controller/adminShopifyPilotAppsController');
 const { requireAdminKey, requireRootAdmin, requireAdminScope } = require('../middlewares/adminAuth');
 const { adminLimiter } = require('../middlewares/rateLimiter');
 
@@ -16,8 +17,16 @@ router.use(adminLimiter, requireAdminKey);
 
 // Key management is root-only: a scoped key can never mint a broader key.
 router.use('/keys', requireRootAdmin);
+// Pilot app credentials are root-only too: they decide which app a store uses.
+router.use('/shopify-pilot-apps', requireRootAdmin);
 // Everything else here is read-only diagnostics.
 router.use('/shopify', requireAdminScope('read'));
+
+// ─── Shopify pilot apps (custom distribution, one per live store) ───────────
+
+router.get('/shopify-pilot-apps', adminShopifyPilotAppsController.listPilotApps);
+router.put('/shopify-pilot-apps/:shop', adminShopifyPilotAppsController.upsertPilotApp);
+router.delete('/shopify-pilot-apps/:shop', adminShopifyPilotAppsController.revokePilotApp);
 
 // ─── API Keys ────────────────────────────────────────────────────────────────
 

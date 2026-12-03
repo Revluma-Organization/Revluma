@@ -6,6 +6,7 @@ const { connectDB, disconnectDB } = require('./src/configs/database');
 const { connectRedis, disconnectRedis } = require('./src/configs/redis');
 const { startKeepAlive, stopKeepAlive } = require('./src/utils/keepAlive');
 const { startScheduler, stopScheduler } = require('./src/services/schedulerService');
+const { startPilotAppRefresh, stopPilotAppRefresh } = require('./src/utils/shopifyApps');
 
 const PORT = process.env.PORT || 8080;
 let server = null;
@@ -14,6 +15,9 @@ let shuttingDown = false;
 async function startServer() {
   await connectDB();
   await connectRedis();
+  // Pilot Shopify apps stored in the database must be known before the first
+  // OAuth callback or webhook arrives. Bounded and never throws.
+  await startPilotAppRefresh();
   // Rate-limit stores are selected while the app is loaded, so initialize Redis
   // first to ensure production instances use the shared store when configured.
   const app = require('./src/app');
@@ -64,6 +68,7 @@ async function gracefulShutdown(signal, exitCode = 0) {
   forcedExit.unref();
   stopScheduler();
   stopKeepAlive();
+  stopPilotAppRefresh();
   if (sessionHousekeepingTimer) clearInterval(sessionHousekeepingTimer);
   try {
     if (server) {

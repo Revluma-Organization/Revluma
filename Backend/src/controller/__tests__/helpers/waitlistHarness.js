@@ -40,6 +40,7 @@ async function startWaitlistHarness({ staticRoot = null, sitePort = 0 } = {}) {
   process.env.NODE_ENV = 'test';
   const fake = createFakePrisma();
   const emails = [];
+  const alerts = [];
   const silent = { info() {}, warn() {}, error() {}, debug() {} };
   const stubs = {
     '../configs/database': { prisma: fake.prisma },
@@ -56,6 +57,10 @@ async function startWaitlistHarness({ staticRoot = null, sitePort = 0 } = {}) {
       },
       async sendWaitlistResumeCode(to, data) {
         emails.push({ kind: 'resume_code', to, data });
+        return true;
+      },
+      async sendEarlyAccessAlert(data) {
+        alerts.push(data);
         return true;
       },
     },
@@ -146,6 +151,7 @@ async function startWaitlistHarness({ staticRoot = null, sitePort = 0 } = {}) {
   return {
     fake,
     emails,
+    alerts,
     siteUrl: `http://127.0.0.1:${port}`,
     backendUrl: `http://127.0.0.1:${backendPort}`,
     proxy,
