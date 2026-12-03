@@ -18,6 +18,7 @@ const STORE_SIGNAL_FINDING_TYPES = new Set([
   'traffic_without_orders',
   'abandoned_checkouts_open',
   'inventory_stockouts',
+  'active_products_zero_price',
   'unfulfilled_orders_backlog',
   'no_storefront_events',
 ]);
@@ -58,9 +59,20 @@ function certifiedFinding(finding) {
         typeof evidence.openAbandonedValue === 'number' && Number.isFinite(evidence.openAbandonedValue) && evidence.openAbandonedValue >= 0;
     }
     if (finding.type === 'inventory_stockouts') {
+      // Methodology v2 only: earlier records counted untracked and digital levels.
       return evidence.source === 'inventory_levels' &&
+        evidence.methodology === 'tracked_physical_active_v2' &&
+        Number.isInteger(evidence.outOfStockVariantsCount) && evidence.outOfStockVariantsCount >= 1 &&
+        Number.isInteger(evidence.trackedPhysicalVariantsCount) && evidence.trackedPhysicalVariantsCount >= evidence.outOfStockVariantsCount &&
         Number.isInteger(evidence.zeroStockCount) && evidence.zeroStockCount >= 1 &&
-        Number.isInteger(evidence.totalLevelsCount) && evidence.totalLevelsCount >= 1;
+        Number.isInteger(evidence.totalLevelsCount) && evidence.totalLevelsCount >= evidence.zeroStockCount;
+    }
+    if (finding.type === 'active_products_zero_price') {
+      return evidence.source === 'product_variants' &&
+        Number.isInteger(evidence.zeroPriceProductsCount) && evidence.zeroPriceProductsCount >= 1 &&
+        Number.isInteger(evidence.zeroPriceVariantsCount) && evidence.zeroPriceVariantsCount >= evidence.zeroPriceProductsCount &&
+        Number.isInteger(evidence.purchasableZeroPriceVariantsCount) && evidence.purchasableZeroPriceVariantsCount >= 0 &&
+        evidence.purchasableZeroPriceVariantsCount <= evidence.zeroPriceVariantsCount;
     }
     if (finding.type === 'unfulfilled_orders_backlog') {
       return evidence.source === 'orders' &&
@@ -102,6 +114,9 @@ const EVIDENCE_KEYS = new Set([
   'analyticsAccessVerified', 'verifiedSessions', 'currentOrdersCount', 'trafficEvaluated',
   'openAbandonedCount', 'openAbandonedValue', 'completedAfterCheckoutCount', 'windowDays',
   'zeroStockCount', 'totalLevelsCount', 'inStockCount',
+  'methodology', 'outOfStockVariantsCount', 'trackedPhysicalVariantsCount', 'affectedProductsCount',
+  'allLevelsCount', 'excludedUntrackedLevelsCount', 'excludedNonShippingLevelsCount', 'excludedInactiveLevelsCount',
+  'zeroPriceProductsCount', 'zeroPriceVariantsCount', 'purchasableZeroPriceVariantsCount', 'physicalPurchasableZeroPriceVariantsCount',
   'unfulfilledOrdersCount', 'ageThresholdHours',
   'recordedEventsCount', 'activeProductsCount', 'lastOrderAt', 'observed_at',
 ]);

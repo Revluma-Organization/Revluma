@@ -47,6 +47,10 @@ _SCALAR_KEYS = {
     "analyticsAccessVerified", "verifiedSessions", "currentOrdersCount", "trafficEvaluated",
     "openAbandonedCount", "openAbandonedValue", "completedAfterCheckoutCount", "windowDays",
     "zeroStockCount", "totalLevelsCount", "inStockCount",
+    "methodology", "outOfStockVariantsCount", "trackedPhysicalVariantsCount", "affectedProductsCount",
+    "allLevelsCount", "excludedUntrackedLevelsCount", "excludedNonShippingLevelsCount", "excludedInactiveLevelsCount",
+    "zeroPriceProductsCount", "zeroPriceVariantsCount", "purchasableZeroPriceVariantsCount",
+    "physicalPurchasableZeroPriceVariantsCount",
     "unfulfilledOrdersCount", "ageThresholdHours",
     "recordedEventsCount", "activeProductsCount", "lastOrderAt", "observed_at",
 }
@@ -59,6 +63,7 @@ _POINT_OBSERVATION_TYPES = {
     "traffic_without_orders",
     "abandoned_checkouts_open",
     "inventory_stockouts",
+    "active_products_zero_price",
     "unfulfilled_orders_backlog",
     "no_storefront_events",
 }

@@ -13,6 +13,7 @@ const allowedTypes = new Set([
   'traffic_without_orders',
   'abandoned_checkouts_open',
   'inventory_stockouts',
+  'active_products_zero_price',
   'unfulfilled_orders_backlog',
   'no_storefront_events',
 ]);

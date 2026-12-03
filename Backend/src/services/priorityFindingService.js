@@ -60,6 +60,7 @@ const STORE_SIGNAL_TYPES = new Set([
   'traffic_without_orders',
   'abandoned_checkouts_open',
   'inventory_stockouts',
+  'active_products_zero_price',
   'unfulfilled_orders_backlog',
   'no_storefront_events',
 ]);
@@ -75,6 +76,7 @@ const SIGNAL_CATEGORY_FOR_TYPE = {
   traffic_without_orders: 'conversion_purchasing',
   abandoned_checkouts_open: 'conversion_purchasing',
   inventory_stockouts: 'product_inventory',
+  active_products_zero_price: 'product_inventory',
   unfulfilled_orders_backlog: 'customer_fulfillment',
   refund_increase: 'customer_fulfillment',
   returning_customer_change: 'customer_fulfillment',
@@ -94,9 +96,10 @@ const IMPACT_URGENCY_RANK = {
   refund_increase: 8,
   unfulfilled_orders_backlog: 9,
   inventory_stockouts: 10,
-  storefront_domain_unconfigured: 11,
-  returning_customer_change: 12,
-  no_storefront_events: 13,
+  active_products_zero_price: 11,
+  storefront_domain_unconfigured: 12,
+  returning_customer_change: 13,
+  no_storefront_events: 14,
 };
 
 function resourceIdForFindingType(type) {
@@ -105,6 +108,7 @@ function resourceIdForFindingType(type) {
   if (type === 'products_unpublished_or_unavailable') return 'products';
   if (type === 'abandoned_checkouts_open') return 'abandoned-checkouts';
   if (type === 'inventory_stockouts') return 'inventory.levels';
+  if (type === 'active_products_zero_price') return 'products';
   if (type === 'unfulfilled_orders_backlog') return 'orders';
   if (type === 'no_recorded_traffic') return 'analytics.reports';
   if (type === 'traffic_without_orders') return 'orders';
@@ -133,6 +137,10 @@ function limitationsFor(finding, freshness, resource) {
     limits.push('Abandoned checkout records do not establish total storefront visits, checkout conversion rate, or how much cart value would convert.');
   } else if (finding.type === 'inventory_stockouts') {
     limits.push('Current inventory snapshots do not establish historical stockout duration or missed demand.');
+    limits.push('Only tracked, shippable inventory on active products at active locations is counted; untracked and digital items are excluded.');
+  } else if (finding.type === 'active_products_zero_price') {
+    limits.push('A zero price can be deliberate (free samples, gifts, or lead magnets); synchronized catalog records do not record merchant intent.');
+    limits.push('Checkout rules, discounts, or apps that alter the final charge are not evaluated.');
   } else if (finding.type === 'unfulfilled_orders_backlog') {
     limits.push('Fulfillment status reflects synchronized Shopify order states and does not include carrier-side delays not yet synced back to Shopify.');
   } else if (finding.type === 'no_storefront_events') {
@@ -275,8 +283,10 @@ const RECOMMENDATIONS = {
     'Verified sessions reached the storefront while zero orders completed, warranting direct inspection of product presentation and checkout flow without assuming a technical fault.', 'Compare completed orders alongside verified sessions over the next equivalent window.'],
   abandoned_checkouts_open: ['Inspect recent open abandoned checkouts in Shopify Admin for shipping rate surprises, payment method gaps, or checkout friction, and verify whether automated checkout reminder emails are active.',
     'Open abandoned checkouts highlight active shopper intent that did not complete checkout, without assuming conversion rate.', 'Compare open abandoned checkout counts alongside completed orders across the next equivalent window.'],
-  inventory_stockouts: ['Audit zero-stock SKUs in Shopify Admin (Products -> Inventory) to confirm whether active listings need replenishment, incoming transfers, or archiving.',
-    'Zero available units on tracked inventory levels can block purchases on active listings until stock is updated.', 'Confirm zero-stock inventory counts decrease after replenishment updates synchronize.'],
+  inventory_stockouts: ['Open Shopify Admin (Products -> Inventory), filter to the affected variants, and decide whether each needs replenishment, an incoming transfer, a continue-selling-when-out-of-stock setting, or archiving.',
+    'Tracked physical variants with zero available units at every active location cannot be purchased on active listings until stock is updated.', 'Confirm the out-of-stock tracked physical variant count decreases after inventory updates synchronize.'],
+  active_products_zero_price: ['Open each listed product in Shopify Admin (Products), check the price of every variant, and set the intended price or record that the zero price is deliberate.',
+    'Variants priced at zero on active products may let shoppers check out without paying, unless the zero price is intentional.', 'Confirm the zero-priced variant count on active products matches the intended catalog after the next sync.'],
   unfulfilled_orders_backlog: ['Review aged unfulfilled orders in Shopify Admin (Orders -> Unfulfilled) to verify shipping labels, warehouse dispatch, or inventory holds.',
     'Orders unfulfilled past 48 hours increase shipping delay risk and customer support volume.', 'Confirm the aged unfulfilled order count clears after fulfillment records synchronize.'],
   no_storefront_events: ['Confirm the storefront is published and accessible to shoppers, check traffic sources in Shopify Analytics, and verify storefront event tracking is active on the live theme.',
@@ -357,11 +367,39 @@ function observationFor(finding) {
     return items;
   }
   if (finding.type === 'inventory_stockouts') {
-    return [
-      count(e.zeroStockCount, 'Zero-stock levels', 'observation'),
-      count(e.totalLevelsCount, 'Total tracked levels', 'observation'),
-      count(e.inStockCount, 'In-stock levels', 'observation'),
+    if (finite(e.outOfStockVariantsCount) === null) {
+      return [
+        count(e.zeroStockCount, 'Zero-stock levels', 'observation'),
+        count(e.totalLevelsCount, 'Total tracked levels', 'observation'),
+        count(e.inStockCount, 'In-stock levels', 'observation'),
+      ];
+    }
+    const items = [
+      count(e.outOfStockVariantsCount, 'Out-of-stock physical variants', 'observation'),
+      count(e.trackedPhysicalVariantsCount, 'Tracked physical variants', 'observation'),
+      count(e.affectedProductsCount, 'Active products affected', 'observation'),
+      count(e.zeroStockCount, 'Zero-stock levels (tracked physical)', 'observation'),
     ];
+    const excluded = ['excludedUntrackedLevelsCount', 'excludedNonShippingLevelsCount', 'excludedInactiveLevelsCount']
+      .reduce((sum, key) => sum + (finite(e[key]) || 0), 0);
+    if (excluded > 0) items.push(count(excluded, 'Levels excluded (untracked, digital, inactive)', 'observation'));
+    return items;
+  }
+  if (finding.type === 'active_products_zero_price') {
+    const items = [
+      count(e.zeroPriceProductsCount, 'Active products with zero-priced variants', 'observation'),
+      count(e.zeroPriceVariantsCount, 'Zero-priced variants', 'observation'),
+      count(e.purchasableZeroPriceVariantsCount, 'Marked available for sale', 'observation'),
+    ];
+    if (finite(e.physicalPurchasableZeroPriceVariantsCount) > 0) {
+      items.push(count(e.physicalPurchasableZeroPriceVariantsCount, 'Available for sale and requires shipping', 'observation'));
+    }
+    if (Array.isArray(e.zeroPriceProducts)) {
+      for (const product of e.zeroPriceProducts.slice(0, 5)) {
+        if (product && text(product.name, 120)) items.push(statusObs(`${text(product.name, 120)} (${finite(product.variants) ?? '?'} variants)`, 'Product', 'observation'));
+      }
+    }
+    return items;
   }
   if (finding.type === 'unfulfilled_orders_backlog') {
     return [
