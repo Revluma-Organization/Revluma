@@ -3258,11 +3258,23 @@ def provider_failure_diagnostics(exc: Any, telemetry: dict | None) -> dict:
     }
 
 
-def _agent_web_permitted(message: str) -> bool:
-    """Public web research inside a store investigation is opt-in by objective
-    and can be disabled operationally (REV_AGENT_WEB=off)."""
+def _agent_web_mode() -> str:
+    """``on`` (default): web search and page browsing are offered on every store
+    investigation, and the agent decides when the public web helps.
+    ``objective``: offered only when understanding marked the question as
+    needing the web. ``off``: never (operational kill switch)."""
     import os
-    return os.getenv("REV_AGENT_WEB", "on").strip().lower() not in {"0", "false", "no", "off"}
+    value = os.getenv("REV_AGENT_WEB", "on").strip().lower()
+    if value in {"0", "false", "no", "off"}:
+        return "off"
+    if value in {"objective", "opt_in", "opt-in"}:
+        return "objective"
+    return "on"
+
+
+def _agent_web_permitted(message: str, *, requires_web: bool = True) -> bool:
+    mode = _agent_web_mode()
+    return mode == "on" or (mode == "objective" and requires_web)
 
 
 _BRACKET_CITATION = re.compile(r"\s?\[\d{1,3}\]")
@@ -3291,7 +3303,7 @@ def _agent_narrative(agent_run: dict | None, *, facts: list[dict], items: list[d
         "model": (agent_run.get("trace") or {}).get("model"),
         "calculations": calculations[:12],
         "web_sources": [{"id": source.get("id"), "url": source.get("url"), "title": source.get("title")}
-                        for source in (agent_run.get("web_sources") or [])][:8],
+                        for source in (agent_run.get("web_sources") or [])][:12],
     }
     if clarification:
         question = str(clarification.get("question") or "").strip()
@@ -3314,6 +3326,8 @@ def _agent_narrative(agent_run: dict | None, *, facts: list[dict], items: list[d
     if valid and meta["web_sources"]:
         # Public research must be cited by URL so the merchant can verify it.
         cited = set(answer.get("cited_evidence_ids") or [])
+        cited |= {identifier.split("_f")[0] for identifier in cited
+                  if isinstance(identifier, str) and identifier.startswith("web_") and "_f" in identifier}
         used = [source for source in meta["web_sources"] if source["id"] in cited]
         if used and not any(source["url"] in text for source in used):
             text += "\n\n**Sources**\n" + "\n".join(
@@ -4258,7 +4272,7 @@ def _knowledge_agent_answer(message: str, *, routed: dict, investigation_id: str
     was not retrieved: sources are attached only from cited retrieval ids, and
     unavailable coverage is disclosed deterministically.
     """
-    from .rev_agent import AgentBudget, WEB_TOOL, run_agent
+    from .rev_agent import BROWSE_TOOL, AgentBudget, WEB_TOOL, run_agent
     from ..intelligence import knowledge_sources as ks
     from ..intelligence.knowledge_retrieval import (
         ECOMMERCE_KNOWLEDGE, LIVE_WEB, REV_PRODUCT_DOCS, SHOPIFY_DOCS, TENANT_MEMORY,
@@ -4275,8 +4289,11 @@ def _knowledge_agent_answer(message: str, *, routed: dict, investigation_id: str
                                   cancelled=cancelled)
     exposed = list(specs)
     sources = list(route.get("sources") or [])
-    if LIVE_WEB in sources:
+    web_allowed = _agent_web_mode() != "off"
+    if LIVE_WEB in sources and web_allowed:
         exposed.insert(0, WEB_TOOL)
+    if web_allowed and (LIVE_WEB in sources or _MESSAGE_URL.search(message or "")):
+        exposed.append(BROWSE_TOOL)
     guard = ks.PublicQueryGuard()
     private_history = str(routed.get("history_text") or "") if route.get("conversation_history") else ""
     if private_history:
@@ -4300,9 +4317,9 @@ def _knowledge_agent_answer(message: str, *, routed: dict, investigation_id: str
     }
     if private_history:
         objective["recent_conversation"] = private_history[:1800]
-    budget = AgentBudget(max_tool_calls=min(4, AgentBudget().max_tool_calls),
-                         max_iterations=min(4, AgentBudget().max_iterations),
-                         max_duration_seconds=min(45.0, AgentBudget().max_duration_seconds))
+    budget = AgentBudget(max_tool_calls=min(6, AgentBudget().max_tool_calls),
+                         max_iterations=min(5, AgentBudget().max_iterations),
+                         max_duration_seconds=min(55.0, AgentBudget().max_duration_seconds))
     try:
         run = run_agent(objective=objective, exposed_tools=exposed, execute_store_tool=lambda *_: None,
                         budget=budget, remaining_seconds=lambda: budget.max_duration_seconds,
@@ -4322,8 +4339,12 @@ def _knowledge_agent_answer(message: str, *, routed: dict, investigation_id: str
         return {"fallback": True, "trace": trace}
     entries = run.get("knowledge_entries") or {}
     web_by_id = {source["id"]: source for source in run.get("web_sources") or []}
-    cited = [identifier for identifier in answer.get("cited_evidence_ids") or []
-             if identifier in entries or identifier in web_by_id]
+    cited_raw = [str(identifier) for identifier in answer.get("cited_evidence_ids") or []]
+    # A cited page fact (``web_2_f1``) is attributed to the page it came from.
+    cited = list(dict.fromkeys(
+        identifier.split("_f")[0] if identifier.startswith("web_") and "_f" in identifier
+        and identifier.split("_f")[0] in web_by_id else identifier for identifier in cited_raw))
+    cited = [identifier for identifier in cited if identifier in entries or identifier in web_by_id]
     public_sources, revluma_titles, private_used = [], [], False
     for identifier in cited:
         entry = entries.get(identifier) or {}
@@ -4493,6 +4514,32 @@ def select_response_mode(*, intent: str, status: str, tool_names: list,
     if len(verified) <= 2 and not hypotheses and status == "complete":
         return "insight", "one supported observation answers the question"
     return "investigation", "the answer combines several store checks"
+
+
+_MESSAGE_URL = re.compile(r"https?://\S+|\b(?:[a-z0-9-]+\.)+(?:com|net|org|shop|store|co|io|se|uk|ng|de|fr|ca|au)\b",
+                          re.I)
+
+
+def _merchant_public_hosts(organization_id: str, db) -> list[str]:
+    """Public hosts of the merchant's own storefront(s): custom domain and myshopify host."""
+    rows, error = safe_query(db, """
+        SELECT s.shop_domain, sp.primary_domain_host
+        FROM stores s
+        LEFT JOIN store_profiles sp ON sp.store_id = s.id
+        WHERE s.organization_id = :org_id::uuid
+          AND s.status IN ('active', 'connected', 'syncing')
+        ORDER BY s.id
+        LIMIT 3
+    """, {"org_id": organization_id})
+    if error:
+        return []
+    hosts: list[str] = []
+    for row in rows or []:
+        for key in ("primary_domain_host", "shop_domain"):
+            host = _get(row, key)
+            if isinstance(host, str) and host.strip() and host.strip().lower() not in hosts:
+                hosts.append(host.strip().lower())
+    return hosts
 
 
 def _own_storefront_domain(organization_id: str, db) -> str | None:
@@ -5302,7 +5349,13 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
     objective_active = False
     agent_run: dict = {}
     understanding_payload = routed.get("understanding") or {}
-    permit_web = bool(understanding_payload.get("requires_web")) and _agent_web_permitted(message)
+    permit_web = _agent_web_permitted(message, requires_web=bool(understanding_payload.get("requires_web")))
+    merchant_hosts: list[str] = []
+    if permit_web:
+        try:
+            merchant_hosts = _merchant_public_hosts(organization_id, db)
+        except Exception:
+            merchant_hosts = []
     try:
         from .objective_agent import _ARGUMENTS as _AGENT_ARGUMENTS
         from .rev_agent import run_agent, select_tool_exposure
@@ -5358,6 +5411,12 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
             # loader; still untrusted model input.
             "recent_conversation": str(routed.get("history_text") or "")[:1800],
         }
+        if permit_web and merchant_hosts:
+            agent_objective["merchant_storefront"] = {
+                "urls": [f"https://{host}/" for host in merchant_hosts],
+                "note": ("Public storefront you may open with browse_page to see what shoppers see "
+                         "(e.g. /products/<handle>.js for live prices and availability)."),
+            }
         agent_run = run_agent(
             objective=agent_objective, exposed_tools=exposed,
             execute_store_tool=lambda name, arguments: tool_memo(name, _objective_tool_params(name, arguments)),
@@ -5366,6 +5425,7 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
             # Pool invariant: never hold a read transaction open across a
             # provider request.
             before_model_turn=lambda: release_read_transaction(db),
+            merchant_hosts=merchant_hosts,
             correlation_id=(context_payload or {}).get("correlation_id"),
             execution_id=investigation_id)
         objective_trace = agent_run.get("trace") or objective_trace

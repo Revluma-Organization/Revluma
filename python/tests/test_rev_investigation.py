@@ -467,7 +467,10 @@ def test_model_selected_evidence_tools_feed_the_existing_stream_result(monkeypat
     # Objective-filtered exposure: related tools, never the full catalogue.
     assert "revenue_observations" in turns[0]["tools"]
     assert "finish_answer" in turns[0]["tools"] and "calculate" in turns[0]["tools"]
-    assert len(agent["exposed_tools"]) <= 10
+    evidence_tools = [name for name in agent["exposed_tools"] if name not in ("web_research", "browse_page")]
+    assert len(evidence_tools) <= 10
+    # Public web search and page browsing are offered on store investigations by default.
+    assert "web_research" in agent["exposed_tools"] and "browse_page" in agent["exposed_tools"]
     # The second model turn received the real tool result.
     assert turns[1]["messages"][-1]["content"][0]["type"] == "tool_result"
     assert any(item["metric"] == "recorded_order_value"
