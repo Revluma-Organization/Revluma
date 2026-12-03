@@ -199,12 +199,16 @@ export default function Overview() {
             </div>
             <aside aria-label="Secondary intelligence" className="min-w-0 lg:col-span-4">
               {/* Sticky on desktop only; no overflow/max-height, so no nested scroll traps. */}
-              <div className="space-y-6 lg:sticky lg:top-[calc(var(--topbar-h)+20px)]">
-                <HealthIndicators data={data} layout="stacked" />
+              <div className="divide-y divide-line-soft rounded-2xl border border-line-soft bg-white [&>section:first-child]:rounded-t-2xl [&>section:last-child]:rounded-b-2xl lg:sticky lg:top-[calc(var(--topbar-h)+20px)]">
+                <HealthIndicators data={data} layout="stacked" embedded />
                 {data.signal_evaluation && data.signal_evaluation.signals.length > 0 && (
-                  <RecentSignalsPanel evaluation={data.signal_evaluation} layout="list" />
+                  <RecentSignalsPanel
+                    evaluation={data.signal_evaluation}
+                    layout="list"
+                    embedded
+                  />
                 )}
-                <EvidenceFreshness data={data} />
+                <EvidenceFreshness data={data} embedded />
               </div>
             </aside>
           </div>

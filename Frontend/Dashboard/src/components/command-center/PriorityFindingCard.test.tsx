@@ -262,14 +262,17 @@ describe("PriorityFindingCard: minimal card with full-details drawer", () => {
     expect(secondaryCta.className).not.toContain("text-white");
   });
 
-  it("uses the dense queue-row surface", () => {
+  it("uses a borderless queue row with a primary accent rail", () => {
     const { container } = render(
       <PriorityFindingCard finding={primaryFinding()} rank={1} isPrimary onInvestigate={() => {}} />,
     );
     const surface = container.querySelector("article > div") as HTMLElement;
-    expect(surface.className).toContain("rounded-xl");
-    expect(surface.className).toContain("border-line-soft");
-    expect(surface.className).toContain("bg-white");
+    // Rows share one queue surface; the primary item is marked by a brand
+    // accent rail instead of another nested card border.
+    expect(surface.className).toContain("border-l-[3px]");
+    expect(surface.className).toContain("border-l-brand");
+    expect(surface.className).toContain("bg-veil/60");
+    expect(surface.className).not.toContain("rounded-xl");
   });
 
   it("passes axe-core checks for primary and secondary severities", async () => {

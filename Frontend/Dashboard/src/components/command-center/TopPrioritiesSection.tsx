@@ -476,35 +476,22 @@ export function TopPrioritiesSection({
       aria-labelledby="priority-findings-heading"
       className="min-w-0 space-y-4"
     >
-      {/* A. Glass hero: section identity + live status pills */}
-      <div
-        className="relative flex min-w-0 flex-wrap items-start justify-between gap-3 overflow-hidden rounded-2xl border border-white/60 bg-white/70 px-5 py-5 backdrop-blur-xl sm:px-6"
-        style={{
-          background:
-            "radial-gradient(560px 200px at 12% -40px, rgba(68, 56, 232, 0.10), transparent 65%), radial-gradient(480px 180px at 88% -30px, rgba(20, 184, 166, 0.10), transparent 60%), linear-gradient(180deg, rgb(var(--rv-surface-panel) / 0.85) 0%, rgb(var(--rv-surface-veil) / 0.75) 100%)",
-          boxShadow:
-            "0 4px 24px -6px rgba(15, 23, 42, 0.08), inset 0 1px 1px rgb(var(--rv-surface-panel) / 0.95)",
-        }}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-16 -top-24 h-56 w-56 rounded-full bg-brand/10 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-12 -top-20 h-48 w-48 rounded-full bg-teal-400/10 blur-3xl"
-        />
-        <div className="relative flex min-w-0 items-start gap-3">
+      {/* Section identity sits on the canvas, not inside another card. */}
+      <div className="flex min-w-0 flex-wrap items-end justify-between gap-3 px-1">
+        <div className="flex min-w-0 items-start gap-3">
           <span
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand"
+            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand"
             aria-hidden="true"
           >
             <Target className="h-4 w-4" />
           </span>
           <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand">
+              Priority queue
+            </p>
             <h2
               id="priority-findings-heading"
-              className="text-[1.125rem] font-semibold leading-6 tracking-[-0.015em] text-ink"
+              className="mt-0.5 font-display text-[1.35rem] font-bold leading-7 tracking-[-0.02em] text-ink"
             >
               Today's Priorities
             </h2>
@@ -514,7 +501,7 @@ export function TopPrioritiesSection({
           </div>
         </div>
 
-        <div className="relative flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {refreshing && <StateBadge state="updating" />}
           {isStale && <StateBadge state="stale" />}
           {!isStale && isPartialCoverage && (
@@ -533,7 +520,7 @@ export function TopPrioritiesSection({
         </div>
       </div>
 
-      {/* B. Landing-inspired severity summary deck */}
+      {/* B. Severity distribution + filter */}
       <SeveritySummaryDeck
         counts={severityCounts}
         totalCount={eligibleCount}
@@ -597,27 +584,19 @@ export function TopPrioritiesSection({
       {/* C. Populated State: Full-width Detected issues with Recent signals below */}
       {eligibleCount > 0 ? (
         <div className="space-y-4">
-          {/* Full-width Panel: Detected issues */}
-          <div
-            className="min-w-0 overflow-hidden rounded-2xl border border-white/60 bg-white/70 backdrop-blur-xl"
-            style={{
-              background:
-                "radial-gradient(720px 220px at 50% -90px, rgba(68, 56, 232, 0.07), transparent 70%), linear-gradient(180deg, rgb(var(--rv-surface-panel) / 0.9) 0%, rgb(var(--rv-surface-veil) / 0.8) 100%)",
-              boxShadow:
-                "0 4px 24px -6px rgba(15, 23, 42, 0.08), inset 0 1px 1px rgb(var(--rv-surface-panel) / 0.95)",
-            }}
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-white/60 bg-white/60 px-5 py-3.5 backdrop-blur-md">
+          {/* Single queue surface: rows are separated by hairlines, not nested cards. */}
+          <div className="min-w-0 overflow-hidden rounded-2xl border border-line-soft bg-white">
+            <div className="flex items-center justify-between gap-2 border-b border-line-soft bg-subtle px-5 py-3.5">
               <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
                 Detected issues
               </span>
-              <span className="rounded-full border border-line bg-white/80 px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-slate-600">
+              <span className="rounded-full border border-line bg-white px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-slate-600">
                 {(visiblePrimary ? 1 : 0) + visibleSecondary.length} open
               </span>
             </div>
 
             {visiblePrimary || visibleSecondary.length > 0 ? (
-              <div className="space-y-3 px-3 py-3 sm:px-4 sm:py-4">
+              <div className="divide-y divide-line-soft">
                 {visiblePrimary && (
                   <PriorityFindingCard
                     finding={visiblePrimary}
@@ -628,24 +607,20 @@ export function TopPrioritiesSection({
                 )}
 
                 {visibleSecondary.length > 0 && (
-                  <div className={cn(visiblePrimary && "pt-1")}>
-                    <div className="flex items-center gap-3 px-1 pb-2.5">
-                      <span className="h-px flex-1 bg-gradient-to-r from-transparent via-line to-transparent" aria-hidden="true" />
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
-                          Other eligible findings
-                        </span>
-                        <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10.5px] font-semibold tabular-nums text-ink-tertiary">
-                          {visibleSecondary.length}{" "}
-                          {visibleSecondary.length === 1 ? "item" : "items"}
-                        </span>
-                      </div>
-                      <span className="h-px flex-1 bg-gradient-to-r from-transparent via-line to-transparent" aria-hidden="true" />
+                  <div>
+                    <div className="flex items-center gap-2 bg-subtle/60 px-5 py-2.5">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+                        Other eligible findings
+                      </span>
+                      <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10.5px] font-semibold tabular-nums text-ink-tertiary">
+                        {visibleSecondary.length}{" "}
+                        {visibleSecondary.length === 1 ? "item" : "items"}
+                      </span>
                     </div>
 
                     <ol
                       aria-label="Other eligible priority findings"
-                      className="space-y-3"
+                      className="divide-y divide-line-soft"
                     >
                       {visibleSecondary.map((finding, idx) => (
                         <li key={finding.id} className="min-w-0">
@@ -662,7 +637,7 @@ export function TopPrioritiesSection({
                 )}
               </div>
             ) : (
-              <div className="m-3 rounded-xl border border-white/60 bg-white/60 p-6 text-center backdrop-blur-md sm:m-4">
+              <div className="m-5 rounded-xl border border-line-soft bg-subtle p-6 text-center">
                 <p className="text-sm font-medium text-ink">
                   No findings in this severity category.
                 </p>
