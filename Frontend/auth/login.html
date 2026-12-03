@@ -582,7 +582,7 @@
 
     function finishSignIn(user) {
       const destination = window.revlumaAuth.destinationAfterSignIn(user);
-      const toSetup = destination !== '/dashboard/overview';
+      const toSetup = destination.startsWith('/auth/');
       showGlassmorphismCard('success',
         'Welcome back!',
         toSetup ? "You're signed in. Let's finish setting up your store." : "You're signed in. Taking you to your dashboard.",
@@ -909,6 +909,7 @@
   </script>
   <script src="../assets/js/pageLoader.js"></script>
   <script src="/assets/js/domain-moved.js" defer></script>
+  <script>window.revlumaAuth && window.revlumaAuth.showInstallNotice(document.querySelector('.card'), 'signup.html');</script>
 </body>
 
 </html>

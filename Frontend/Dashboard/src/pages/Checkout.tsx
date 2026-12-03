@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 // and sends the merchant to Paystack's hosted page to pay.
 // Prices mirror the backend PLANS in subscriptionController.js.
 export const CHECKOUT_PLANS = {
-  starter: { name: "Starter", monthly: 29, annualPerMonth: 23 },
-  premium: { name: "Premium", monthly: 79, annualPerMonth: 63 },
+  starter: { name: "Starter", monthly: 19, annualPerMonth: 15 },
+  premium: { name: "Premium", monthly: 29, annualPerMonth: 23 },
 } as const;
 
 type PlanId = keyof typeof CHECKOUT_PLANS;

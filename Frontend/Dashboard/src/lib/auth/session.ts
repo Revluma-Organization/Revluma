@@ -10,6 +10,7 @@ import {
   type AuthBroadcastMessage,
 } from "./constants";
 import { invalidateSession } from './organization';
+import { endSupportSession, getSupportSession, isSupportTab } from '@/lib/support/supportMode';
 
 let authChannel: BroadcastChannel | null = null;
 
@@ -26,6 +27,11 @@ function getChannel(): BroadcastChannel | null {
 /** Remove every auth-related key from localStorage and sessionStorage. */
 export function clearAuthStorage(): void {
   invalidateSession();
+  // A support view ends on its own; the person's own sign-in is never touched.
+  if (isSupportTab()) {
+    endSupportSession("ended");
+    return;
+  }
   for (const key of AUTH_STORAGE_KEYS) {
     try {
       localStorage.removeItem(key);
@@ -61,6 +67,7 @@ export function getRefreshToken(): null {
  * (login.html may use sessionStorage when "remember me" is off).
  */
 export function getAccessToken(): string | null {
+  if (isSupportTab()) return getSupportSession()?.token ?? null;
   for (const storage of [localStorage, sessionStorage]) {
     try {
       const raw = storage.getItem("rv-auth");
@@ -79,6 +86,7 @@ export function getAccessToken(): string | null {
 
 /** Notify sibling tabs that the session ended. */
 export function broadcastLogout(): void {
+  if (isSupportTab()) return;
   const message: AuthBroadcastMessage = { type: "logout", at: Date.now() };
   try {
     getChannel()?.postMessage(message);
@@ -95,6 +103,7 @@ export function broadcastLogout(): void {
 }
 
 export function broadcastLogin(): void {
+  if (isSupportTab()) return;
   const message: AuthBroadcastMessage = { type: "login", at: Date.now() };
   try {
     getChannel()?.postMessage(message);
@@ -110,10 +119,13 @@ export function onAuthBroadcast(
   handler: (message: AuthBroadcastMessage) => void,
 ): () => void {
   const channel = getChannel();
+  // Sign-ins and sign-outs in the person's other tabs do not affect a support view.
   const onMessage = (event: MessageEvent<AuthBroadcastMessage>) => {
+    if (isSupportTab()) return;
     if (event?.data?.type) handler(event.data);
   };
   const onStorage = (event: StorageEvent) => {
+    if (isSupportTab()) return;
     if (event.key !== "revluma_auth_event" || !event.newValue) return;
     try {
       const parsed = JSON.parse(event.newValue) as AuthBroadcastMessage;
@@ -135,6 +147,8 @@ export function onAuthBroadcast(
 /** Hard navigate to the login page without leaving protected history entries. */
 export function redirectToLogin(replace = true, preserveDestination = true): void {
   if (typeof window === "undefined") return;
+  // A support tab shows its own "support view ended" screen instead.
+  if (isSupportTab()) return;
   const path = window.location.pathname;
   if (path.startsWith("/auth/") || path === "/login") return;
   const destination = preserveDestination && path.startsWith("/dashboard/")

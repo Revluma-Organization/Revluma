@@ -24,21 +24,21 @@ const prisma   = dbConfig.prisma;
 // Every plan is billed in US dollars. Amounts are in cents (Paystack's
 // smallest USD unit; the legacy column name amount_kobo is kept). NEVER accept
 // amounts from the client.
-// Plans match the public pricing page: Starter $29/mo and Premium $79/mo, with
-// yearly billing 20% off ($23 and $63 per month, billed annually). Enterprise is
+// Plans match the public pricing page: Starter $19/mo and Premium $29/mo, with
+// yearly billing 20% off, rounded down ($15 and $23 per month, billed annually). Enterprise is
 // sold by the team (mailto on the pricing page) and has no self-serve checkout.
 const BILLING_CURRENCY = 'USD';
 const PLANS = {
   starter: {
     name:         'Revluma Starter',
-    monthly_usd:  29 * 100,      // $29 in cents
-    annual_usd:   23 * 12 * 100, // $276 a year
+    monthly_usd:  19 * 100,      // $19 in cents
+    annual_usd:   15 * 12 * 100, // $180 a year
     features:     ['1 Shopify store', 'Core store intelligence', 'Ranked Top Priorities', 'Essential Rev Intelligence access'],
   },
   premium: {
     name:         'Revluma Premium',
-    monthly_usd:  79 * 100,      // $79 in cents
-    annual_usd:   63 * 12 * 100, // $756 a year
+    monthly_usd:  29 * 100,      // $29 in cents
+    annual_usd:   23 * 12 * 100, // $276 a year
     features:     ['Everything in Starter', 'Deeper business investigations', 'Higher Rev Intelligence allowance', 'Priority support'],
   },
 };

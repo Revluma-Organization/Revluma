@@ -275,3 +275,40 @@ exports.updateBetaAutomation = async (req, res, next) => {
     return next(error);
   }
 };
+
+/**
+ * GET /settings/support-access   -> { enabled, recent_views }
+ * PUT /settings/support-access   { enabled: boolean }   (owner/admin)
+ *
+ * The merchant's control over Revluma support views (services/supportAccess):
+ * see who looked and why, and switch it off, which also ends any open view.
+ */
+exports.getSupportAccess = async (req, res, next) => {
+  try {
+    const supportAccess = require('../services/supportAccess');
+    const data = await supportAccess.supportAccessForMerchant(req.user.tenantId);
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    if (error?.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ success: false, code: error.code, error: error.message });
+    }
+    return next(error);
+  }
+};
+
+exports.updateSupportAccess = async (req, res, next) => {
+  try {
+    if (typeof req.body?.enabled !== 'boolean') {
+      return res.status(400).json({ success: false, error: 'enabled must be true or false.' });
+    }
+    const supportAccess = require('../services/supportAccess');
+    const result = await supportAccess.setSupportAccessEnabled(req.user.tenantId, req.body.enabled, { userId: req.user.id });
+    const data = await supportAccess.supportAccessForMerchant(req.user.tenantId);
+    return res.status(200).json({ success: true, data: { ...data, revoked: result.revoked } });
+  } catch (error) {
+    if (error?.statusCode && error.statusCode < 500) {
+      return res.status(error.statusCode).json({ success: false, code: error.code, error: error.message });
+    }
+    return next(error);
+  }
+};

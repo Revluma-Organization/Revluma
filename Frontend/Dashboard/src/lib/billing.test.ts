@@ -12,8 +12,8 @@ const sub = (over: Partial<SubscriptionSummary>): SubscriptionSummary => ({ plan
 describe("plan catalog", () => {
   it("matches the public pricing page", () => {
     expect(PLAN_CATALOG.map((entry) => entry.id)).toEqual(["starter", "premium", "enterprise"]);
-    expect(plan("starter").price).toEqual({ monthly: 29, yearly: 23 });
-    expect(plan("premium").price).toEqual({ monthly: 79, yearly: 63 });
+    expect(plan("starter").price).toEqual({ monthly: 19, yearly: 15 });
+    expect(plan("premium").price).toEqual({ monthly: 29, yearly: 23 });
     expect(plan("premium").recommended).toBe(true);
     expect(plan("enterprise").price).toBeNull();
     // Team seats are not sold while team members are off.

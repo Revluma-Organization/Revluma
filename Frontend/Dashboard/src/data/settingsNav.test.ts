@@ -13,7 +13,7 @@ describe("settings navigation model", () => {
   it("lists only built pages, never placeholder routes", () => {
     expect(ids("owner")).toEqual([
       "profile", "notifications", "active-sessions",
-      "organization", "branding", "automation", "billing",
+      "organization", "branding", "support-access", "automation", "billing",
       "danger-zone",
     ]);
     for (const placeholder of ["api-keys", "webhooks", "audit-log", "security", "email", "sms", "ai"]) {
@@ -35,7 +35,7 @@ describe("settings navigation model", () => {
   it("filters by label, group and keywords, dropping empty groups", () => {
     expect(ids("owner", "invoice")).toEqual(["billing"]);
     // Danger zone matches too: its keyword is "delete workspace".
-    expect(ids("owner", "WORKSPACE")).toHaveLength(5);
+    expect(ids("owner", "WORKSPACE")).toHaveLength(6);
     expect(ids("owner", "2fa")).toEqual(["profile"]);
     expect(visibleSettingsNav("owner", "zzz")).toEqual([]);
   });

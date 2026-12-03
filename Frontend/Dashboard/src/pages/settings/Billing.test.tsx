@@ -48,15 +48,15 @@ describe("Plan tab", () => {
     await screen.findByText("No plan yet");
     const starter = screen.getByTestId("plan-card-starter");
     const premium = screen.getByTestId("plan-card-premium");
-    expect(within(starter).getByText("$29")).toBeInTheDocument();
-    expect(within(premium).getByText("$79")).toBeInTheDocument();
+    expect(within(starter).getByText("$19")).toBeInTheDocument();
+    expect(within(premium).getByText("$29")).toBeInTheDocument();
     expect(within(premium).getByText("Recommended")).toBeInTheDocument();
     expect(within(screen.getByTestId("plan-card-enterprise")).getByRole("link", { name: /Contact sales/ })).toHaveAttribute("href", expect.stringContaining("mailto:"));
 
     fireEvent.click(screen.getByRole("radio", { name: /Yearly/ }));
-    expect(within(starter).getByText("$23")).toBeInTheDocument();
-    expect(within(premium).getByText("$63")).toBeInTheDocument();
-    expect(within(premium).getByText(/\$756\/year/)).toBeInTheDocument();
+    expect(within(starter).getByText("$15")).toBeInTheDocument();
+    expect(within(premium).getByText("$23")).toBeInTheDocument();
+    expect(within(premium).getByText(/\$276\/year/)).toBeInTheDocument();
   });
 
   it("starts the trial of the chosen plan and cycle", async () => {
@@ -156,7 +156,7 @@ describe("Billing overview", () => {
     renderAt(<BillingOverview />);
     const planPanel = await screen.findByText("Premium plan");
     expect(planPanel).toBeInTheDocument();
-    expect(screen.getByTestId("overview-plan")).toHaveTextContent("$63/month, billed yearly ($756)");
+    expect(screen.getByTestId("overview-plan")).toHaveTextContent("$23/month, billed yearly ($276)");
     expect(screen.getByTestId("overview-card")).toHaveTextContent("Visa •••• 4081");
     fireEvent.click(screen.getByRole("button", { name: /Open invoice RVL-202611-3F2A9C1E/ }));
     expect(await screen.findByTestId("invoice-detail")).toBeInTheDocument();

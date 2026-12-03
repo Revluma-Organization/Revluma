@@ -101,6 +101,7 @@ model organizations {
   logo_url                          String?
   favicon_url                       String?
   slug                              String                              @unique
+  support_access_enabled            Boolean                             @default(true)
   ai_preferences                    ai_preferences?
   alert_queue                       alert_queue[]
   audit_logs                        audit_logs[]
@@ -130,6 +131,8 @@ model organizations {
   @@index([owner_id], map: "idx_organizations_owner")
   intelligence_findings intelligence_findings[]
   intelligence_order_coverage intelligence_order_coverage[]
+  support_access_grants    support_access_grants[]
+  merchant_activity_events merchant_activity_events[]
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
@@ -182,6 +185,8 @@ model users {
   security_action_tokens     security_action_tokens[]
 
   @@index([email], map: "idx_users_email")
+  support_access_grants    support_access_grants[]
+  merchant_activity_events merchant_activity_events[]
 }
 
 model UserPreference {
@@ -327,6 +332,7 @@ model stores {
   intelligence_findings intelligence_findings[]
   intelligence_order_coverage intelligence_order_coverage?
   order_cancellation_tombstones order_cancellation_tombstones[]
+  merchant_activity_events merchant_activity_events[]
 }
 
 /// Shopper profile synced from Shopify or WooCommerce.
@@ -2263,4 +2269,51 @@ model shopify_pilot_apps {
   created_at           DateTime  @default(now()) @db.Timestamptz(6)
   updated_at           DateTime  @default(now()) @db.Timestamptz(6)
   revoked_at           DateTime? @db.Timestamptz(6)
+}
+
+/// Read-only support views the Revluma team opens on a merchant workspace.
+/// The support token carries the id; revoked_at or expires_at ends the view.
+/// Rows are the audit trail of who looked, when and why.
+model support_access_grants {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String        @db.Uuid
+  user_id         String        @db.Uuid
+  actor           String        @db.VarChar(80)
+  reason          String        @db.VarChar(300)
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  expires_at      DateTime      @db.Timestamptz(6)
+  revoked_at      DateTime?     @db.Timestamptz(6)
+  last_used_at    DateTime?     @db.Timestamptz(6)
+  request_count   Int           @default(0)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           users         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id, created_at(sort: Desc)], map: "idx_support_access_grants_org")
+  @@index([user_id], map: "idx_support_access_grants_user")
+}
+
+/// First-party product activity and errors per merchant (dashboard page
+/// views, key actions, browser errors, failed API calls, server errors).
+/// Never merchant payloads: names, paths without query strings, small details.
+model merchant_activity_events {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String?        @db.Uuid
+  user_id         String?        @db.Uuid
+  store_id        String?        @db.Uuid
+  source          String         @db.VarChar(16)
+  kind            String         @db.VarChar(24)
+  name            String         @db.VarChar(120)
+  path            String?        @db.VarChar(300)
+  detail          Json?
+  client_session  String?        @db.VarChar(64)
+  release         String?        @db.VarChar(64)
+  created_at      DateTime       @default(now()) @db.Timestamptz(6)
+  organizations   organizations? @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           users?         @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  stores          stores?        @relation(fields: [store_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([organization_id, created_at(sort: Desc)], map: "idx_merchant_activity_org_time")
+  @@index([kind, created_at(sort: Desc)], map: "idx_merchant_activity_kind_time")
+  @@index([user_id], map: "idx_merchant_activity_user")
+  @@index([store_id], map: "idx_merchant_activity_store")
 }

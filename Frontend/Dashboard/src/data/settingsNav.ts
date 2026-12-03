@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Building2, Bell, CreditCard, MonitorSmartphone, Palette,
+  AlertTriangle, Building2, Bell, CreditCard, LifeBuoy, MonitorSmartphone, Palette,
   UserCircle, Workflow,
   type LucideIcon,
 } from "lucide-react";
@@ -65,6 +65,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     items: [
       { id: "organization", label: "General", to: path("organization"), icon: Building2, description: "Workspace name, logo and details", keywords: ["organization", "company", "workspace name", "logo"] },
       { id: "branding", label: "Branding", to: path("branding"), icon: Palette, description: "Colours and logo on customer messages", keywords: ["brand", "colors", "logo", "theme"] },
+      { id: "support-access", label: "Support access", to: path("support-access"), icon: LifeBuoy, description: "Let the Revluma team see your dashboard", keywords: ["support", "revluma team", "help", "access", "privacy", "screenshots"] },
       { id: "automation", label: "Automation", to: path("automation"), icon: Workflow, description: "Rules Rev runs on your behalf", keywords: ["rules", "workflows", "cart recovery", "triggers"] },
       {
         id: "billing", label: "Billing", to: path("billing"), icon: CreditCard, description: "Plan, payment methods and invoices",

@@ -1,3 +1,5 @@
+// Must stay first: adopts a Revluma support link before the auth store loads.
+import "./lib/support/boot";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";

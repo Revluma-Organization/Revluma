@@ -7,6 +7,12 @@ import { serveAuthPagesInDev } from "./dev/serveAuthPagesInDev";
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   base: "/dashboard/",
+  // Which build a merchant is on, for activity and error reports.
+  define: {
+    "import.meta.env.VITE_RELEASE": JSON.stringify(
+      (process.env.VITE_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 12),
+    ),
+  },
   server: {
     host: "::",
     port: 8080,

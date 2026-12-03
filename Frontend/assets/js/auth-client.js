@@ -395,9 +395,97 @@ class RevlumaAuth {
         }
     }
 
-    // Where a freshly signed-in user should land.
+    // --- RETURN PATH ---
+    // A merchant sent to sign in from a dashboard link (for example the Shopify
+    // install link, which lands on /dashboard/integrations?shop=...) returns
+    // there after sign-up, email verification, sign-in and onboarding. Only a
+    // same-site /dashboard/ path is ever accepted, so the parameter can never
+    // send anyone to another site.
+    safeNextPath(value) {
+        if (typeof value !== 'string' || !value || value.length > 2000) return null;
+        if (!value.startsWith('/dashboard/') || value.startsWith('//') || value.includes('\\')) return null;
+        try {
+            const url = new URL(value, window.location.origin);
+            if (url.origin !== window.location.origin || !url.pathname.startsWith('/dashboard/')) return null;
+            return url.pathname + url.search;
+        } catch {
+            return null;
+        }
+    }
+
+    rememberNextFromUrl() {
+        try {
+            const next = this.safeNextPath(new URLSearchParams(window.location.search).get('next'));
+            if (next) sessionStorage.setItem(RevlumaAuth.NEXT_KEY, next);
+        } catch {
+            // Storage unavailable: the merchant still lands on the dashboard.
+        }
+    }
+
+    pendingNext() {
+        try {
+            return this.safeNextPath(sessionStorage.getItem(RevlumaAuth.NEXT_KEY));
+        } catch {
+            return null;
+        }
+    }
+
+    takeNext() {
+        const next = this.pendingNext();
+        try { sessionStorage.removeItem(RevlumaAuth.NEXT_KEY); } catch { /* ignore */ }
+        return next;
+    }
+
+    // The *.myshopify.com store a merchant is connecting, when they arrived
+    // from a Shopify install link. Used to explain the sign-in step.
+    pendingInstallShop() {
+        const next = this.pendingNext();
+        if (!next) return null;
+        try {
+            const url = new URL(next, window.location.origin);
+            if (url.pathname !== '/dashboard/integrations') return null;
+            const shop = (url.searchParams.get('shop') || '').trim().toLowerCase();
+            return /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop) ? shop : null;
+        } catch {
+            return null;
+        }
+    }
+
+    // Shows "Connecting <store>" above the sign-in or sign-up form.
+    showInstallNotice(container, signupHref) {
+        const shop = this.pendingInstallShop();
+        if (!shop || !container || document.getElementById('rvInstallNotice')) return;
+        const notice = document.createElement('p');
+        notice.id = 'rvInstallNotice';
+        notice.setAttribute('role', 'status');
+        notice.style.cssText = 'margin:0 0 16px;padding:10px 12px;border:1px solid rgba(37,99,235,0.35);border-radius:10px;background:rgba(37,99,235,0.08);font-size:14px;line-height:1.45;';
+        notice.appendChild(document.createTextNode('Connecting ' + shop + '. Create your free Revluma account (or sign in) and we will take you straight back to finish connecting. '));
+        // Google is one click and skips email verification: point to it.
+        if (document.getElementById('googleSignUpBtn') || document.getElementById('googleLoginBtn') || document.getElementById('googleSignInBtn')) {
+            const fastest = document.createElement('strong');
+            fastest.textContent = 'Fastest: Continue with Google below. ';
+            notice.appendChild(fastest);
+        }
+        if (signupHref) {
+            const link = document.createElement('a');
+            link.href = signupHref;
+            link.textContent = 'Create your free account';
+            notice.appendChild(link);
+        }
+        container.insertBefore(notice, container.firstChild);
+    }
+
+    // Where a freshly signed-in user should land: onboarding first when it is
+    // unfinished, then the page they were sent from, then the overview.
     destinationAfterSignIn(user) {
-        return user && user.onboarding_completed === false ? '/auth/onboarding.html' : '/dashboard/overview';
+        if (user && user.onboarding_completed === false) return '/auth/onboarding.html';
+        return this.takeNext() || '/dashboard/overview';
+    }
+
+    // After onboarding: back to the page they came from (an install link skips
+    // the plan page entirely), otherwise choose a plan.
+    destinationAfterOnboarding() {
+        return this.takeNext() || '/auth/choose-plan.html';
     }
 
     // --- SILENT TOKEN REFRESH ---
@@ -578,4 +666,7 @@ class RevlumaAuth {
     }
 }
 
+RevlumaAuth.NEXT_KEY = 'rv-next';
+
 window.revlumaAuth = new RevlumaAuth();
+window.revlumaAuth.rememberNextFromUrl();

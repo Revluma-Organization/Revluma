@@ -1,5 +1,5 @@
 // Plan registry and initialize validation for the public pricing plans
-// (Starter $29 / Premium $79, yearly 20% off), all billed in USD. Runs without a database or
+// (Starter $19 / Premium $29, yearly 20% off), all billed in USD. Runs without a database or
 // Paystack: dependencies are stubbed before the controller is loaded.
 const assert = require('node:assert/strict');
 const Module = require('node:module');
@@ -61,17 +61,17 @@ async function initialize(body) {
 (async () => {
   // Registry matches the pricing page.
   assert.deepEqual(Object.keys(controller.PLANS).sort(), ['premium', 'starter']);
-  assert.equal(controller.resolveAmount('starter', 'monthly', 'USD'), 2900);
-  assert.equal(controller.resolveAmount('starter', 'annual', 'USD'), 23 * 12 * 100);
-  assert.equal(controller.resolveAmount('premium', 'monthly', 'USD'), 7900);
-  assert.equal(controller.resolveAmount('premium', 'annual', 'USD'), 63 * 12 * 100);
+  assert.equal(controller.resolveAmount('starter', 'monthly', 'USD'), 1900);
+  assert.equal(controller.resolveAmount('starter', 'annual', 'USD'), 15 * 12 * 100);
+  assert.equal(controller.resolveAmount('premium', 'monthly', 'USD'), 2900);
+  assert.equal(controller.resolveAmount('premium', 'annual', 'USD'), 23 * 12 * 100);
   for (const plan of ['starter', 'premium']) {
     const monthly = controller.resolveAmount(plan, 'monthly', 'USD');
     const annual = controller.resolveAmount(plan, 'annual', 'USD');
     // Yearly is 20% off, rounded down to the dollar per month.
     assert.equal(annual / 12, Math.floor((monthly / 100) * 0.8) * 100);
   }
-  assert.equal(controller.resolveAmount('premium', 'monthly'), 7900);
+  assert.equal(controller.resolveAmount('premium', 'monthly'), 2900);
   assert.throws(() => controller.resolveAmount('premium', 'monthly', 'NGN'), /Unsupported currency/);
 
   // A charge only counts when amount and currency match what the server asked for.
@@ -92,21 +92,21 @@ async function initialize(body) {
   let res = await initialize({ plan: 'premium', billing_cycle: 'annual', currency: 'USD' });
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.data.authorization_url, 'https://checkout.paystack.test/abc');
-  assert.equal(calls.paystack.at(-1).data.amount, 63 * 12 * 100);
+  assert.equal(calls.paystack.at(-1).data.amount, 23 * 12 * 100);
   assert.equal(calls.paystack.at(-1).data.metadata.plan, 'premium');
   assert.equal(calls.transactions.at(-1).plan, 'premium');
 
   // A client-supplied amount is ignored.
   res = await initialize({ plan: 'starter', amount: 1, currency: 'USD' });
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.paystack.at(-1).data.amount, 2900);
+  assert.equal(calls.paystack.at(-1).data.amount, 1900);
 
   // Legacy plan ids still work and are stored under the new plan, in USD.
   res = await initialize({ plan: 'growth', billing_cycle: 'monthly' });
   assert.equal(res.statusCode, 200);
   assert.equal(calls.transactions.at(-1).plan, 'starter');
   assert.equal(calls.transactions.at(-1).currency, 'USD');
-  assert.equal(calls.paystack.at(-1).data.amount, 2900);
+  assert.equal(calls.paystack.at(-1).data.amount, 1900);
   assert.equal(calls.paystack.at(-1).data.currency, 'USD');
 
   // Everything is charged in dollars: other currencies are refused before Paystack is called.
@@ -207,10 +207,10 @@ async function initialize(body) {
     await controller.webhook({ headers: { 'x-paystack-signature': signature }, body: raw, ip: '127.0.0.1' }, res);
     return res;
   }
-  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', amount_kobo: 2900, currency: 'USD', metadata: { billing_cycle: 'monthly' } };
+  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', amount_kobo: 1900, currency: 'USD', metadata: { billing_cycle: 'monthly' } };
   calls.txUpdates.length = 0; calls.transactions.length = 0;
   res = await webhook({ event: 'charge.success', data: {
-    reference: 'RVL-hook', amount: 2900, currency: 'USD', channel: 'card',
+    reference: 'RVL-hook', amount: 1900, currency: 'USD', channel: 'card',
     metadata: { organization_id: 'org-12345678', plan: 'starter', billing_cycle: 'monthly' },
     authorization: { authorization_code: 'AUTH_hook', last4: '5559', exp_month: '04', exp_year: '2029', card_type: 'mastercard', channel: 'card' },
   } });
@@ -223,7 +223,7 @@ async function initialize(body) {
   // A renewal (no checkout row) is logged as a new paid row with its card.
   calls.pendingTx = null; calls.txUpdates.length = 0;
   res = await webhook({ event: 'charge.success', data: {
-    reference: 'RVL-renewal', amount: 2900, currency: 'USD',
+    reference: 'RVL-renewal', amount: 1900, currency: 'USD',
     metadata: { organization_id: 'org-12345678', plan: 'starter', billing_cycle: 'monthly' },
     authorization: { authorization_code: 'AUTH_renew', last4: '4081', card_type: 'visa', channel: 'card' },
   } });
