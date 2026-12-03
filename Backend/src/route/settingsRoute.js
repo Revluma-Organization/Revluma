@@ -24,5 +24,13 @@ router.put(
   requireRole('owner', 'admin'),
   settingsController.updateBetaAutomation
 );
+router.get('/support-access', authenticateToken, settingsController.getSupportAccess);
+router.put(
+  '/support-access',
+  authenticateToken,
+  attachOrgMembership,
+  requireRole('owner', 'admin'),
+  settingsController.updateSupportAccess
+);
 
 module.exports = router;

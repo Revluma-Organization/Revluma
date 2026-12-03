@@ -5,6 +5,17 @@ import { queryClient } from '@/lib/queryClient';
 import { api, ApiError } from '@/lib/api';
 import { performLogout } from '@/lib/auth/logout';
 import { broadcastLogin, storeRefreshToken, getAccessToken } from '@/lib/auth/session';
+import { SUPPORT_AUTH_KEY, endSupportSession, isSupportTab } from '@/lib/support/supportMode';
+
+/**
+ * A support view keeps its auth state in this tab's sessionStorage under its
+ * own key, so the person's own `rv-auth` sign-in is never read or replaced.
+ */
+const supportAuthStorage = {
+  getItem: () => { try { return sessionStorage.getItem(SUPPORT_AUTH_KEY); } catch { return null; } },
+  setItem: (_name: string, value: string) => { try { sessionStorage.setItem(SUPPORT_AUTH_KEY, value); } catch { /* Storage may be unavailable. */ } },
+  removeItem: () => { try { sessionStorage.removeItem(SUPPORT_AUTH_KEY); } catch { /* Storage may be unavailable. */ } },
+};
 
 export interface OrgMembership {
   id: string;
@@ -149,6 +160,8 @@ export const useAuthStore = create<AuthStore>()(
         set({ sessionVerified: false, sessionUnavailable: false, user: null, csrfToken: null, loading: false, error: null });
       },
       synchroniseSession: () => {
+        // The person's own sign-in changing in another tab does not affect a support view.
+        if (isSupportTab()) return;
         const token = getAccessToken();
         if (token === get().csrfToken) return;
         invalidateSession();
@@ -398,6 +411,11 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       logout: async (allSessions = false) => {
+        if (isSupportTab()) {
+          // Closes the support view only; nothing is signed out.
+          endSupportSession('ended');
+          return;
+        }
         // Clear Zustand state first so ProtectedRoute cannot flash auth UI during redirect.
         const accessToken = getAccessToken() || undefined;
         get().resetLocalAuthState();
@@ -406,7 +424,7 @@ export const useAuthStore = create<AuthStore>()(
     }),
     {
       name: 'rv-auth',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => (isSupportTab() ? supportAuthStorage : localStorage)),
       partialize: (state) => ({
         user: state.user,
         csrfToken: state.csrfToken,

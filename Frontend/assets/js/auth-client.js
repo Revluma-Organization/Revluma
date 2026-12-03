@@ -460,6 +460,12 @@ class RevlumaAuth {
         notice.setAttribute('role', 'status');
         notice.style.cssText = 'margin:0 0 16px;padding:10px 12px;border:1px solid rgba(37,99,235,0.35);border-radius:10px;background:rgba(37,99,235,0.08);font-size:14px;line-height:1.45;';
         notice.appendChild(document.createTextNode('Connecting ' + shop + '. Create your free Revluma account (or sign in) and we will take you straight back to finish connecting. '));
+        // Google is one click and skips email verification: point to it.
+        if (document.getElementById('googleSignUpBtn') || document.getElementById('googleLoginBtn') || document.getElementById('googleSignInBtn')) {
+            const fastest = document.createElement('strong');
+            fastest.textContent = 'Fastest: Continue with Google below. ';
+            notice.appendChild(fastest);
+        }
         if (signupHref) {
             const link = document.createElement('a');
             link.href = signupHref;

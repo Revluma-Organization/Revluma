@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { MotionConfig } from 'framer-motion';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useThemeStore } from './store';
 import { useAuthStore } from './store/authStore';
 import { AuthProvider } from './context/AuthContext';
@@ -18,6 +18,9 @@ import { Toaster } from './components/ui/toaster';
 import NotFound from './pages/NotFound';
 import SecureAccount from './pages/SecureAccount';
 import { getAccessToken } from './lib/auth/session';
+import { getApiBaseUrl } from './lib/api';
+import { startActivityTracking, trackPageView } from './lib/telemetry/activity';
+import { SupportViewBanner, SupportViewEnded, useSupportViewState } from './components/SupportViewBanner';
 
 const AutomationPreview = import.meta.env.DEV
   ? lazy(() => import('./pages/settings/AutomationPreview'))
@@ -28,6 +31,20 @@ function App() {
   const initializeTheme = useThemeStore((s) => s.initializeTheme);
   const checkSession = useAuthStore((s) => s.checkSession);
   const isHydrated = useAuthStore((s) => s.isHydrated);
+  const support = useSupportViewState();
+  const location = useLocation();
+
+  // Page views, failed requests and browser errors for the Revluma team
+  // (never in a support view: the team is not the merchant).
+  useEffect(() => {
+    if (automationPreviewPath) return;
+    return startActivityTracking(getApiBaseUrl());
+  }, [automationPreviewPath]);
+
+  useEffect(() => {
+    if (automationPreviewPath || !location.pathname.startsWith('/dashboard/')) return;
+    trackPageView(location.pathname);
+  }, [location.pathname, automationPreviewPath]);
 
   useEffect(() => {
     return initializeTheme();
@@ -48,6 +65,8 @@ function App() {
       : <NotFound />;
   }
 
+  if (support.ended) return <SupportViewEnded />;
+
   return (
     // Task 220 — honor the OS reduced-motion preference for every
     // framer-motion animation in the app (orbs, wiggles, orbit rings,
@@ -56,6 +75,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <AuthSync />
+        {support.session && <SupportViewBanner session={support.session} />}
         <TooltipProvider>
           <Toaster />
           <Sonner />

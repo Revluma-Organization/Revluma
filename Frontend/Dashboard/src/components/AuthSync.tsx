@@ -9,6 +9,7 @@ import { LOGIN_PATH } from '@/lib/auth/constants';
 import { startSessionKeepAlive } from '@/lib/api';
 import { queryClient } from '@/lib/queryClient';
 import { useAuthStore } from '@/store/authStore';
+import { isSupportTab } from '@/lib/support/supportMode';
 
 /**
  * Keeps authentication synchronized across browser tabs.
@@ -49,7 +50,7 @@ export function AuthSync() {
 
   useEffect(() => {
     const onPageShow = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
+      if (!event.persisted || isSupportTab()) return;
       synchroniseSession();
       if (!getAccessToken()) {
         resetLocalAuthState();

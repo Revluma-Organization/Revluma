@@ -29,6 +29,8 @@ const messageWebhookRoute = require('./route/messageWebhookRoute');
 const { missingAutomationEmailConfig } = require('./utils/mailer');
 const commerceActionRoutes = require('./route/commerceActionRoute');
 const merchantCapabilityRoutes = require('./route/merchantCapabilityRoute');
+const activityRoutes = require('./route/activityRoute');
+const { serverErrorRecorder } = require('./services/merchantActivity');
 const subscriptionController = require('./controller/subscriptionController');
 const { prisma } = require('./configs/database');
 const { isRedisReady, isRedisConfigured } = require('./configs/redis');
@@ -117,6 +119,10 @@ app.use(cookieParser(cookieSecret));
 // Applied before routes. Pixel ingestion has its own stricter limiter.
 app.use('/api/', apiLimiter);
 
+// Every 5xx answered to a signed-in merchant is recorded for the team
+// (services/merchantActivity). Never changes the response.
+app.use('/api/', serverErrorRecorder);
+
 // ── Routes
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/admin', adminRoutes);
@@ -136,6 +142,7 @@ app.use("/api/v1/rev",           revRoutes);
 app.use("/api/v1/memory",        memoryRoutes);
 app.use('/api/v1/commerce/actions', commerceActionRoutes);
 app.use('/api/v1/commerce', merchantCapabilityRoutes);
+app.use('/api/v1/activity', activityRoutes);
 app.use('/internal', internalRoutes);
 
 

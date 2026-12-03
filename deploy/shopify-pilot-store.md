@@ -137,14 +137,16 @@ to send the merchant their connect link within 24 hours.
 
 ## 3. The merchant connects (about 3 minutes)
 
-Send the merchant:
+Send the merchant only the install link from step 1.5. What they see:
 
-1. A link to create their Revluma account: `https://getrevluma.com/signup`
-   (use the same email as on the waitlist).
-2. The install link from step 1.5. They approve the install in Shopify, which
-   brings them to Revluma's Integrations page.
-3. On that page they click **Connect Shopify** and enter their store. Shopify
-   returns them to Revluma, and the first sync starts.
+1. They approve the install in Shopify, which opens Revluma.
+2. No account yet: Revluma asks them to create one (one click with
+   **Continue with Google**), then two short onboarding screens. The plan page
+   is skipped and no trial clock starts (founding merchants are handled by
+   hand).
+3. They land back on Integrations with **Connect Shopify** already open and
+   their store filled in. One click, approve in Shopify, and the first sync
+   starts.
 
 ## 4. Check it worked
 
@@ -160,6 +162,15 @@ from stores where shop_domain in ('1nhnek-mr.myshopify.com', 'matsilver-se.mysho
 `initial_completed_with_limitations`), and `last_synced_at` should fill in.
 For a pilot store, `expiring_token` should be `true`; Render logs show
 `shopify_token_refreshed` about once an hour while the store syncs.
+
+Then check it from Revluma itself (connection, first sync, data types, errors
+the merchant hit, whether they came back), and open their dashboard read-only if
+needed, without asking for screenshots: see
+[merchant-visibility.md](merchant-visibility.md).
+
+```bash
+cd Backend && ADMIN_API_KEY=... node scripts/merchant-health.js matsilver
+```
 
 ## Removing a pilot
 

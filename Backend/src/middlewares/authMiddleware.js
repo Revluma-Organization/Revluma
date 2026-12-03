@@ -59,6 +59,14 @@ const authenticateToken = (req, res, next) => {
       });
     }
 
+    // Read-only support view of a merchant workspace (services/supportAccess).
+    if (decoded.type === 'support') {
+      return authenticateSupport(req, res, next, decoded).catch((error) => {
+        logger.error('support_view_failed', { error_type: error?.code || error?.name || 'support_error' });
+        if (!res.headersSent) res.status(503).json({ success: false, code: 'SUPPORT_UNAVAILABLE', error: 'Support view could not be verified. Try again in a moment.' });
+      });
+    }
+
     // Enforce token type — only access tokens are valid here
     if (decoded.type !== 'access') {
       return res.status(401).json({
@@ -94,6 +102,39 @@ const authenticateToken = (req, res, next) => {
     });
   }
 };
+
+/**
+ * A support token: the Revluma team viewing a merchant's dashboard. Read-only
+ * (refused before any database work for anything but a safe request), bound
+ * to a live, unexpired grant, and audited. req.user is the merchant being
+ * viewed, with req.user.support describing who is looking.
+ */
+async function authenticateSupport(req, res, next, decoded) {
+  const support = require('../services/supportAccess');
+  const refusal = support.supportRequestPolicy(req);
+  if (refusal) {
+    return res.status(refusal.status).json({ success: false, code: refusal.code, error: refusal.error });
+  }
+  const verdict = await support.verifySupportGrant(decoded);
+  if (!verdict.ok) {
+    logger.warn('support_view_rejected', { method: req.method, path: req.originalUrl, reason: verdict.reason });
+    if (verdict.transient) {
+      return res.status(503).json({ success: false, code: 'SUPPORT_UNAVAILABLE', error: 'Support view could not be verified. Try again in a moment.' });
+    }
+    return res.status(401).json({ success: false, code: 'SUPPORT_SESSION_ENDED', error: 'This support view has ended. Open a new one from the admin console.' });
+  }
+  req.user = {
+    id:        decoded.sub,
+    email:     decoded.email,
+    tenantId:  decoded.tenantId || null,
+    jti:       decoded.jti,
+    sessionId: null,
+    support:   { grantId: verdict.grant.id, actor: verdict.grant.actor },
+  };
+  res.setHeader('Cache-Control', 'no-store');
+  support.recordSupportRequest(verdict.grant, req);
+  return next();
+}
 
 const SESSION_TOKEN_VERSION = 2;
 let sessionState = null;

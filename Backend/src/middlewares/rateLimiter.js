@@ -278,8 +278,9 @@ const apiLimiter = createLimiter('api', {
   windowMs: 60 * 1000, // 1 minute
   max: 60,
   error: 'Too many requests. Please slow down.',
-  // Pixel ingestion has its own dedicated limiter; do not charge Redis twice.
-  skip: (req) => process.env.NODE_ENV === 'test' || /^\/v1\/events\/ingest(?:\/batch)?\/?(?:\?|$)/.test(req.originalUrl.replace(/^\/api/, '')),
+  // Pixel ingestion and dashboard activity reports have their own dedicated
+  // limiters; do not charge Redis twice or let reports crowd out real requests.
+  skip: (req) => process.env.NODE_ENV === 'test' || /^\/v1\/(?:events\/ingest(?:\/batch)?|activity)\/?(?:\?|$)/.test(req.originalUrl.replace(/^\/api/, '')),
 });
 
 // Pixel event ingestion limiter — high volume endpoint, public
@@ -287,6 +288,13 @@ const ingestLimiter = createLimiter('ingest', {
   windowMs: 60 * 1000, // 1 minute
   max: 100,
   error: 'Too many requests. Please try again later.',
+});
+
+// Dashboard activity and error reports (batched by the browser, ~4 a minute).
+const activityLimiter = createLimiter('activity', {
+  windowMs: 60 * 1000,
+  max: 30,
+  error: 'Too many activity reports.',
 });
 
 // Founding Merchants application — start, step saves and submit. A full
@@ -367,6 +375,7 @@ module.exports = {
   resendLimiter,
   apiLimiter,
   ingestLimiter,
+  activityLimiter,
   waitlistApplicationLimiter,
   waitlistResumeLimiter,
   waitlistCodeRequestLimiter,

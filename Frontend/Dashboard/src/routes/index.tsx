@@ -18,6 +18,7 @@ import Organization from "../pages/settings/Organization";
 import Branding from "../pages/settings/Branding";
 import Notifications from "../pages/settings/Notifications";
 import ActiveSessions from "../pages/settings/ActiveSessions";
+import SupportAccess from "../pages/settings/SupportAccess";
 import Subscription from "../pages/settings/Subscription";
 import PaymentMethods from "../pages/settings/PaymentMethods";
 import InvoiceHistory from "../pages/settings/InvoiceHistory";
@@ -52,6 +53,7 @@ export function DashboardRoutes() {
           <Route path="notifications" element={<Notifications />} />
           <Route path="notification" element={<Notifications />} />
           <Route path="active-sessions" element={<ActiveSessions />} />
+          <Route path="support-access" element={<SupportAccess />} />
           
           {/* Workspace */}
           <Route path="organization" element={<Organization />} />

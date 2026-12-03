@@ -10,11 +10,28 @@ import {
   redirectToLogin,
 } from "@/lib/auth/session";
 import { queryClient } from "@/lib/queryClient";
+import {
+  SUPPORT_READ_ONLY_MESSAGE,
+  endSupportSession,
+  getSupportSession,
+  isSupportTab,
+} from "@/lib/support/supportMode";
+import { recordApiAction, reportApiFailure } from "@/lib/telemetry/activity";
 
 /** Read by the sign-in page to explain why the user landed there. */
 export const SIGN_OUT_REASON_KEY = "revluma_signout_reason";
 
 export function handleUnauthorized(reason?: "session_revoked"): void {
+  if (isSupportTab()) {
+    // The support view was revoked, expired or switched off by the merchant.
+    endSupportSession("revoked");
+    try {
+      queryClient.clear();
+    } catch {
+      // ignore
+    }
+    return;
+  }
   clearAuthStorage();
   try {
     queryClient.clear();
@@ -124,6 +141,11 @@ export function getApiBaseUrl(): string {
  * an expired token.
  */
 export async function getStreamingAuthHeaders(): Promise<Record<string, string>> {
+  if (isSupportTab()) {
+    const support = getSupportSession();
+    if (!support) throw new ApiError(401, "This support view has ended.");
+    return { Authorization: `Bearer ${support.token}` };
+  }
   const generation = currentSessionGeneration();
   assertCurrentSession(generation);
   const token = getAccessToken();
@@ -373,6 +395,8 @@ const PROACTIVE_RETRY_MAX_MS = 5 * 60_000;
  */
 export function startSessionKeepAlive(): () => void {
   if (typeof window === "undefined" || typeof document === "undefined") return () => {};
+  // Support views never refresh: they end when their grant ends.
+  if (isSupportTab()) return () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let running = false;
@@ -462,6 +486,16 @@ async function request<T>(
 ): Promise<ApiResponse<T>> {
   const generation = currentSessionGeneration();
   assertCurrentSession(generation);
+  const supportTab = isSupportTab();
+  if (supportTab) {
+    // Read-only: refuse changes before they leave the browser (the API
+    // refuses them as well). Sign-out from a support view only closes it.
+    if (method !== "GET") {
+      if (/^\/?auth\/logout/.test(path)) endSupportSession("ended");
+      throw new ApiError(403, SUPPORT_READ_ONLY_MESSAGE, { code: "SUPPORT_READ_ONLY" });
+    }
+    if (!getSupportSession()) throw new ApiError(401, "This support view has ended.");
+  }
   const url = new URL(
     path.startsWith("/") ? `${BASE_URL}${path}` : `${BASE_URL}/${path}`,
   );
@@ -486,7 +520,7 @@ async function request<T>(
 
   // Preflight refresh prevents avoidable 401s when opening a dashboard with a
   // previously persisted, expired JWT. Concurrent requests share one refresh.
-  if (!isRetry && !options.skipAuthRedirect && !options.accessToken) {
+  if (!supportTab && !isRetry && !options.skipAuthRedirect && !options.accessToken) {
     if (refreshInFlight) await refreshInFlight;
     assertCurrentSession(generation);
     const currentToken = getAccessToken();
@@ -513,23 +547,32 @@ async function request<T>(
     response = await fetch(url.toString(), {
       method,
       headers,
-      credentials: "include",
+      // A support view never sends the person's own session cookies.
+      credentials: supportTab ? "omit" : "include",
       signal: transport.signal,
       body: isFormData
         ? (options.body as FormData)
         : (options.body !== undefined ? JSON.stringify(options.body) : undefined),
     });
   } catch (networkError) {
-    if (transport.timedOut()) throw new ApiError(0, "The request timed out. Please try again.");
+    if (transport.timedOut()) {
+      reportApiFailure({ method, path, status: 0, requestId: correlationId, message: "timeout" });
+      throw new ApiError(0, "The request timed out. Please try again.");
+    }
     if (options.signal?.aborted || (networkError as Error)?.name === "AbortError") {
       throw new ApiError(0, "The request was cancelled.");
     }
+    reportApiFailure({ method, path, status: 0, requestId: correlationId, message: "network" });
     throw new ApiError(0, "The service could not be reached. Check your connection and try again.");
   } finally {
     transport.clear();
   }
 
   assertCurrentSession(generation);
+  if (supportTab && response.status === 401) {
+    handleUnauthorized();
+    throw new ApiError(401, "This support view has ended.");
+  }
   if (response.status === 401 && !options.skipAuthRedirect && (await errorCodeOf(response)) === "SESSION_REVOKED") {
     // Signed out from another device, by a password change or by "This wasn't
     // me". A refresh cannot bring it back, so go straight to sign-in.
@@ -593,8 +636,11 @@ async function request<T>(
     // honor it (disabled retry + countdown) instead of inviting a loop.
     apiError.retryAfter = response.headers.get("retry-after");
     apiError.correlationId = responseCorrelationId;
+    reportApiFailure({ method, path, status: response.status, requestId: responseCorrelationId, message: apiError.message });
     throw apiError;
   }
+
+  if (method !== "GET") recordApiAction(method, path);
 
   return { data, status: response.status, ok: response.ok, correlationId: responseCorrelationId };
 }

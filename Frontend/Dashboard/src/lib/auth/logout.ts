@@ -14,6 +14,7 @@
 import { api } from "@/lib/api";
 import { invalidateSession } from './organization';
 import { queryClient } from "@/lib/queryClient";
+import { endSupportSession, isSupportTab } from "@/lib/support/supportMode";
 import {
   broadcastLogout,
   clearAuthStorage,
@@ -60,6 +61,12 @@ async function revokeServerSession(allSessions: boolean, accessToken?: string): 
  * Perform a full enterprise logout. Concurrent callers share one in-flight promise.
  */
 export async function performLogout(options: LogoutOptions = {}): Promise<void> {
+  // "Sign out" in a support view only closes the view: no server call, and
+  // the person's own Revluma session stays signed in.
+  if (isSupportTab()) {
+    endSupportSession("ended");
+    return;
+  }
   if (logoutInFlight) return logoutInFlight;
   invalidateSession();
 
