@@ -217,3 +217,22 @@ Alternatives rejected:
 - deleting rows, which loses history and feedback links;
 - age-based expiry, which would hide true conditions when a sync is merely slow;
 - clearing on any absence from a pass, which would treat a failed evaluation as a clean one.
+
+## REV-DEC-0036 — Leak detectors are graded against independent ground truth, replayed and ledgered
+
+2026-12-04. Phase 0 of the revenue-leak program. Until now, nothing measured whether Revluma's findings were right or what they missed. The only signal was merchant feedback, which is sparse and arrives late.
+
+Decisions:
+1. **Ground truth is independent SQL.** Each known leak is a probe in `Backend/src/services/leakProgram/groundTruthProbes.js`, written as one parameterised query (`$1` store, `$2` as-of). A probe never imports detector code, so a detector bug cannot hide itself from its own measuring stick. A probe joins the set only after its result on the pilot store was checked by hand ([GROUND-TRUTH-REGISTER.md](leak-program/GROUND-TRUTH-REGISTER.md)). Probes return aggregates only, because the repository is public.
+2. **Scoring rules.** A finding is a **true positive** when a present probe's matcher accepts it. It is a **false positive** only when a probe that would accept it is absent on data the probe itself calls sufficient. Otherwise it is **unassessable**. Unassessable is not an excuse: it marks where ground truth must grow. **Detection rate** counts *full* coverage only (the finding states the leak, not a symptom), over present leak probes. Data-integrity probes (Revluma defects) are reported separately and never inflate detection. **Money error** compares only same-currency full matches.
+3. **Two replay modes.** `evaluate` runs today's detectors as of a past instant. `recorded` grades the findings Revluma actually had open at that instant. The two answer different questions, "how good is the code" and "what did the merchant see", so both run.
+4. **One consistent snapshot.** A replay reads in one `REPEATABLE READ, READ ONLY` transaction, with a savepoint per probe so one failing probe cannot void the rest. Current-state tables (catalogue, stock, policies, fulfilment status) have no history. Their probes say so (`fidelity: current_state`), and a past as-of is labelled `current_state_tables_read_now` rather than presented as exact.
+5. **Precision ledger.** Each persisted run writes `leak_replay_runs` plus one `leak_precision_ledger` row per detector type. A row holds TP, FP, FN, unassessable, the latest merchant verdict counts, and the money error. Later phases may not lower a recorded precision or detection rate (program regression rule).
+6. **Operations.** Scheduler pass `leak-replay` runs every 6 h (`LEAK_REPLAY_INTERVAL_MS`, minimum 15 min; off with `LEAK_REPLAY_ENABLED=false`). It runs both modes per active store at most once per 20 h and prunes runs older than 180 days. Manual runs: root-admin `/api/admin/leak-program/*` and `Backend/scripts/leak-replay.js`.
+7. **Defects found by ground truth are fixed in the phase that finds them** when they blind a detector. Phase 0 fixed the checkout identity mismatch (every synced checkout was marked unavailable, so `abandoned_checkouts_open` saw nothing; migration `20261214000000_abandoned_cart_identity`). It also fixed the refund reader's lower-case filter (`refund_increase` could never fire on Shopify data).
+
+Alternatives rejected:
+- grading detectors against their own unit fixtures, which cannot reveal what the detector never looks for;
+- counting partial matches toward detection, which would let a generic "conversion is low" finding claim every traffic leak;
+- treating unassessable findings as false positives, which would punish coverage we have not built ground truth for yet;
+- storing per-customer or per-page evidence in the ledger, which conflicts with a public repository and data minimisation.

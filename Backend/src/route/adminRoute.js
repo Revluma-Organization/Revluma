@@ -11,6 +11,7 @@ const adminReconciliationController = require('../controller/adminReconciliation
 const adminShopifyPilotAppsController = require('../controller/adminShopifyPilotAppsController');
 const adminMerchantsController = require('../controller/adminMerchantsController');
 const adminDetectorAccuracyController = require('../controller/adminDetectorAccuracyController');
+const adminLeakProgramController = require('../controller/adminLeakProgramController');
 const { requireAdminKey, requireRootAdmin, requireAdminScope } = require('../middlewares/adminAuth');
 const { adminLimiter } = require('../middlewares/rateLimiter');
 
@@ -25,6 +26,8 @@ router.use('/shopify-pilot-apps', requireRootAdmin);
 // their dashboard, so it is root-only as well.
 router.use('/merchants', requireRootAdmin);
 router.use('/detector-accuracy', requireRootAdmin);
+// The leak program's replay runs read every store's commerce data.
+router.use('/leak-program', requireRootAdmin);
 router.use('/support-sessions', requireRootAdmin);
 // Everything else here is read-only diagnostics.
 router.use('/shopify', requireAdminScope('read'));
@@ -38,6 +41,13 @@ router.delete('/shopify-pilot-apps/:shop', adminShopifyPilotAppsController.revok
 // ─── Merchant visibility (is Revluma working for each live store?) ─────────
 
 router.get('/detector-accuracy', adminDetectorAccuracyController.list);
+
+// ─── Revenue-leak program: ground truth, replay and precision ledger ───────
+
+router.get('/leak-program/probes', adminLeakProgramController.listProbes);
+router.get('/leak-program/runs', adminLeakProgramController.listRuns);
+router.get('/leak-program/runs/:runId', adminLeakProgramController.getRun);
+router.post('/leak-program/replay', adminLeakProgramController.replay);
 router.put('/detector-accuracy/:type', adminDetectorAccuracyController.setStatus);
 router.get('/merchants', adminMerchantsController.listMerchants);
 router.get('/merchants/:organizationId', adminMerchantsController.getMerchant);

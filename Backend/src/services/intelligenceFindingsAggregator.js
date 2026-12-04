@@ -682,6 +682,9 @@ async function evaluateActiveZeroPrice(prisma, storeId) {
   };
 }
 
+const REFUND_TRANSACTION_KINDS = Object.freeze(['REFUND', 'refund']);
+const REFUND_SUCCESS_STATUSES = Object.freeze(['SUCCESS', 'SUCCEEDED', 'success', 'succeeded']);
+
 async function evaluateOrganizationFindings(prisma, organizationId, options = {}) {
   const now = options.now ? new Date(options.now) : new Date();
   const periodDays = options.periodDays || 7;
@@ -1064,8 +1067,10 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
         const transactions = await prisma.order_transactions.findMany({
           where: {
             store_id: store.id,
-            kind: 'refund',
-            status: { in: ['success', 'succeeded'] },
+            // orderEnrichment stores Shopify's upper-case enums (REFUND /
+            // SUCCESS); lower case is accepted for rows written before that.
+            kind: { in: REFUND_TRANSACTION_KINDS },
+            status: { in: REFUND_SUCCESS_STATUSES },
             processed_at: { gte: new Date(previousStart), lt: new Date(currentEnd) },
           },
           select: { external_id: true, external_order_id: true, amount: true, currency: true, processed_at: true },
