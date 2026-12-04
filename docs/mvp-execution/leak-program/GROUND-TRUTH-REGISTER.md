@@ -39,7 +39,7 @@ Coverage: **full** means a current detector type states this leak itself. **Part
 
 | # | Probe | Stage | Certainty | Fidelity | Measured at as-of | Money (recorded) | Detector coverage | Detected at as-of |
 |---|---|---|---|---|---|---|---|---|
-| GT-01 | `open_abandoned_checkouts` | checkout | deterministic | point-in-time | 2 checkouts from the last 30 days with no order; both wrongly marked unavailable by the sync (DI-02) | $20.13 cart value | full: `abandoned_checkouts_open` | **No.** Hidden by DI-02 |
+| GT-01 | `open_abandoned_checkouts` | checkout | deterministic | point-in-time | 2 checkouts from the last 30 days with no order; both wrongly marked unavailable by the sync (DI-02) | $20.13 cart value | full: `abandoned_checkouts_open` | **No.** Hidden by DI-02. **Detected after the fix** (16:31 UTC, exact match). |
 | GT-02 | `abandoned_checkout_recovery_gap` | checkout | deterministic | point-in-time | 45 abandoned checkouts in 90 days, all with a known customer; 0 recovered | $642.30 contactable cart value (upper bound, not a loss estimate) | partial: `abandoned_checkouts_open`; Phase 3 `abandoned_checkout_recovery_gap` | No |
 | GT-03 | `cart_to_checkout_drop` | cart | statistical | point-in-time | 103 cart sessions, 25 reached checkout (24.3%) | none | partial: `funnel_stage_rate_drop` (reach_checkout); Phase 4 | No |
 | GT-04 | `store_conversion_critically_low` | traffic | statistical | point-in-time | 5,063 sessions, 5 completed (0.099%) | none | partial: `traffic_without_orders`, `funnel_stage_rate_drop`; Phase 4 | No |
@@ -72,7 +72,7 @@ These are defects in Revluma, not merchant leaks. They are scored separately and
 | # | Probe | Measured at as-of | Effect | Status |
 |---|---|---|---|---|
 | DI-01 | `integrity_shipping_amount_not_captured` | 29 of 29 live orders in 90 days have no recorded shipping amount (null, not zero) | Shipping-cost and free-shipping-threshold detectors cannot run | Open. Phase 1 (data foundations) |
-| DI-02 | `integrity_abandoned_checkout_state` | The last checkout sync discovered 45 checkouts and marked 45 unavailable | `abandoned_checkouts_open` reads available checkouts only, so it sees none: GT-01 is missed | **Fixed in Phase 0.** Cause: the sync keyed checkouts by raw GID but reconciled availability by numeric id. Fix: one identity form (`normalizeCartExternalId`), lookup of both forms, backfill migration `20261214000000_abandoned_cart_identity`. 45 of 45 pilot rows qualify for the backfill (none has a numeric duplicate). Verify after the first post-deploy sync: the probe goes absent. |
+| DI-02 | `integrity_abandoned_checkout_state` | The last checkout sync discovered 45 checkouts and marked 45 unavailable | `abandoned_checkouts_open` reads available checkouts only, so it sees none: GT-01 is missed | **Fixed in Phase 0.** Cause: the sync keyed checkouts by raw GID but reconciled availability by numeric id. Fix: one identity form (`normalizeCartExternalId`), lookup of both forms, backfill migration `20261214000000_abandoned_cart_identity`. 45 of 45 pilot rows qualify for the backfill (none has a numeric duplicate). **Verified in production:** after the first sync on the new code, 45 of 45 checkouts are available and the probe is absent. |
 | DI-03 | `integrity_refund_transactions_unread` | 3 successful refund transactions in 365 days; the refund detector read 0 of them | `refund_increase` could never fire on Shopify data | **Fixed in Phase 0.** The order sync stores `REFUND`/`SUCCESS`; the detector filtered on lower case. It now accepts both. Against production data the fixed filter reads 3 of 3. The probe is now defined against the fixed filter, so it is absent on the pilot store. |
 | DI-04 | `integrity_pixel_not_live` | No pixel event in the 7 days before as-of | Every pixel-fed detector (checkout steps, errors, searches) is dormant | Open. Phase 5, blocked on the merchant approving `write_pixels` |
 
@@ -93,3 +93,4 @@ These are defects in Revluma, not merchant leaks. They are scored separately and
 | Date | Probe set | Change |
 |---|---|---|
 | 2026-12-04 | v1 | Initial register: 18 leak probes, 4 integrity probes; 16 leaks present on the pilot store. DI-02 and DI-03 fixed in the same phase. |
+| 2026-12-04 | v1 | First production replay (16:34 UTC): the same 16 leaks present; DI-02 and DI-03 absent after their fixes; detection 3/16, precision 3/3. |
