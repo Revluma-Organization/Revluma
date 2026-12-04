@@ -333,10 +333,22 @@
 }
 
 /* F-8 — full-height layout that tracks mobile dynamic toolbars (100dvh with
-   a 100vh fallback). Used on the dashboard shell root. */
+   a 100vh fallback). Used on the dashboard shell root.
+
+   The `@supports` guard sets `height: 100dvh` *in addition to* the `100vh`
+   above it, it does not replace it in the cascade — `100dvh` wins on engines
+   that support it, and `100vh` remains the fallback.
+
+   Keep `body` in step with this. `body` has `min-height: 100vh` (the *large*
+   viewport: toolbar collapsed, which is taller than what is on screen), so
+   leaving it at 100vh made the document taller than a `100dvh` shell. The
+   difference is a strip of page background below the app that scrolls into
+   view — measured at 199px on a phone. Any rule that shortens the shell below
+   100vh has to shorten this too. */
 .app-h { height: 100vh; }
 @supports (height: 100dvh) {
   .app-h { height: 100dvh; }
+  body { min-height: 100dvh; }
 }
 
 /* Task 220 — while the mobile navigation drawer is open, lock background

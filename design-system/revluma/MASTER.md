@@ -1764,3 +1764,46 @@ bookmarks keep a sane breadcrumb.
 errors removed with the `this`-aliasing spies). Lint **0 errors**, 41 warnings
 (was 3 errors / 38 warnings; the 3 errors were pre-existing in files touched
 here and are fixed). Build clean.
+
+---
+
+## Stage 14c — The band below the app (2026-12-04)
+
+A strip of pale background scrolled into view beneath the dashboard. It was not
+a stray element, a margin, or a rogue portal: it was **the page showing through**,
+because the document was taller than the app shell.
+
+```css
+body   { min-height: 100vh; }   /* the LARGE viewport — toolbar collapsed */
+.app-h { height: 100dvh; }      /* the CURRENT viewport — toolbar visible   */
+```
+
+`vh` and `dvh` are only equal while no dynamic browser chrome is showing. As soon
+as a toolbar appears, `100vh` keeps the height it had and `100dvh` shrinks, so
+`document = 100vh` while `the app = 100dvh`. The leftover is body background,
+which is reachable by scrolling. Measured at **199px**.
+
+The `@supports (height: 100dvh)` block was the trap: setting `height: 100dvh`
+there does not replace the `100vh` above it, it *wins over* it — so the shell
+shortened while `body` did not follow.
+
+**Fix:** the same `@supports` branch now caps the body —
+`.app-h{height:100dvh} body{min-height:100dvh}`. Verified in the built CSS, and
+guarded by `src/pages/shellHeight.test.ts`, which fails if the two ever diverge
+again. The test was confirmed to fail with the fix reverted.
+
+**How the band was identified without a browser.** `#F6F6F4` — the band's exact
+pixel colour, sampled from the screenshot — appears nowhere in the codebase as a
+literal. It exists only as `--bg: 60 11% 96%` in the light theme, which is
+`hsl(60, 11%, 96%)` = `#F6F6F4`. A colour that exists only as the body token,
+covering full width below a hard edge, is the body. Chromium was installed to
+measure directly but could not launch in this sandbox (missing `libnspr4` /
+`libnss3`, no root, no apt), so the conclusion rests on the token match, the
+`overflow-hidden` shell (which rules out internal content), and the emitted CSS.
+
+> Caveat recorded honestly: the `vh`/`dvh` gap explains a band on any device with
+> dynamic browser chrome, but not a 199px band on a plain 1440x900 desktop
+> window, where the two are equal. If the band persists on desktop, the remaining
+> suspect is page zoom (a smaller CSS viewport) and this fix is still correct but
+> not sufficient — the shell's own background needed to match its content either
+> way.
