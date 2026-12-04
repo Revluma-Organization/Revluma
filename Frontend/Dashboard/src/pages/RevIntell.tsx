@@ -1129,10 +1129,11 @@ function InvestigationHeader({
               {findingContext.reportingPeriod?.start && findingContext.reportingPeriod?.end ? ` · ${findingContext.reportingPeriod.start} to ${findingContext.reportingPeriod.end} (${findingContext.reportingPeriod.timezone})` : " · Reporting period unavailable"}
             </p>}
             {findingContext.limitations?.[0] && <p className="mt-1 text-xs" style={{ color: t2 }}>Limit: {findingContext.limitations[0]}</p>}
-            {(findingContext.currentValidity !== "current_evidence_verified" && findingContext.currentValidity !== "recorded_source_verified" || ["resolved", "dismissed", "invalidated", "superseded"].includes(findingContext.lifecycleState || "")) &&
+            {(findingContext.currentValidity !== "current_evidence_verified" && findingContext.currentValidity !== "recorded_source_verified" || ["resolved", "dismissed", "cleared", "invalidated", "superseded"].includes(findingContext.lifecycleState || "")) &&
               <p role="status" className="mt-2 rounded-lg border px-2 py-1 text-xs" style={{ borderColor: border, color: t2 }}>
                 {findingContext.lifecycleState === "resolved" ? "Resolved finding — historical context, not a current priority." :
                   findingContext.lifecycleState === "dismissed" ? "Dismissed finding — historical context, not a current priority." :
+                  findingContext.lifecycleState === "cleared" ? "Cleared finding — the latest synced data no longer shows this condition. Kept as history, not a current priority." :
                   "Stale or historical finding — Rev will revalidate it before offering current advice."}
               </p>}
             {!findingError && <p className="mt-2 text-xs" style={{ color: t2 }}>Rev will verify this finding against your workspace records when you send. You can edit the question first.</p>}

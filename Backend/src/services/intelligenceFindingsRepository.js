@@ -46,9 +46,54 @@ async function persistVerifiedFindings(prisma, organizationId, findings) {
       update: { severity: candidate.severity, title: candidate.title, description: candidate.description,
         evidence: candidate.evidence, action: candidate.action || null, updated_at: new Date() },
     });
+    // A condition that was cleared and is observed again is a new occurrence:
+    // reopen it. Merchant decisions (resolved, dismissed) are never reopened.
+    if (typeof prisma.intelligence_findings.updateMany === 'function') {
+      const reopenedAt = new Date();
+      await prisma.intelligence_findings.updateMany({
+        where: { organization_id: organizationId, dedupe_key: candidate.dedupe_key, status: 'cleared' },
+        data: { status: 'open', cleared_at: null, acknowledged_at: null, detected_at: reopenedAt, updated_at: reopenedAt },
+      });
+    }
     saved++;
   }
   return saved;
+}
+
+// Types whose detectors report a positive "evaluated, not present" result
+// (intelligenceFindingsAggregator `cleared`). Anything else is never cleared.
+const clearableTypes = new Set([
+  'abandoned_checkouts_open',
+  'inventory_stockouts',
+  'active_products_zero_price',
+  'storefront_domain_unconfigured',
+]);
+
+/**
+ * Close open findings whose condition was re-evaluated on fresh, complete data
+ * and is no longer present. `cleared` is a system status, distinct from the
+ * merchant's `resolved` (nothing was fixed by anyone; the evidence changed) and
+ * `dismissed`. Only open/acknowledged rows move; merchant decisions are kept.
+ */
+async function clearUnobservedFindings(prisma, organizationId, evaluation) {
+  const items = Array.isArray(evaluation?.cleared) ? evaluation.cleared : [];
+  if (!items.length || typeof prisma?.intelligence_findings?.updateMany !== 'function') return 0;
+  const reported = new Set((evaluation.findings || []).map(item => item?.dedupe_key).filter(Boolean));
+  let cleared = 0;
+  for (const item of items) {
+    if (!clearableTypes.has(item?.type) || !uuid(item?.storeId) ||
+        item.dedupe_key !== `${item.type}:${item.storeId}:current` || reported.has(item.dedupe_key)) continue;
+    const stamp = new Date();
+    const result = await prisma.intelligence_findings.updateMany({
+      where: {
+        organization_id: organizationId, store_id: item.storeId, type: item.type,
+        dedupe_key: item.dedupe_key, status: { in: ['open', 'acknowledged'] },
+      },
+      data: { status: 'cleared', cleared_at: stamp, updated_at: stamp },
+    });
+    cleared += Number(result?.count) || 0;
+  }
+  return cleared;
 }
 async function listFindings(prisma, organizationId, { status = 'open', limit = 25 } = {}) {
   const where = { organization_id: organizationId };
@@ -59,7 +104,7 @@ async function listFindings(prisma, organizationId, { status = 'open', limit = 2
     select: { id: true, store_id: true, type: true, severity: true, status: true,
       title: true, description: true, evidence: true, action: true, detected_at: true,
       dedupe_key: true, updated_at: true,
-      acknowledged_at: true, resolved_at: true, dismissed_at: true },
+      acknowledged_at: true, resolved_at: true, dismissed_at: true, cleared_at: true },
   });
 }
 async function changeFindingStatus(prisma, organizationId, id, status) {
@@ -75,4 +120,4 @@ async function changeFindingStatus(prisma, organizationId, id, status) {
   });
   return { changed: result.count === 1 };
 }
-module.exports = { persistVerifiedFindings, listFindings, changeFindingStatus };
+module.exports = { persistVerifiedFindings, clearUnobservedFindings, listFindings, changeFindingStatus };

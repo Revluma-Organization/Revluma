@@ -34,6 +34,9 @@ const windowIso = ms => new Date(ms).toISOString();
 const sameCurrency = rows => [...new Set(rows.map(row => row.currency))];
 const safeNumber = value => Number(value);
 const verifiedSync = store => ['active', 'connected'].includes(store.status) && Boolean(store.last_synced_at);
+// Positive freshness: the domain's sync row exists, succeeded, and is recent.
+// A missing row lets a detector run but never lets it clear a finding.
+const positivelyFresh = sync => Boolean(sync) && sync.state === 'fresh';
 
 function isoOrNull(value) {
   if (!value) return null;
@@ -695,6 +698,13 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
 
   const candidates = [];
   const diagnostics = [];
+  // Conditions positively re-evaluated on fresh, complete data and no longer
+  // present: { storeId, type, dedupe_key, observed_at }. The repository closes
+  // matching open findings as `cleared` (see clearUnobservedFindings).
+  const cleared = [];
+  const markCleared = (storeId, type) => cleared.push({
+    storeId, type, dedupe_key: `${type}:${storeId}:current`, observed_at: observedAtIso,
+  });
   let primarySignalEvaluation = null;
   const funnelDisabledTypes = await loadDisabledTypes(prisma);
   const funnelDiagnostics = [];
@@ -768,7 +778,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
         d => d && String(d.kind || '').toLowerCase() !== 'myshopify' && !/\.myshopify\.com$/i.test(String(d.host || '').trim())
       ).length;
       const totalDomainsCount = Math.max(domains.length, 1);
-      if (/\.myshopify\.com$/i.test(storeProfile.primary_domain_host.trim()) && customDomainCount === 0) {
+      const onShopifySubdomain = /\.myshopify\.com$/i.test(storeProfile.primary_domain_host.trim()) && customDomainCount === 0;
+      if (!onShopifySubdomain && positivelyFresh(domainSync)) markCleared(store.id, TYPES.STOREFRONT_DOMAIN_UNCONFIGURED);
+      if (onShopifySubdomain) {
         storeCandidates.push(detectStorefrontDomainUnconfigured({
           scope,
           evidence: {
@@ -820,6 +832,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     // ------------------------------------------------------------------
     if (productsAllowed) {
       const zeroPrice = await evaluateActiveZeroPrice(prisma, store.id);
+      if (zeroPrice && zeroPrice.zeroPriceVariantsCount === 0 && positivelyFresh(productsSync)) {
+        markCleared(store.id, TYPES.ACTIVE_PRODUCTS_ZERO_PRICE);
+      }
       if (zeroPrice && zeroPrice.zeroPriceVariantsCount > 0) {
         storeCandidates.push(detectActiveProductsZeroPrice({
           scope,
@@ -926,6 +941,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       );
       const completedCarts = recentCarts.filter(c => c.recovered_at || c.completed_at);
       openAbandonedCount = openCarts.length;
+      if (openCarts.length === 0 && positivelyFresh(checkoutSync)) markCleared(store.id, TYPES.ABANDONED_CHECKOUTS_OPEN);
       const openCurrencies = sameCurrency(openCarts.filter(c => c.currency));
       const cartCurrency = openCurrencies.length === 1
         ? openCurrencies[0]
@@ -959,6 +975,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     if (inventoryAllowed && productsAllowed) {
       const stock = await evaluateTrackedPhysicalStockouts(prisma, store.id);
       if (stock?.outOfStockVariantIds) outOfStockVariantIds = stock.outOfStockVariantIds;
+      if (stock && stock.outOfStockVariantsCount === 0 && positivelyFresh(inventorySync) && positivelyFresh(productsSync)) {
+        markCleared(store.id, TYPES.INVENTORY_STOCKOUTS);
+      }
       if (stock && stock.outOfStockVariantsCount > 0) {
         storeCandidates.push(detectInventoryStockouts({
           scope,
@@ -1265,8 +1284,12 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     }
   }
 
+  const findings = prioritizeFindings(candidates);
+  // Never clear a condition that this same pass reported.
+  const reported = new Set(findings.map(item => item?.dedupe_key).filter(Boolean));
   return {
-    findings: prioritizeFindings(candidates),
+    findings,
+    cleared: cleared.filter(item => !reported.has(item.dedupe_key)),
     diagnostics: [...diagnostics, ...funnelDiagnostics],
     signal_evaluation: primarySignalEvaluation || buildSignalEvaluationSummary({ store: null, now, periodDays }),
     evaluated_at: now.toISOString(),
