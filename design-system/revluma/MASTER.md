@@ -1539,9 +1539,78 @@ pre-existing problems, identical before and after this stage, none in new files.
 
 ## Known duplication, asserted rather than hidden
 
-Net sales renders twice on first paint: once as the Store Performance headline,
-once inside "Supporting intelligence" as a line of evidence with its coverage
-and definition. They answer different questions — *how is the store doing* vs
-*what is this number founded on* — so one is the headline and the other is the
-receipt. `Overview.test.tsx` asserts the count is exactly **2**, so a third
-appearance fails the suite.
+Net sales rendered twice on first paint: once as the Store Performance headline,
+once inside "Supporting intelligence" as a line of evidence. **This is no longer
+true** — Store Performance moved to its own screen in Stage 12, so the figure now
+renders once on the Command Center. `Overview.test.tsx` asserts the count is
+exactly **1** and that `[data-section="store-performance"]` is absent.
+
+---
+
+## Stage 12 Addendum — Today's Brief and Store Performance as screens (2026-12-04)
+
+Both were bands inside the Command Center; each is now its own route with its own
+sidebar entry (`/dashboard/brief`, `/dashboard/performance`), and the Command
+Center no longer renders either. Routes, not `?section=` deep links: each is a
+place a merchant navigates *to*, and a route gives it a title, a bookmarkable URL
+and a rail entry.
+
+**Relocation, not rewrite.** The same `OperationalBriefingSection` and
+`StorePerformanceSection` render the same `rev-command-center-v1` payload from
+the same endpoint. A screen cannot drift from the evidence it cites. Store
+Performance reuses the existing reporting-period state; no new charting
+dependency, no new period control, no duplicated KPI strip or priority queue.
+
+**Two problems the move exposed.**
+
+1. *Duplicate titles.* Both sections already owned a full header. Each gained a
+   `level` prop (`h1` as a page, `h2` as a band) rather than a second title above
+   it — same visual weight, valid document outline.
+2. *A second fetch.* `useCommandCenter` owns state per call site, so calling it
+   again inside a header started a second request and a second copy of the
+   payload: the header read "No store connected" while the page's payload named
+   the store. Shared components now take `data` as a prop, and each screen is
+   asserted to call `/rev/command-center` and nothing else.
+
+**Deep links checked, not assumed.** `?section=briefing|evidence|health` target
+the *Evidence & readiness* disclosure, which stays on the Command Center, so no
+anchor died. Only `#today-brief-heading` left, and it left with the brief.
+
+## Stage 13 Addendum — the Command Center header is a greeting (2026-12-04)
+
+The title row was removed: store eyebrow, `h1`, greeting sub-line, readiness pill,
+snapshot pill, refresh button and status banner. The page now opens with one
+sentence addressed to the merchant.
+
+**What each removal cost, and where the fact survives:**
+
+| Removed | Where the fact still lives |
+|---|---|
+| Store eyebrow | The sidebar names the store; the breadcrumb names the page |
+| `Operational overview` (visible) | Kept as `sr-only` `h1` — see below |
+| `N / M sources verified` pill | KPI strip: `22/22 · sources · all verified`, with a full definition |
+| `Refreshing data` / `Syncing now` pill | The hook polls every 60s and on window focus |
+| Refresh button | Same — polling plus focus refetch, no manual control to drift |
+| `Data stale` banner | Priority queue's stale strip, KPI coverage line, Data readiness |
+
+**The `h1` is visually hidden, not deleted.** A document that starts at `h2`
+gives screen-reader users no name for the page and no anchor for outline
+navigation. `.sr-only` keeps every label that names the page resolving while the
+visible top of the page is the greeting alone — which is what was asked for.
+
+**The greeting must not describe a store that is not there.** With the eyebrow
+gone, a store-less merchant would have read "here's your store at a glance." The
+supporting line now branches on `context.store` and says *"no store is connected
+yet, so there is nothing to show."* Pinned in `Overview.test.tsx`.
+
+**The refresh button's absence was verified, not assumed.** `useCommandCenter`
+refetches on a 60-second interval and on window focus, so removing the control
+does not remove the ability to get current data; it removes a control that could
+disagree with the polling.
+
+## Measured
+
+2185 tests across 115 files. Build clean. `tsc` 124 — the pre-existing baseline,
+unchanged. Lint 41 (3 errors, 38 warnings) — unchanged, none in changed files.
+Nineteen tests that pinned the removed header were retargeted to assert its
+*absence*, so a partial removal that leaves a pill behind fails the suite.

@@ -87,7 +87,9 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
     // status banner + queue, so the contract here is those bands, not the old
     // panel titles.
     expect(screen.getByRole("heading", { name: "Operational overview" })).toBeInTheDocument();
-    expect(document.getElementById("store-status-label")).toBeTruthy();
+    // The greeting is the only thing in the header band now; the status banner
+    // that used to sit here was removed with the rest of the title row.
+    expect(document.querySelector("[data-greeting]")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Sync telemetry/ })).not.toBeInTheDocument();
@@ -98,8 +100,9 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
     expect(screen.queryByRole("heading", { name: "Store Performance" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Signals & recorded activity" })).toBeInTheDocument();
-    // The store identity lives in the page header at every width.
-    expect(screen.getAllByText("revluma-test-store-v1.myshopify.com").length).toBeGreaterThan(0);
+    // Store identity is no longer printed on the page — the sidebar names the
+    // store, and the header band is now the greeting alone at every width.
+    expect(screen.queryByText("revluma-test-store-v1.myshopify.com")).toBeNull();
   });
 
   it.each(WIDTHS)("%ipx: the 768px breakpoint drives the navigation mode", (width) => {

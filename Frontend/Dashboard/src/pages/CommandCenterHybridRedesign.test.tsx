@@ -77,16 +77,20 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     // 1280px viewport the Finding column was left with 67px, titles wrapped to
     // eight lines and rows grew to 208px. The columns were keyed to the
     // viewport while the table is sized by its card.
+    // The header band is now the greeting alone: the store eyebrow, page title,
+    // status pills, refresh button and status banner were all removed. Ordering
+    // is therefore asserted from the greeting straight into the KPI strip.
     const welcome = screen.getByRole("heading", { name: "Operational overview", level: 1 });
-    const status = document.getElementById("store-status-label") as HTMLElement;
+    const greeting = document.querySelector("[data-greeting]") as HTMLElement;
     const kpis = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulse = document.getElementById("pulse-heading") as HTMLElement;
     const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
 
-    expect(status).toBeTruthy();
-    expect(welcome.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(status.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(greeting).toBeTruthy();
+    expect(document.getElementById("store-status-label")).toBeNull();
+    expect(welcome.compareDocumentPosition(greeting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(greeting.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(kpis.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(pulse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(pulse.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -101,22 +105,33 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(within(table as HTMLElement).getAllByText(/^(Critical|High|Medium|Low)$/).length).toBeGreaterThan(0);
   });
 
-  it("renders the overview header with merchant name, store identity, sync time, and working Refresh", async () => {
+  it("opens with a greeting and nothing else: no store eyebrow, title, pills, banner or Refresh", async () => {
     await renderOverview(ccFixture());
 
-    // Stage 8: the greeting lives in the queue's empty state, not the header.
-    // What must survive is the identity and the freshness facts: the store
-    // domain as the page's eyebrow, and the last successful sync as the
-    // status banner's timestamp (previously "Last synchronized: …").
-    expect(
-      screen.getByRole("heading", { name: "Operational overview", level: 1 }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText("revluma-test-store-v1.myshopify.com").length).toBeGreaterThan(0);
-    expect(screen.getByText(/^Synced /)).toBeInTheDocument();
+    // The merchant asked for this band to be a greeting and nothing more, so
+    // the absences are the assertion — a partial removal that left one pill or
+    // the banner behind would read as a half-finished job.
+    const greeting = document.querySelector("[data-greeting]") as HTMLElement;
+    expect(greeting.textContent).toMatch(/Good (morning|afternoon|evening)/);
 
-    const refreshBtn = screen.getByRole("button", { name: "Refresh briefing" });
-    fireEvent.click(refreshBtn);
-    expect(api.get).toHaveBeenCalledWith("/rev/command-center", { signal: expect.any(AbortSignal) });
+    expect(screen.queryByText("revluma-test-store-v1.myshopify.com")).toBeNull();
+    // The eyebrow was the only place the store was named; nothing else on the
+    // page should have picked up the duty.
+    expect(screen.queryByText(/^revluma-test-store/i)).toBeNull();
+    expect(screen.queryByText(/sources verified/)).toBeNull();
+    expect(screen.queryByText(/Refreshing data|Syncing now/)).toBeNull();
+    expect(screen.queryByText(/^Synced /)).toBeNull();
+    expect(document.getElementById("store-status-label")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
+
+    // The page title is still the document's h1 for assistive tech — it just is
+    // not printed, because the greeting is the visible top of the page.
+    const title = screen.getByRole("heading", { name: "Operational overview", level: 1 });
+    expect(title.className).toContain("sr-only");
+
+    // Refresh is not lost with the button: the page reads the one authoritative
+    // endpoint, and the hook polls it on an interval and on window focus.
+    expect(api.get).toHaveBeenCalledWith("/rev/command-center", expect.anything());
   });
 
   it("renders the Top Priorities empty state with exact required copy and a working Rev Intell navigation action", async () => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useCommandCenter } from "@/hooks/useCommandCenter";
 import { FAILURE_MESSAGES, RETRYABLE_KINDS } from "@/lib/commandCenterError";
 import {
@@ -14,9 +14,6 @@ import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel
 import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard";
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
 import { PulsePanel, resolvePulseRows } from "@/components/command-center/PulsePanel";
-import { StatusBanner } from "@/components/command-center/StatusBanner";
-import { resolvePulseStatus, syncedLabel } from "@/components/command-center/statusBoard";
-import { ReadinessPill, SnapshotPill } from "@/components/command-center/OverviewStatusPills";
 import { resolveStoreHealth } from "@/lib/storeHealth";
 import { resolveOrdersKpi } from "@/components/command-center/ordersKpi";
 import { pulse } from "@/components/command-center/tokens";
@@ -208,7 +205,6 @@ export default function Overview() {
   }, [openSection]);
 
   const health = useMemo(() => (data ? resolveStoreHealth(data) : null), [data]);
-  const status = useMemo(() => (data ? resolvePulseStatus(data, health) : null), [data, health]);
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
   const ordersKpi = useMemo(() => (data ? resolveOrdersKpi(data) : null), [data]);
 
@@ -226,6 +222,7 @@ export default function Overview() {
     () => formatWelcomeGreeting(authUser, data ?? null, clock),
     [authUser, data, clock],
   );
+  const hasStore = Boolean(data?.context?.store);
 
   const openFindings = health?.openFindings ?? [];
   const evaluation = data?.signal_evaluation ?? null;
@@ -260,10 +257,6 @@ export default function Overview() {
     document.getElementById(entry.target)?.scrollIntoView({ block: "start" });
   }, [selectedFinding, selectedSection, data]);
 
-  const reviewWorst = () => {
-    document.getElementById("priority-finding")?.scrollIntoView({ block: "start" });
-  };
-
   return (
     <div data-command-center className={pulse.page}>
       <div aria-live="polite" className="sr-only">
@@ -288,83 +281,54 @@ export default function Overview() {
             shown until evidence arrives.
           </span>
         </div>
-      ) : data && status && kpiData ? (
+      ) : data && kpiData ? (
         <>
-          {/* ── Band 1: state ────────────────────────────────────────────────
-              The whole page hangs off this line. Title and actions sit on the
-              same baseline as the banner so the top of the page is one object,
-              not a heading stacked on a card stacked on a strip. */}
-          <header className="flex min-w-0 flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <div className="min-w-0">
-              <p className={pulse.eyebrow}>
-                {data.context?.store?.name ??
-                  data.context?.store?.shop_domain ??
-                  "No store connected"}
-              </p>
-              {/*
-                Order is store → title → greeting. An earlier attempt put the
-                greeting between the eyebrow and the heading, which made a
-                26px page title read like a caption under a sentence. The
-                greeting now descends from the title as its supporting line.
+          {/* ── Band 1: greeting ────────────────────────────────────────────
+              The top of the page is one sentence, addressed to the merchant.
 
-                It is a separate <p>, never part of the <h1>: the heading's
-                accessible name must stay the title, because a time-of-day
-                salutation in a document outline is noise to a screen reader
-                and breaks every label that names the page.
+              This band used to carry the store domain, a page title, two
+              status pills, a refresh button and a status banner. All of it was
+              either redundant or duplicated something already on the page: the
+              store is named in the sidebar, "Operational overview" is what the
+              breadcrumb says, and the pills and banner restated facts that the
+              KPI strip and the priority queue already state in context.
 
-                No name is invented. `formatWelcomeGreeting` reads the
-                authenticated profile and appends the merchant's name only when
-                one is actually recorded, so it degrades to a bare "Good
-                morning." rather than "Good morning, undefined".
-              */}
-              <h1 className="mt-0.5 font-display text-[24px] font-semibold leading-7 tracking-[-0.025em] text-dc-on-surface sm:text-[26px]">
-                Operational overview
-              </h1>
-              <p
-                className="mt-1 text-[12.5px] leading-5 text-dc-on-surface-variant"
-                data-greeting
-              >
-                <span className="font-medium text-dc-on-surface">{greeting.text}</span>
-                <span className="text-dc-on-surface-variant/85">
-                  {" — "}
-                  {greeting.period === "morning"
+              One consequence to be honest about: the banner was the thing that
+              said "data stale" in one place. That disclosure survives in the
+              queue card ("Underlying store data is stale…"), in the KPI strip's
+              coverage line, and in Data readiness — but it is no longer the
+              first thing on the page. The page therefore opens as a greeting,
+              which is what was asked for, and the state arrives with the
+              numbers it qualifies.
+          */}
+          <header className="min-w-0">
+            {/*
+              The page still needs a top-level heading: a document that starts at
+              `h2` gives screen-reader users no name for the page and no anchor
+              for outline navigation. It is visually hidden rather than deleted,
+              so the visible top of the page is only the greeting — which is what
+              was asked for — without costing the page its identity. Every label
+              that names this page ("Operational overview") still resolves.
+            */}
+            <h1 className="sr-only">Operational overview</h1>
+            <p className="text-[13px] leading-6 text-dc-on-surface" data-greeting>
+              <span className="font-medium">{greeting.text}</span>
+              <span className="text-dc-on-surface-variant">
+                {" — "}
+                {hasStore
+                  ? greeting.period === "morning"
                     ? "here's your store at a glance."
                     : greeting.period === "afternoon"
                       ? "here's how the store is tracking."
-                      : "here's the close of the day."}
-                </span>
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2 pb-0.5">
-              <ReadinessPill data={data} />
-              <SnapshotPill data={data} refreshing={refreshing} />
-              <button
-                type="button"
-                onClick={() => void refetch(true)}
-                disabled={refreshing}
-                aria-label={refreshing ? "Refreshing…" : "Refresh briefing"}
-                title="Refresh the authoritative snapshot"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-dc-outline-variant bg-dc-surface-lowest text-dc-on-surface transition-colors hover:bg-dc-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dc-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55"
-              >
-                {refreshing && (
-                  <span role="status" className="sr-only">
-                    Refreshing…
-                  </span>
-                )}
-                <RefreshCw
-                  className={cn("h-3.5 w-3.5", refreshing && "animate-spin motion-reduce:animate-none")}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              </button>
-            </div>
+                      : "here's the close of the day."
+                  : // The store name used to sit above this line, so a merchant
+                    // with nothing connected still knew why the page was empty.
+                    // Without it, "here's your store at a glance" would describe
+                    // a store that is not there. Say what is actually true.
+                    "no store is connected yet, so there is nothing to show."}
+              </span>
+            </p>
           </header>
-
-          <StatusBanner
-            status={status}
-            syncedLabel={syncedLabel(data)}
-            onReview={status.attentionFindingId ? reviewWorst : undefined}
-          />
 
           {/* ── Band 2: scale ────────────────────────────────────────────── */}
           <KpiStrip data={data} health={health} selected={metric} onSelect={setMetric} />

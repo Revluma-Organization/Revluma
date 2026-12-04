@@ -56,15 +56,20 @@ afterEach(() => {
 });
 
 describe("Operational overview composition (Stage 6)", () => {
-  it("leads with the title, the store state, then the KPI strip", async () => {
+  it("leads with the greeting, then the KPI strip", async () => {
     await renderOverview(commandCenterFixture({ signal_evaluation: evaluation }));
 
+    // The title is still the document's h1 but is visually hidden; the visible
+    // top of the page is the greeting, and the status banner that used to sit
+    // between it and the KPI strip was removed.
     const title = screen.getByRole("heading", { name: "Operational overview", level: 1 });
-    const status = document.getElementById("store-status-label") as HTMLElement;
+    const greeting = document.querySelector("[data-greeting]") as HTMLElement;
     const strip = screen.getByRole("region", { name: "Key store indicators" });
 
-    expect(follows(title, status)).toBe(true);
-    expect(follows(status, strip)).toBe(true);
+    expect(greeting).toBeTruthy();
+    expect(document.getElementById("store-status-label")).toBeNull();
+    expect(follows(title, greeting)).toBe(true);
+    expect(follows(greeting, strip)).toBe(true);
   });
 
   it("gives the priority queue the wide column of the list-and-detail grid", async () => {
