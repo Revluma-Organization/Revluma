@@ -1210,3 +1210,61 @@ would let the panel quietly return; the replacements are explicit instead:
   that id lived only on this card.
 
 2070 tests pass; build clean; lint unchanged.
+
+---
+
+# Stage 8i — the Siri Wave Line orb in the in-chat call bar
+
+Requested: the "Siri Wave Line" animated assistant orb from a Next.js registry
+snippet, used **in the in-chat call bar** (not the full-screen stage, which
+already has the plasma orb and the investigation takeover).
+
+## The port
+
+The snippet targets Next.js + React 19. Three things did not transfer:
+
+| Source | Here | Why |
+| --- | --- | --- |
+| `'use client'` directives | removed | Vite app; the directive is a no-op string |
+| `ref` as a prop on `OrbProps` | internal callback ref | React 18 does not forward `ref` through props |
+| `orb-pill.module.css` | not ported | this codebase has no CSS modules, and the pill was not requested |
+| `readDark()` via `matchMedia` | `isDark` prop | the app already resolves theme in its store; re-detecting would let the orb disagree with its surroundings on a manual toggle |
+
+The utility files also lost the `.ts`/`.tsx` split of the snippet's registry
+layout and live together under `components/rev/orb/`, matching how the rest of
+this codebase is organised.
+
+## What was kept exactly
+
+The wave model: four stacked curves, each a Gaussian-enveloped sine
+(`env = 2/(2+u⁴)`, squared, times an edge taper), blended between per-state
+parameter tables whose weights are normalised to sum to 1. State carries the
+shape: idle is a nearly flat line, listening ripples, thinking pulses,
+speaking flows fast.
+
+The level input is the call's **real** amplitude — the merchant's input while
+they talk, Rev's output while Rev talks — and a negative value means "no live
+audio", which sends the orb to its procedural `stateEnergy` animation rather
+than faking loudness.
+
+## Two rendering fixes
+
+**Faintness at small size.** The design is tuned for a ~168px hero; every alpha
+and line weight is a fraction of the box, so at 44px the wave was a hairline.
+Small canvases now get 1.55× fill and a 1px minimum stroke.
+
+**Colour.** The snippet's cyan→magenta default is not this product's palette.
+The bar passes the app's brand ramp (violet in light, pale blue→lavender in
+dark) so the orb belongs to the surrounding UI.
+
+## Verified
+
+Rendered in Chromium at 4× on a five-state strip: painted-pixel payload scales
+326 (idle) → 440 (connecting) → 1028 (listening) → 654 (thinking) → 1136
+(speaking), i.e. the shape actually responds to state rather than merely
+animating. The orb fits the 44px slot at 380px viewport width with no clipping.
+
+`prefers-reduced-motion` holds the frame still and stops the loop once the
+state mix settles. The error state's shake is skipped under reduced motion.
+
+2082 tests pass; build clean; lint unchanged.

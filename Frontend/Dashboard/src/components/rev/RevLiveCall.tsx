@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { AudioLines, Maximize2, MessageSquareText, Mic, MicOff, PhoneOff } from "lucide-react";
-import { RevLiveBars, RevLiveOrb } from "@/components/rev/RevLiveVisuals";
+import { RevLiveOrb } from "@/components/rev/RevLiveVisuals";
+import { SiriWaveLine } from "@/components/rev/orb/siriWaveLine";
+import type { OrbState } from "@/components/rev/orb/orbState";
 import {
   InvestigationOverlay,
   InvestigationStatus,
@@ -28,6 +30,52 @@ function remainingLabel(seconds: number | null): string | null {
   return `${Math.ceil(seconds / 60)} min left today`;
 }
 
+/**
+ * Call activity → orb state.
+ *
+ * The orb's motion table is keyed by what the *assistant* is doing, and the
+ * call's `activity` already reports exactly that. `thinking` maps straight
+ * through; the call's "checking" (an investigation in flight) is also a
+ * thinking-shaped state for the orb's purposes.
+ */
+function orbStateFor(call: RevLiveCall): OrbState {
+  if (call.phase === "starting" || call.phase === "connecting" || call.phase === "reconnecting") {
+    return "connecting";
+  }
+  if (call.phase === "error") return "error";
+  switch (call.activity) {
+    case "rev":
+      return "speaking";
+    case "thinking":
+    case "checking":
+      return "thinking";
+    case "user":
+    case "listening":
+      if (call.muted) return "disabled";
+      return call.activity === "user" ? "listening" : "listening";
+    default:
+      return "idle";
+  }
+}
+
+/**
+ * The live amplitude the call is already measuring, as the orb's single scalar.
+ *
+ * While the merchant talks, their input drives the wave; while Rev talks, Rev's
+ * output does. A negative value means "no live audio right now", which sends
+ * the orb to its procedural animation rather than faking a level.
+ */
+function useOrbLevelRef(call: RevLiveCall): React.MutableRefObject<number> {
+  const ref = useRef(-1);
+  ref.current =
+    call.activity === "rev"
+      ? call.levelsRef.current.output
+      : call.activity === "user"
+        ? call.levelsRef.current.input
+        : -1;
+  return ref;
+}
+
 function callStatusText(call: RevLiveCall): string {
   if (call.phase === "starting" || call.phase === "connecting") return "Starting a voice call with Rev.";
   if (call.phase === "reconnecting") return "Reconnecting the call.";
@@ -42,6 +90,7 @@ export function RevLiveCallBar({ call, isDark, card, border, t1, t2 }: {
   const brand = isDark ? "#B4A8FF" : "#2B13CF";
   const idle = isDark ? "rgba(245,245,245,0.22)" : "rgba(12,10,29,0.18)";
   const connecting = call.phase === "starting" || call.phase === "connecting" || call.phase === "reconnecting";
+  const levelRef = useOrbLevelRef(call);
   const left = remainingLabel(call.remainingSeconds);
   const hover = "transition-colors hover:bg-black/5 dark:hover:bg-white/10";
   const ring = "focus-visible:rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6F66FF]";
@@ -53,11 +102,24 @@ export function RevLiveCallBar({ call, isDark, card, border, t1, t2 }: {
       style={{ background: card, border: `1px solid ${border}`,
         boxShadow: isDark ? "0 10px 30px rgba(0,0,0,0.35)" : "0 1px 2px rgba(16,24,40,0.04), 0 10px 28px -12px rgba(16,24,40,0.14)" }}>
       <span className="sr-only" role="status" aria-live="polite">{callStatusText(call)}</span>
-      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full"
-        style={{ background: isDark ? "rgba(180,168,255,0.1)" : "rgba(43,19,207,0.06)" }}>
-        {connecting
-          ? <span className="rv-rec-dot h-2 w-2 rounded-full" style={{ background: brand }} aria-hidden="true" />
-          : <RevLiveBars levelsRef={call.levelsRef} activity={call.activity} color={brand} idleColor={idle} />}
+      {/*
+        The assistant orb replaces the four-bar meter in the in-chat call bar.
+        Same footprint (44px), but it carries the call state in its shape —
+        ripples while listening, a pulse while thinking, flowing lines while
+        Rev speaks — instead of a level meter that looked identical in every
+        state.
+      */}
+      <span className="flex h-11 w-12 shrink-0 items-center justify-center" aria-hidden="true">
+        <SiriWaveLine
+          state={orbStateFor(call)}
+          size={44}
+          speed={1}
+          colorFrom={isDark ? "#8FD4FF" : "#2B13CF"}
+          colorTo={isDark ? "#C4B5FD" : "#6F66FF"}
+          levelRef={levelRef}
+          isDark={isDark}
+          label=""
+        />
       </span>
       <div className="min-w-0 flex-1">
         <p className="m-0 truncate text-[0.88rem] font-semibold" style={{ color: t1 }} data-rev-live-activity={call.activity}>
