@@ -167,9 +167,15 @@ describe("Task 219 health-domain data binding", () => {
 });
 
 describe("Task 219 finding, activity and readiness governance", () => {
-  it("briefing links to the single priority instead of repeating its investigation", () => {
+  it("briefing routes to the single priority instead of repeating its investigation", () => {
     render(router(<OperationalBriefing data={ccPriorityFixture()} />));
-    expect(screen.getByRole("link", { name: /Review priority/ })).toHaveAttribute("href", "#priority-finding");
+    // The brief names the priority once and hands off to the finding with its
+    // id intact. It never re-renders the finding's own action stack, and it
+    // never asks the merchant to scroll to a card they can already see.
+    const action = screen.getByRole("button", { name: /Investigate with Rev/ });
+    expect(action).toBeInTheDocument();
+    fireEvent.click(action);
+    expect(navigate).toHaveBeenCalledWith(expect.stringContaining("/dashboard/rev-intell"));
     expect(screen.queryByRole("button", { name: /Investigate this finding/ })).not.toBeInTheDocument();
   });
   it("priority description appears once", () => {

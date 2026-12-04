@@ -67,6 +67,13 @@ export interface ResolvedDevelopmentEntry {
   exactTimeTitle: string | null;
   route: string | null;
   actionLabel: string | null;
+  /**
+   * The canonical finding this development describes, when it has one.
+   * Additive: rows for resolved items and availability changes legitimately
+   * have none. Used to enrich the row with the finding's own rationale,
+   * evidence and limitations rather than re-deriving them here.
+   */
+  findingId?: string | null;
 }
 
 export interface ResolvedRecentDevelopments {
@@ -583,6 +590,7 @@ function resolveRecentDevelopments(
       exactTimeTitle: date ? `${formatExactDateTime(date, timezone)} (${timezone})` : null,
       route: item.route,
       actionLabel: item.action_label,
+      findingId: item.finding_id ?? null,
     };
   });
 
@@ -824,14 +832,19 @@ function resolveEvidenceContext(
     ),
   );
 
+  // Never surface the raw `kind` slug ("current_and_previous_utc_day"). That is
+  // a contract identifier, not English; a merchant reading "current and
+  // previous utc day" has been handed the database's vocabulary.
   const reportingPeriodLabel =
-    data.context.reporting_period?.label ??
-    data.context.reporting_period?.kind?.replaceAll("_", " ") ??
+    data.context.reporting_period?.label?.trim() ||
+    humanisePeriodKind(data.context.reporting_period?.kind) ||
     "Current reporting window";
   const comparisonPeriodLabel =
     data.context.comparison_period?.comparability === "unavailable"
       ? null
-      : (data.context.comparison_period?.label ?? null);
+      : (data.context.comparison_period?.label?.trim() ||
+        humanisePeriodKind(data.context.comparison_period?.kind) ||
+        null);
 
   const technicalReferences: { label: string; value: string }[] = [];
   if (data.business_state.id) {
@@ -875,6 +888,30 @@ function resolveEvidenceContext(
     technicalReferences,
     summaryPreview,
   };
+}
+
+/**
+ * Turn a reporting-period `kind` into words a merchant reads without wincing.
+ * Anything unrecognised falls back to a plain phrase rather than a slug.
+ */
+function humanisePeriodKind(kind: string | null | undefined): string | null {
+  if (!kind) return null;
+  const key = kind.trim().toLowerCase();
+  const known: Record<string, string> = {
+    current_and_previous_utc_day: "Today",
+    current_and_previous_day: "Today",
+    current_utc_day: "Today",
+    last_7_days: "Last 7 days",
+    last_7d: "Last 7 days",
+    last_14_days: "Last 14 days",
+    last_30_days: "Last 30 days",
+    previous_utc_day: "Yesterday",
+    previous_7_days: "Previous 7 days",
+    rolling_7d_utc: "Last 7 days",
+  };
+  if (known[key]) return known[key];
+  // A slug we do not recognise is still better stated plainly than echoed.
+  return "Current period";
 }
 
 export function resolveOperationalBriefing(

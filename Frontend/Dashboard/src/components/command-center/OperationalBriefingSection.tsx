@@ -1,23 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowRight,
-  Check,
-  ChevronDown,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+import { Check, ChevronDown, RefreshCw, Sparkles } from "lucide-react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import type { CommandCenterFailure } from "@/lib/commandCenterError";
 import {
   briefDateLabel,
   buildBriefModel,
-  type BriefDevelopment,
+  type BriefModel,
 } from "@/lib/briefPresentation";
-import { resolveOperationalBriefing, type OperationalBriefingTone } from "@/lib/operationalBriefing";
+import {
+  resolveOperationalBriefing,
+  type OperationalBriefingTone,
+  type ResolvedOperationalBriefing,
+} from "@/lib/operationalBriefing";
 import { cn } from "@/lib/utils";
 import { investigationRoute } from "@/lib/workspaceNavigation";
 import { cc } from "./tokens";
 import type { CommandCenterData } from "./types";
+import { BriefDevelopmentRow } from "./brief/BriefDevelopmentRow";
+import { BriefMetricStrip } from "./brief/BriefMetricStrip";
+import { BriefNextFocus } from "./brief/BriefNextFocus";
+import { BriefLink, Kicker, ToneBadge } from "./brief/BriefPrimitives";
 
 export interface OperationalBriefingSectionProps {
   data: CommandCenterData;
@@ -27,24 +29,7 @@ export interface OperationalBriefingSectionProps {
   onRefresh?: () => void | Promise<void>;
 }
 
-const TONE_TEXT: Record<OperationalBriefingTone, string> = {
-  positive: "text-success",
-  progress: "text-brand",
-  attention: "text-warning",
-  negative: "text-danger",
-  neutral: "text-ink-muted",
-};
-
-const TONE_BADGE: Record<OperationalBriefingTone, string> = {
-  positive: "border-success-line bg-success-soft text-success",
-  progress: "border-brand-line bg-brand-mist text-brand",
-  attention: "border-warning-line bg-warning-soft text-warning",
-  negative: "border-danger-line bg-danger-soft text-danger",
-  neutral: "border-line bg-workspace text-ink-steel",
-};
-
-/** A left rule is how this card marks kind without relying on colour alone. */
-const TONE_RULE: Record<OperationalBriefingTone, string> = {
+const TONE_DOT: Record<OperationalBriefingTone, string> = {
   positive: "bg-success-bright",
   progress: "bg-brand",
   attention: "bg-warning-strong",
@@ -54,6 +39,11 @@ const TONE_RULE: Record<OperationalBriefingTone, string> = {
 
 const REFRESH_FEEDBACK_MS = 4_000;
 
+/**
+ * Routes rev-intelligence findings through the workspace so the selected
+ * finding survives the trip. Kept here (not in the row) because it is the one
+ * place the navigation contract is encoded.
+ */
 function useBriefingNavigation() {
   const inRouter = useInRouterContext();
   const navigate = useNavigate();
@@ -76,77 +66,24 @@ function useBriefingNavigation() {
   };
 }
 
-function DevelopmentRow({
-  development,
-  onOpen,
-}: {
-  development: BriefDevelopment;
-  onOpen: (route: string) => void;
-}) {
-  const interactive = Boolean(development.route);
-  const content = (
-    <>
-      <span
-        aria-hidden="true"
-        className={cn("absolute inset-y-2.5 left-0 w-[3px] rounded-full", TONE_RULE[development.tone])}
-      />
-      <span className="flex min-w-0 flex-col gap-0.5 pl-3">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span
-            className={cn(
-              "inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.04em]",
-              TONE_BADGE[development.tone],
-            )}
-          >
-            {development.badgeLabel}
-          </span>
-          <span className="text-[13px] font-semibold leading-snug text-dc-on-surface">
-            {development.title}
-          </span>
-        </span>
-        <span className="text-[12px] leading-[1.5] text-dc-on-surface-variant">
-          {development.explanation}
-        </span>
-        {development.timeLabel && (
-          <span
-            className="mt-0.5 text-[10.5px] text-dc-on-surface-variant/80"
-            title={development.exactTimeTitle ?? undefined}
-          >
-            {development.timeLabel}
-          </span>
-        )}
-      </span>
-      {interactive && (
-        <span className="mt-1 inline-flex items-center gap-1 pl-3 text-[11.5px] font-semibold text-brand">
-          {development.actionLabel ?? "Take a closer look"}
-          <ArrowRight className="h-3 w-3" aria-hidden="true" />
-        </span>
-      )}
-    </>
-  );
-
-  if (!interactive) {
-    return (
-      <li className="relative min-w-0 py-2.5 first:pt-0 last:pb-0">{content}</li>
-    );
-  }
-
-  return (
-    <li className="relative min-w-0 py-2.5 first:pt-0 last:pb-0">
-      <button
-        type="button"
-        onClick={() => onOpen(development.route!)}
-        className={cn(
-          "group relative block w-full min-w-0 cursor-pointer rounded-md text-left transition-colors hover:bg-dc-surface-low",
-          cc.focus,
-        )}
-      >
-        {content}
-      </button>
-    </li>
-  );
-}
-
+/**
+ * Today's Brief.
+ *
+ * A presentation layer over `resolveOperationalBriefing` + `buildBriefModel`.
+ * It performs no business calculation and asserts no finding the backend did
+ * not produce: every number, every development and the recommended focus all
+ * originate in the command-center contract.
+ *
+ * Structure, top to bottom:
+ *   header      — title, date, posture, refresh
+ *   summary     — the human paragraph, its own surface
+ *   figures     — up to four supported metrics
+ *   developments— three, then a disclosure for the rest
+ *   next focus  — the single recommendation
+ *
+ * The card must stay readable in 10–15 seconds, so every optional line is
+ * genuinely optional and the expanded brief is the only place detail grows.
+ */
 export function OperationalBriefingSection({
   data,
   refreshing = false,
@@ -156,7 +93,7 @@ export function OperationalBriefingSection({
 }: OperationalBriefingSectionProps) {
   const openRoute = useBriefingNavigation();
 
-  // Track manual briefing refresh completion honestly (only after backend settles).
+  // Track manual refresh completion honestly (only after the backend settles).
   const [refreshFeedback, setRefreshFeedback] = useState<"succeeded" | "failed" | null>(null);
   const [expanded, setExpanded] = useState(false);
   const refreshRequestedRef = useRef(false);
@@ -177,6 +114,11 @@ export function OperationalBriefingSection({
     return () => window.clearTimeout(timer);
   }, [refreshFeedback]);
 
+  // A collapsed disclosure after a refresh must not hide what just arrived.
+  useEffect(() => {
+    if (!refreshing) setExpanded(false);
+  }, [refreshing]);
+
   const handleRefresh = () => {
     if (!onRefresh || refreshing) return;
     refreshRequestedRef.current = true;
@@ -184,50 +126,27 @@ export function OperationalBriefingSection({
     void onRefresh();
   };
 
-  const briefing = resolveOperationalBriefing(data, { failure, now: nowOverride });
-  const model = buildBriefModel(data, briefing, { now: nowOverride });
+  const briefing: ResolvedOperationalBriefing = resolveOperationalBriefing(data, {
+    failure,
+    now: nowOverride,
+  });
+  const model: BriefModel = buildBriefModel(data, briefing, { now: nowOverride });
   const { assessment, context } = briefing;
   const dateLabel = briefDateLabel(context.timezone, nowOverride);
 
-  // States in which there is no story to tell. Saying "nothing happened" when
-  // we simply cannot see is a lie, so each gets its own sentence.
-  const unreadable = ["insufficient_evidence", "unavailable", "investigating"].includes(
-    assessment.state,
-  );
-
-  // A connected store is not the same as fully verified evidence. The brief
-  // still has to say so in plain words once the technical coverage panel is
-  // gone, otherwise "no major issue established" reads as an all-clear.
-  const verifiedSources = context.categories.filter((c) => c.tone === "positive").length;
-  const totalSources = context.categories.length;
-  const gapsInEvidence =
-    assessment.dataQuality === "partial" ||
-    (totalSources > 0 && verifiedSources < totalSources);
-  // Say what is actually true. Every source verified but the store still
-  // reporting partial coverage means a non-source restriction (unproven
-  // webhook delivery, say) — that must never be described as "couldn't be
-  // read", because the merchant would go looking for a problem that isn't one.
-  let partialNote: string | null = null;
-  if (!unreadable && gapsInEvidence) {
-    if (totalSources > 0 && verifiedSources < totalSources) {
-      partialNote = `Based on ${verifiedSources} of ${totalSources} sources. Part of your store couldn't be read, so this picture may be incomplete.`;
-    } else if (totalSources > 0) {
-      partialNote = `Covering all ${totalSources} sources. Some store capabilities are still unconfirmed, so this picture may be incomplete.`;
-    } else {
-      partialNote = "Part of your store couldn't be read, so this picture may be incomplete.";
-    }
-  }
-
-
-  const summaryParagraph = unreadable
-    ? assessment.noFindingsNote ?? assessment.summary
+  const summaryParagraph = model.blind
+    ? (assessment.noFindingsNote ?? assessment.summary)
     : assessment.summary;
 
+  // Loading without data: the page owns skeletons; the card still must not
+  // claim a quiet day it has not verified.
+  const hasAnyEvidence = !model.blind;
+
   return (
-    <section aria-labelledby="today-brief-heading" className="min-w-0">
+    <section aria-labelledby="today-brief-heading" data-brief-state={model.blind ? "limited" : "ready"} className="min-w-0">
       <div className={cn(cc.surface, "min-w-0 overflow-hidden")}>
-        {/* ── Heading ─────────────────────────────────────────────── */}
-        <div className="flex flex-wrap items-end justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
+        {/* ── A. Header ─────────────────────────────────────────────── */}
+        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 pb-3 pt-4 sm:px-5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
@@ -235,29 +154,45 @@ export function OperationalBriefingSection({
                 id="today-brief-heading"
                 className="text-[15px] font-semibold tracking-[-0.01em] text-dc-on-surface"
               >
-                Today's brief
+                Today&rsquo;s Brief
               </h2>
             </div>
-            <p className="mt-1 text-[11.5px] text-dc-on-surface-variant">{dateLabel}</p>
+            <p className="mt-1 text-[11.5px] leading-4 text-dc-on-surface-variant">
+              Your store&rsquo;s most important developments.
+            </p>
+            {/* One line, not two: the date, the period it covers and the store's
+                timezone are all context for the same fact. The timezone is
+                named because "Friday" is otherwise ambiguous to a merchant
+                trading across a day boundary. */}
+            <p className="mt-1 text-[10.5px] leading-4 text-dc-on-surface-variant/85">
+              <span className="font-medium text-dc-on-surface-variant">{dateLabel}</span>
+              {context.reportingPeriodLabel ? (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  {context.reportingPeriodLabel}
+                </>
+              ) : null}
+              {context.timezone ? (
+                <>
+                  <span aria-hidden="true"> · </span>
+                  {context.timezone.replaceAll("_", " ")}
+                </>
+              ) : null}
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-dc-on-surface-variant">
               <span
                 aria-hidden="true"
-                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_RULE[assessment.tone])}
+                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[assessment.tone])}
               />
               {assessment.label}
             </span>
             {assessment.dataQuality !== "verified" &&
               assessment.dataQualityLabel !== assessment.label && (
-              <span
-                className="inline-flex items-center rounded-full border border-line bg-workspace px-1.5 py-px text-[10px] font-medium text-ink-steel"
-                title={partialNote ?? undefined}
-              >
-                {assessment.dataQualityLabel}
-              </span>
-            )}
+                <ToneBadge tone="neutral">{assessment.dataQualityLabel}</ToneBadge>
+              )}
             {onRefresh && (
               <div className="inline-flex items-center gap-2">
                 {refreshFeedback === "succeeded" && (
@@ -286,10 +221,7 @@ export function OperationalBriefingSection({
                   )}
                 >
                   <RefreshCw
-                    className={cn(
-                      "h-3 w-3",
-                      refreshing && "animate-spin motion-reduce:animate-none",
-                    )}
+                    className={cn("h-3 w-3", refreshing && "animate-spin motion-reduce:animate-none")}
                     aria-hidden="true"
                   />
                   <span>{refreshing ? "Updating…" : "Update"}</span>
@@ -299,63 +231,57 @@ export function OperationalBriefingSection({
           </div>
         </div>
 
-        {/* ── Quick Summary — its own card, inside the brief card ──── */}
+        {/* ── B + C. Executive summary, with its figures ────────────── */}
         <div className="px-4 pb-4 sm:px-5">
           <div
             aria-labelledby="quick-summary-heading"
             className="min-w-0 rounded-lg border border-dc-surface-high bg-dc-surface-low px-3.5 py-3"
           >
-            <h3
-              id="quick-summary-heading"
-              className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-dc-on-surface-variant"
-            >
-              Quick summary
+            <h3 id="quick-summary-heading" className="text-[10px] font-semibold uppercase tracking-[0.08em] text-dc-on-surface-variant">
+              Executive summary
             </h3>
             <p className="mt-1.5 text-[13px] font-semibold leading-[1.5] text-dc-on-surface">
-              {assessment.headline}
+              {model.headline}
             </p>
             <p className="mt-1 text-[12.5px] leading-[1.6] text-dc-on-surface-variant">
               {summaryParagraph}
             </p>
 
-            {partialNote && (
+            {model.coverageNote && (
               <p className="mt-2 text-[11px] leading-[1.5] text-dc-on-surface-variant">
-                {partialNote}
+                {model.coverageNote}
               </p>
             )}
 
-            {model.metrics.length > 0 && (
-              <dl className="mt-3 flex flex-wrap items-stretch gap-x-5 gap-y-2 border-t border-dc-surface-high pt-2.5">
-                {model.metrics.map((metric) => (
-                  <div key={metric.id} className="min-w-0">
-                    <dt className="text-[10.5px] text-dc-on-surface-variant">{metric.label}</dt>
-                    <dd className="text-[14px] font-semibold tabular-nums leading-tight text-dc-on-surface">
-                      {metric.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+            {hasAnyEvidence && model.metrics.length > 0 && (
+              <div className="mt-3 border-t border-dc-surface-high pt-2.5">
+                <BriefMetricStrip metrics={model.metrics} />
+              </div>
             )}
           </div>
         </div>
 
-        {/* ── What happened — below the summary, never inside it ───── */}
-        <div className="border-t border-dc-surface-high px-4 py-3.5 sm:px-5">
-          <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-dc-on-surface-variant">
-            What happened
-          </h3>
+        {/* ── D. Important developments ─────────────────────────────── */}
+        <div
+          role="group"
+          aria-labelledby="what-changed-heading"
+          className="border-t border-dc-surface-high px-4 py-3.5 sm:px-5"
+        >
+          <Kicker>
+            <span id="what-changed-heading">What changed</span>
+          </Kicker>
 
           {model.quiet ? (
             <p className="mt-2 text-[12.5px] leading-[1.55] text-dc-on-surface-variant">
-              {unreadable
+              {model.blind
                 ? "Nothing to report until the store's data can be read again."
-                : "Nothing meaningful has changed yet today. We'll say so here when it does."}
+                : "No significant new issue has been verified in the available data. We'll say so here when that changes."}
             </p>
           ) : (
             <>
               <ul className="mt-1 divide-y divide-dc-surface-high">
                 {model.visible.map((development) => (
-                  <DevelopmentRow
+                  <BriefDevelopmentRow
                     key={development.id}
                     development={development}
                     onOpen={openRoute}
@@ -363,7 +289,7 @@ export function OperationalBriefingSection({
                 ))}
               </ul>
 
-              {model.rest.length > 0 && (
+              {(model.rest.length > 0 || model.visible.some((d) => d.whyItMatters || d.evidence || d.limitations.length > 0)) && (
                 <div className="mt-2">
                   <button
                     type="button"
@@ -383,57 +309,118 @@ export function OperationalBriefingSection({
                       aria-hidden="true"
                     />
                     <span>
-                      {expanded ? "Show fewer" : `View full brief (${model.hiddenCount} more)`}
+                      {expanded
+                        ? "Show fewer"
+                        : model.hiddenCount > 0
+                          ? "View full brief"
+                          : "Why this matters"}
                     </span>
+                    {!expanded && model.hiddenCount > 0 && (
+                      <span className="font-normal text-dc-on-surface-variant">
+                        ({model.hiddenCount} more)
+                      </span>
+                    )}
                   </button>
+
                   {expanded && (
-                    <ul
-                      id="brief-full-list"
-                      className="mt-1 divide-y divide-dc-surface-high"
-                    >
-                      {model.rest.map((development) => (
-                        <DevelopmentRow
-                          key={development.id}
-                          development={development}
-                          onOpen={openRoute}
-                        />
-                      ))}
-                    </ul>
+                    <div id="brief-full-list" className="mt-2 space-y-3">
+                      {model.rest.length > 0 && (
+                        <ul className="divide-y divide-dc-surface-high">
+                          {model.rest.map((development) => (
+                            <BriefDevelopmentRow
+                              key={development.id}
+                              development={development}
+                              onOpen={openRoute}
+                              showDetail
+                            />
+                          ))}
+                        </ul>
+                      )}
+
+                      {model.visible.some(
+                        (d) => d.whyItMatters || d.evidence || d.confidence || d.limitations.length > 0,
+                      ) && (
+                        <div className="rounded-md bg-dc-surface-low px-3 py-2.5">
+                          <Kicker>Why these matter</Kicker>
+                          <ul className="mt-1.5 space-y-2">
+                            {model.visible
+                              .filter((d) => d.whyItMatters || d.evidence || d.confidence || d.limitations.length > 0)
+                              .map((d) => (
+                                <li
+                                  key={`why-${d.id}`}
+                                  className="text-[11.5px] leading-[1.5] text-dc-on-surface-variant"
+                                >
+                                  <span className="font-semibold text-dc-on-surface">{d.title}</span>
+                                  {d.whyItMatters && <>: {d.whyItMatters}</>}
+                                  {d.evidence && (
+                                    <span className="block">
+                                      <span className="font-medium text-dc-on-surface">What we looked at: </span>
+                                      {d.evidence}
+                                    </span>
+                                  )}
+                                  {d.limitations.length > 0 && (
+                                    <span className="block">
+                                      <span className="font-medium text-dc-on-surface">Limit: </span>
+                                      {d.limitations[0]}
+                                    </span>
+                                  )}
+                                  {d.confidence && (
+                                    <span className="block text-dc-on-surface-variant/80">{d.confidence}</span>
+                                  )}
+                                </li>
+                              ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {model.noFindingsNote && (
+                        <p className="text-[11px] leading-[1.5] text-dc-on-surface-variant">
+                          {model.noFindingsNote}
+                        </p>
+                      )}
+
+                      {model.limitations.length > 0 && (
+                        <div>
+                          <Kicker>What this brief cannot tell you</Kicker>
+                          <ul className="mt-1.5 space-y-1">
+                            {model.limitations.map((limitation) => (
+                              <li
+                                key={limitation}
+                                className="text-[11px] leading-[1.5] text-dc-on-surface-variant"
+                              >
+                                · {limitation}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
               )}
             </>
           )}
-
-          {assessment.primaryAction && (
-            <div className="mt-3 border-t border-dc-surface-high pt-2.5">
-              {assessment.primaryAction.isAnchor ? (
-                <a
-                  href={assessment.primaryAction.href}
-                  className={cn(
-                    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md text-[11.5px] font-semibold text-brand transition-colors hover:text-brand-strong",
-                    cc.focus,
-                  )}
-                >
-                  <span>{assessment.primaryAction.label}</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => openRoute(assessment.primaryAction!.href)}
-                  className={cn(
-                    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md text-[11.5px] font-semibold text-brand transition-colors hover:text-brand-strong",
-                    cc.focus,
-                  )}
-                >
-                  <span>{assessment.primaryAction.label}</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          )}
         </div>
+
+        {/* ── E. Recommended next focus ─────────────────────────────── */}
+        {model.nextFocus && (
+          <div className="border-t border-dc-surface-high px-4 py-3.5 sm:px-5">
+            <BriefNextFocus
+              focus={model.nextFocus}
+              action={
+                model.nextFocus.isAnchor ? (
+                  <BriefLink href={model.nextFocus.route}>
+                    {model.nextFocus.actionLabel}
+                  </BriefLink>
+                ) : (
+                  <BriefLink onClick={() => openRoute(model.nextFocus!.route)}>
+                    {model.nextFocus.actionLabel}
+                  </BriefLink>
+                )
+              }
+            />
+          </div>
+        )}
       </div>
     </section>
   );

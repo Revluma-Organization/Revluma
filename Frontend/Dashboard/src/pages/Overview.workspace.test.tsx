@@ -91,12 +91,12 @@ describe("Operational overview composition (Stage 6)", () => {
     expect(screen.queryByRole("heading", { name: "Source freshness" })).not.toBeInTheDocument();
   });
 
-  it("keeps the briefing digest and supporting intelligence in one final block", async () => {
+  it("keeps the brief above the work queue, and supporting intelligence below it", async () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
     const briefing = screen.getByRole("heading", {
-      name: "Today's brief",
+      name: "Today\u2019s Brief",
       level: 2,
     });
     const supporting = screen.getByRole("heading", { name: "Supporting intelligence" });
@@ -107,7 +107,7 @@ describe("Operational overview composition (Stage 6)", () => {
     // The briefing disclosure is open by default: honest state labels must not
     // require a click. The telemetry disclosure below begins closed.
     expect(
-      screen.getByRole("button", { name: /^Briefing & evidence/ }),
+      screen.getByRole("button", { name: /^Evidence & readiness/ }),
     ).toHaveAttribute("aria-expanded", "true");
 
     // Deep-link anchors survive the recomposition. The brief's own heading
@@ -136,11 +136,13 @@ describe("Operational overview composition (Stage 6)", () => {
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
     expect(container.querySelector("[data-command-center]")?.className).toContain("overflow-x-clip");
-    // No page-level layout grid splits into columns before lg. The KPI strip
-    // is the one intentional exception: it is a 2×2 hairline grid of small
-    // tiles on phones and only becomes 1×4 at lg.
+    // No page-level layout grid splits into columns before lg. Two intentional
+    // exceptions, both small-figure strips rather than content columns: the
+    // KPI tiles (2×2 on phones) and Today's Brief's metric strip (2-up, so
+    // four figures never truncate their labels on a 320px screen).
     for (const grid of container.querySelectorAll("[data-command-center] .grid")) {
       if (grid.closest('[aria-label="Key store indicators"]')) continue;
+      if (grid.closest("[data-brief-metrics]")) continue;
       expect(grid.className).not.toMatch(/(^|\s)grid-cols-[2-9]/);
     }
   });

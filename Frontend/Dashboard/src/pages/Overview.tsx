@@ -352,7 +352,24 @@ export default function Overview() {
             onReview={status.attentionFindingId ? reviewWorst : undefined}
           />
 
-          {/* ── Band 2: scale ────────────────────────────────────────────── */}
+          {/* ── Band 2: today's brief ──────────────────────────────────────
+              The brief leads. It is the one thing a merchant should read
+              first, so it sits above the KPI strip and the work queue rather
+              than behind a disclosure at the bottom of the page. It keeps the
+              wide column to itself: the summary, the figures and the
+              developments all need a readable measure, and squeezing them into
+              a rail next to the evidence panels was what made the old card
+              feel like a widget instead of a briefing. */}
+          <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
+            <OperationalBriefing
+              data={data}
+              refreshing={refreshing}
+              failure={failure}
+              onRefresh={() => void refetch(true)}
+            />
+          </div>
+
+          {/* ── Band 3: scale ────────────────────────────────────────────── */}
           <KpiStrip data={data} health={health} selected={metric} onSelect={setMetric} />
 
           {/* ── Band 3 + 4: list and detail ────────────────────────────────
@@ -415,7 +432,7 @@ export default function Overview() {
                 closed. */}
             <Section
               id="operational-digest"
-              title="Briefing & evidence"
+              title="Evidence & readiness"
               defaultOpen
               forceOpen={openSection === "briefing"}
               onToggle={(next) => setOpenSection(next ? "briefing" : null)}
@@ -426,15 +443,7 @@ export default function Overview() {
               }
             >
               <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
-                <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5 lg:col-span-7")}>
-                  <OperationalBriefing
-                    data={data}
-                    refreshing={refreshing}
-                    failure={failure}
-                    onRefresh={() => void refetch(true)}
-                  />
-                </div>
-                <div className="min-w-0 space-y-4 lg:col-span-5">
+                <div className="min-w-0 space-y-4 lg:col-span-7">
                   <section
                     id="evidence-card"
                     aria-label="Evidence and data readiness"
