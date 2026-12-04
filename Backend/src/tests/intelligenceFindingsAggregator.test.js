@@ -106,6 +106,30 @@ test('refund detector aggregates successful transactions by refund date with com
   assert.equal(refund.evidence.coverage_run_id, 'run-1');
 });
 
+test('refund detector reads transactions in the form the order sync stores them (upper-case enums)', async () => {
+  // Regression: the reader filtered on lower-case kind/status while
+  // orderEnrichment stores REFUND / SUCCESS, so refund_increase never fired.
+  // Rows exactly as orderEnrichment.mapTransactionRow stores them (pinned by
+  // orderEnrichment.test.js: kind 'REFUND', status 'SUCCESS').
+  const stored = [
+    { store_id: 'store-1', external_id: '1', kind: 'REFUND', status: 'SUCCESS', amount: 100, currency: 'USD', processed_at: new Date('2026-10-15T12:00:00Z') },
+    { store_id: 'store-1', external_id: '2', kind: 'REFUND', status: 'SUCCESS', amount: 300, currency: 'USD', processed_at: new Date('2026-10-24T12:00:00Z') },
+    { store_id: 'store-1', external_id: '3', kind: 'REFUND', status: 'FAILURE', amount: 999, currency: 'USD', processed_at: new Date('2026-10-24T13:00:00Z') },
+    { store_id: 'store-1', external_id: '4', kind: 'SALE', status: 'SUCCESS', amount: 500, currency: 'USD', processed_at: new Date('2026-10-24T14:00:00Z') },
+  ];
+  const db = fakeDb();
+  db.intelligence_order_coverage.findFirst = async () => ({ source: 'shopify_verified_history_v1', source_run_id: 'run-1', customer_lifetime_verified: false });
+  db.store_sync_domain_states = { findFirst: async () => ({ id: 'refund-sync-1', last_succeeded_at: new Date('2026-10-27T10:00:00Z') }) };
+  // Apply the reader's where clause the way PostgreSQL would (exact, case-sensitive IN).
+  const matches = (value, filter) => (typeof filter === 'string' ? value === filter : filter.in.includes(value));
+  db.order_transactions = { findMany: async ({ where }) => stored.filter(row => matches(row.kind, where.kind) && matches(row.status, where.status)) };
+  const result = await evaluateOrganizationFindings(db, 'org-1', { now: '2026-10-27T11:00:00Z', periodDays: 7 });
+  const refund = result.findings.find(f => f.type === 'refund_increase');
+  assert.ok(refund, 'refund_increase fires on upper-case stored refunds');
+  assert.equal(refund.evidence.currentRefundTotal, 300);
+  assert.equal(refund.evidence.previousRefundTotal, 100);
+});
+
 test('refund finding is withheld when refund synchronization is not certified complete', async () => {
   const db = fakeDb();
   db.intelligence_order_coverage.findFirst = async () => ({ source: 'shopify_verified_history_v1', source_run_id: 'run-1', customer_lifetime_verified: false });

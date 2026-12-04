@@ -92,7 +92,9 @@ jobs:
             prisma/migrations/20261104180000_fk_covering_indexes/migration.sql \
             prisma/migrations/20261210000000_merchant_visibility/migration.sql \
             prisma/migrations/20261211000000_funnel_intelligence/migration.sql \
-            prisma/migrations/20261212000000_findings_cleared_status/migration.sql
+            prisma/migrations/20261212000000_findings_cleared_status/migration.sql \
+            prisma/migrations/20261213000000_leak_precision_ledger/migration.sql \
+            prisma/migrations/20261214000000_abandoned_cart_identity/migration.sql
           do
             echo "applying $migration"
             psql -h 127.0.0.1 -U postgres -d revluma_rc -v ON_ERROR_STOP=1 -f "$migration"
@@ -262,6 +264,20 @@ jobs:
           if [ "$status" -ne 0 ]; then
             summary=$(tail -n 25 /tmp/integration-evidence.log | tr '\n' ' ' | tr -s ' ')
             echo "::error title=integration-evidence::${summary:0:1200}"
+            exit "$status"
+          fi
+
+      - name: Leak replay harness, probes and precision ledger on real PostgreSQL
+        working-directory: Backend
+        env:
+          RELEASE_CANDIDATE_ISOLATED_DB: 'true'
+        run: |
+          set +e
+          node src/tests/leakReplay.integration.js 2>&1 | tee /tmp/leak-replay.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            summary=$(tail -n 25 /tmp/leak-replay.log | tr '\n' ' ' | tr -s ' ')
+            echo "::error title=leak-replay::${summary:0:1200}"
             exit "$status"
           fi
 

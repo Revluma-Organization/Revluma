@@ -1164,6 +1164,36 @@ async function runOrderCoverageCertification() {
     }
 }
 
+// Revenue-leak program: grade the detectors against the ground-truth probes
+// for every connected store and write the precision ledger
+// (leakProgram/replayJob). Runs are skipped when one completed in the last
+// 20 hours, so restarts do not multiply them. LEAK_REPLAY_ENABLED=false
+// switches it off.
+const LEAK_REPLAY_INTERVAL_MS = intSetting('LEAK_REPLAY_INTERVAL_MS', String(6 * 60 * 60 * 1000), 15 * 60 * 1000);
+let leakReplayRunning = false;
+let leakReplayTimer = null;
+
+async function runLeakReplay() {
+    if (leakReplayRunning || process.env.LEAK_REPLAY_ENABLED === 'false') return;
+    const lock = await acquireLock('leak-replay', { ttlSeconds: 3600 });
+    if (!lock) return;
+    leakReplayRunning = true;
+    let outcome = {};
+    try {
+        const { runScheduledReplays } = require('./leakProgram/replayJob');
+        const result = await runScheduledReplays(prisma, { now: new Date(), logger });
+        outcome = { status: 'completed', result };
+        (result.failed > 0 ? logger.warn : logger.info).call(logger, 'scheduler_leak_replay_completed', result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'leak_replay_error';
+        logger.warn('scheduler_leak_replay_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        leakReplayRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
 // Move installs still on a non-expiring Shopify offline token to expiring
 // tokens (shopifyTokenMigration). A no-op unless
 // SHOPIFY_EXPIRING_OFFLINE_TOKENS=true; the summary lands in last_result.
@@ -1383,6 +1413,8 @@ function startScheduler() {
         ['webhook-delivery-recovery', scheduledWebhookDeliveryRecovery],
         ['order-coverage', runOrderCoverageCertification],
         ['shopify-token-migration', runShopifyTokenMigration],
+        // Last: it grades the findings the passes above just produced.
+        ['leak-replay', runLeakReplay],
     ];
 
     startupPasses.forEach(([jobName, runPass], index) => {
@@ -1424,6 +1456,8 @@ function startScheduler() {
 
     orderCoverageTimer = setInterval(() => { void runOrderCoverageCertification(); }, ORDER_COVERAGE_INTERVAL_MS);
     orderCoverageTimer.unref?.();
+    leakReplayTimer = setInterval(() => { void runLeakReplay(); }, LEAK_REPLAY_INTERVAL_MS);
+    leakReplayTimer.unref?.();
     tokenMigrationTimer = setInterval(() => { void runShopifyTokenMigration(); }, TOKEN_MIGRATION_INTERVAL_MS);
     tokenMigrationTimer.unref?.();
 
@@ -1509,6 +1543,11 @@ function stopScheduler() {
     if (orderCoverageTimer) {
         clearInterval(orderCoverageTimer);
         orderCoverageTimer = null;
+    }
+
+    if (leakReplayTimer) {
+        clearInterval(leakReplayTimer);
+        leakReplayTimer = null;
     }
 
     if (tokenMigrationTimer) {
@@ -1608,6 +1647,7 @@ module.exports = {
     releaseHeldSchedulerLocks,
     runOrderCoverageCertification,
     runShopifyTokenMigration,
+    runLeakReplay,
     renewSchedulerLock,
     runRecoveryQueue,
     runAutomationQueue,

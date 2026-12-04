@@ -715,9 +715,24 @@ async function reconcileOrdersOnCheckoutArrival(store, cart) {
   }
 }
 
+// One identity per checkout in external_cart_id: the numeric tail of a Shopify
+// GID ("gid://shopify/AbandonedCheckout/123" -> "123"), anything else as is.
+// The checkout sync passes the GID as checkout_id but reconciles availability
+// by the numeric id, so a raw GID made every synced checkout look gone.
+function normalizeCartExternalId(value) {
+  const raw = String(value ?? '').trim();
+  const match = /^gid:\/\/shopify\/[A-Za-z]+\/([^/?#]+)/.exec(raw);
+  return match ? match[1] : raw;
+}
+
 async function upsertAbandonedCart(store, payload) {
-  const externalId = String(payload.checkout_id || payload.id || payload.cart_token || payload.checkout_token || '');
+  const rawExternalId = String(payload.checkout_id || payload.id || payload.cart_token || payload.checkout_token || '').trim();
+  const externalId = normalizeCartExternalId(rawExternalId);
   if (!externalId) return null;
+  // Rows written before normalisation still carry the raw GID until the
+  // backfill migration (or this write) rewrites them; find either form.
+  const identityIds = [...new Set([externalId, rawExternalId])];
+  const pickIdentity = (rows) => rows.find(row => row.external_cart_id === externalId) || rows[0] || null;
   const sourceDate = (value) => {
     if (value === null || value === undefined || value === '') return null;
     const parsed = value instanceof Date ? value : new Date(value);
@@ -746,16 +761,17 @@ async function upsertAbandonedCart(store, payload) {
   // Task030: order reconciliation (Task027) uses this checkout UUID lock.
   // Take the same transaction lock before reading lifecycle state so an order
   // completion cannot commit between our read and a stale checkout update.
-  const identity = await tx.abandoned_carts.findFirst({
-    where: { store_id: store.id, external_cart_id: externalId },
-    select: { id: true },
-  });
+  const identity = pickIdentity(await tx.abandoned_carts.findMany({
+    where: { store_id: store.id, external_cart_id: { in: identityIds } },
+    select: { id: true, external_cart_id: true },
+    take: 2,
+  }));
   if (identity) {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identity.id}::text, 0))::text AS lock_acquired`;
   }
-  const existing = await tx.abandoned_carts.findFirst({
-    where: { store_id: store.id, external_cart_id: externalId },
-  });
+  const existing = identity
+    ? await tx.abandoned_carts.findFirst({ where: { id: identity.id, store_id: store.id } })
+    : null;
   // Shopify updated_at is source activity time, not webhook arrival time.
   // A stale non-completion snapshot cannot replace independently verified state.
   const activityAt = lastCheckoutActivity(payload);
@@ -1008,6 +1024,7 @@ module.exports = {
   cancelOrder,
   recalculateCustomerTotals,
   upsertAbandonedCart,
+  normalizeCartExternalId,
   upsertOrder,
   recordOrderReconciliationCase,
   verifyShopifySignature,

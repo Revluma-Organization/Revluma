@@ -336,6 +336,7 @@ model stores {
   merchant_activity_events merchant_activity_events[]
   funnel_daily_snapshots funnel_daily_snapshots[]
   store_pixel_connections store_pixel_connections?
+  leak_replay_runs       leak_replay_runs[]
 }
 
 /// Shopper profile synced from Shopify or WooCommerce.
@@ -2402,4 +2403,70 @@ model detector_accuracy {
   status_reason    String?   @db.VarChar(300)
   status_changed_at DateTime? @db.Timestamptz(6)
   updated_at       DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+/// Revenue-leak program: one replay of the detectors for one store as of an
+/// instant, graded against the ground-truth probes. Aggregates only.
+model leak_replay_runs {
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  store_id            String    @db.Uuid
+  mode                String    @db.VarChar(16)
+  trigger             String    @db.VarChar(16)
+  status              String    @default("running") @db.VarChar(16)
+  as_of               DateTime  @db.Timestamptz(6)
+  probe_set_version   Int
+  code_version        String?   @db.VarChar(64)
+  leak_probes         Int       @default(0)
+  present_leaks       Int       @default(0)
+  insufficient_probes Int       @default(0)
+  failed_probes       Int       @default(0)
+  detected_full       Int       @default(0)
+  detected_partial    Int       @default(0)
+  detection_rate      Float?
+  findings_count      Int       @default(0)
+  true_positives      Int       @default(0)
+  false_positives     Int       @default(0)
+  unassessable        Int       @default(0)
+  precision           Float?
+  money_error_mean    Float?
+  integrity_defects   Int       @default(0)
+  summary             Json      @default("{}")
+  probe_results       Json      @default("[]")
+  findings            Json      @default("[]")
+  error_code          String?   @db.VarChar(80)
+  started_at          DateTime  @default(now()) @db.Timestamptz(6)
+  completed_at        DateTime? @db.Timestamptz(6)
+  created_at          DateTime  @default(now()) @db.Timestamptz(6)
+  stores              stores    @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  leak_precision_ledger leak_precision_ledger[]
+
+  @@index([store_id, as_of(sort: Desc)], map: "idx_leak_replay_runs_store_as_of")
+  @@index([created_at], map: "idx_leak_replay_runs_created")
+}
+
+/// One row per detector per replay run: the precision ledger.
+model leak_precision_ledger {
+  id                   String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  run_id               String           @db.Uuid
+  store_id             String           @db.Uuid
+  detector             String           @db.VarChar(80)
+  certainty            String           @db.VarChar(16)
+  findings_count       Int              @default(0)
+  true_positives       Int              @default(0)
+  false_positives      Int              @default(0)
+  false_negatives      Int              @default(0)
+  unassessable         Int              @default(0)
+  feedback_correct     Int              @default(0)
+  feedback_incorrect   Int              @default(0)
+  feedback_unsure      Int              @default(0)
+  verification_outcome String?          @db.VarChar(24)
+  money_error_ratio    Float?
+  details              Json             @default("{}")
+  created_at           DateTime         @default(now()) @db.Timestamptz(6)
+  leak_replay_runs     leak_replay_runs @relation(fields: [run_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([run_id, detector], map: "uq_leak_precision_ledger_run_detector")
+  @@index([detector, created_at(sort: Desc)], map: "idx_leak_precision_ledger_detector_created")
+  @@index([store_id, created_at(sort: Desc)], map: "idx_leak_precision_ledger_store_created")
 }
