@@ -75,21 +75,50 @@ export function explainWorkspaceError(reason: unknown, subject = "information"):
   return { ...merchantMessage("failed"), title: `Revluma couldn’t retrieve this ${subject}` };
 }
 
-export function resourceLanguage(state: string): { label: string; explanation: string; tone: "positive" | "warning" | "negative" | "neutral" | "progress" } {
-  switch (state.toLowerCase()) {
-    case "connected": case "complete": case "available": case "ok": return { label: "Connected" , explanation: "The recorded connection and synchronization are verified.", tone: "positive" };
+type ResourceLanguage = { label: string; explanation: string; tone: "positive" | "warning" | "negative" | "neutral" | "progress" };
+
+// Error codes recorded on a resource that change what the merchant should be
+// told. Anything not listed falls back to the resource status, never to an
+// unexplained "Not yet verified".
+const ERROR_CODE_LANGUAGE: Record<string, ResourceLanguage> = {
+  SYNC_INTERRUPTED: { label: "Retrying automatically", explanation: "The last retrieval was interrupted (for example by a service update). Revluma retries it automatically; earlier results stay available.", tone: "warning" },
+  SYNC_STALLED: { label: "Retrying automatically", explanation: "The last retrieval stopped responding and was ended safely. Revluma retries it automatically; earlier results stay available.", tone: "warning" },
+  RESOURCE_RESPONSE_TOO_LARGE: { label: "Too large to retrieve", explanation: "Shopify returned more data than one request allows for this resource. Other resources are unaffected.", tone: "warning" },
+};
+
+export function resourceLanguage(state: string, errorCode?: string | null): ResourceLanguage {
+  const code = String(errorCode || "").toUpperCase();
+  const normalized = String(state || "").toLowerCase();
+  if (code && normalized !== "ok" && normalized !== "succeeded") {
+    if (ERROR_CODE_LANGUAGE[code]) return ERROR_CODE_LANGUAGE[code];
+    if (/NOT_GRANTED|ACCESS_DENIED|MISSING_SCOPE|SCOPE_REQUIRED/.test(code)) return { label: "Permission not granted", explanation: "Shopify has not granted access to this information. Reconnect the store to approve it.", tone: "negative" };
+    if (/THROTTL|RATE_LIMIT/.test(code)) return { label: "Retrying automatically", explanation: "Shopify asked Revluma to slow down. The retrieval is retried automatically.", tone: "warning" };
+    if (/UNSUPPORTED|PLAN/.test(code)) return { label: "Not available", explanation: merchantMessage("unsupported").body, tone: "neutral" };
+    if (/AUTHORIZATION_(REQUIRED|EXPIRED|REVOKED)|UNAUTHORIZED|REAUTHORIZATION/.test(code)) return knownResourceState("shopify_authorization_required")!;
+    const byCode = knownResourceState(code.toLowerCase());
+    if (byCode) return byCode;
+  }
+  return knownResourceState(normalized) ?? { label: "Not yet verified", explanation: merchantMessage("unknown").body, tone: "neutral" };
+}
+
+function knownResourceState(normalized: string): ResourceLanguage | null {
+  switch (normalized) {
+    case "connected": case "complete": case "completed": case "available": case "ok": case "verified_zero": return { label: "Connected" , explanation: "The recorded connection and synchronization are verified.", tone: "positive" };
     case "disconnected": return { label: "Disconnected", explanation: "Reconnect the store to retrieve new information.", tone: "negative" };
-    case "unauthorized": case "shopify_authorization_required": case "reauthorization_required": return { label: "Connection needs attention", explanation: "Shopify authorization must be reviewed before new information can be retrieved.", tone: "negative" };
+    case "unauthorized": case "shopify_authorization_required": case "reauthorization_required": case "authorization_required": case "authorization_expired": case "authorization_revoked": return { label: "Connection needs attention", explanation: "Shopify authorization must be reviewed before new information can be retrieved.", tone: "negative" };
+    case "blocked_by_auth_or_unsupported": return { label: "Permission not granted", explanation: "Shopify has not granted access to this information, or it is not available on this store’s plan.", tone: "neutral" };
     case "succeeded": return { label: "Available", explanation: "The latest synchronization of this information completed.", tone: "positive" };
     case "refreshing": return { label: "Available, refreshing", explanation: "Revluma is refreshing this information. What was already retrieved stays available.", tone: "positive" };
-    case "running": case "queued": case "syncing": case "in_progress": case "pending": return { label: "Synchronizing", explanation: "Revluma is retrieving information. Completion is not assumed yet.", tone: "progress" };
+    case "running": case "queued": case "scheduled": case "syncing": case "synchronizing": case "in_progress": case "pending": return { label: "Synchronizing", explanation: "Revluma is retrieving information. Completion is not assumed yet.", tone: "progress" };
+    case "waiting_retrying": case "retrying": case "stalled": return { label: "Retrying automatically", explanation: "The last retrieval did not finish. Revluma retries it automatically; earlier results stay available.", tone: "warning" };
     case "stale": return { label: "May be out of date", explanation: merchantMessage("stale").body, tone: "warning" };
-    case "partial": case "limited": return { label: "Partially available", explanation: merchantMessage("partial").body, tone: "warning" };
+    case "partial": case "limited": case "degraded": case "partially_completed": case "sync_partial": case "limited_access": return { label: "Partially available", explanation: merchantMessage("partial").body, tone: "warning" };
     case "unsupported": return { label: "Not available", explanation: merchantMessage("unsupported").body, tone: "neutral" };
-    case "failed": case "retrieval_failed": return { label: "Synchronization didn’t complete", explanation: merchantMessage("sync_failed").body, tone: "negative" };
-    case "not_synchronized": return { label: "Not synchronized", explanation: "Revluma has not retrieved this information yet.", tone: "neutral" };
+    case "failed": case "retrieval_failed": case "sync_failed": case "cancelled": return { label: "Synchronization didn’t complete", explanation: merchantMessage("sync_failed").body, tone: "negative" };
+    case "not_synchronized": case "never_synchronized": case "not_started": case "never_run": return { label: "Not synchronized", explanation: "Revluma has not retrieved this information yet.", tone: "neutral" };
     case "insufficient_history": return { label: "Not enough history", explanation: merchantMessage("insufficient_history").body, tone: "warning" };
-    default: return { label: "Not yet verified", explanation: merchantMessage("unknown").body, tone: "neutral" };
+    case "unknown": return { label: "Not yet verified", explanation: merchantMessage("unknown").body, tone: "neutral" };
+    default: return null;
   }
 }
 

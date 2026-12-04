@@ -57,14 +57,19 @@ const INTEGRATION_RESOURCES = Object.freeze([
 const RESOURCE_BY_ID = Object.fromEntries(INTEGRATION_RESOURCES.map(entry => [entry.id, entry]));
 const SYNC_DOMAINS = [...new Set(INTEGRATION_RESOURCES.map(entry => entry.domain).filter(Boolean))];
 
+// Fresh windows must be reachable by the scheduled full sync (every 15 min,
+// one store pass of up to ~45 min for a large catalogue). A 30-minute window
+// for inventory and abandoned checkouts was shorter than a single pass, so those
+// sources read "stale" permanently even when every sync succeeded. Kept in
+// parity with python/src/intelligence/integration_evidence.py.
 const DOMAIN_FRESH_SECONDS = Object.freeze({
   orders: 3600, transactions: 3600, refunds: 3600, 'order.returns': 3600,
-  inventory: 1800,
+  inventory: 3600,
   customers: 4 * 3600, products: 2 * 3600, variants: 2 * 3600,
   collections: 2 * 3600,
   content: 24 * 3600, 'content.pages': 24 * 3600, 'content.blogs': 24 * 3600,
   themes: 24 * 3600,
-  discounts: 3600, 'discount-nodes': 3600, abandoned_checkouts: 1800,
+  discounts: 3600, 'discount-nodes': 3600, abandoned_checkouts: 3600,
   fulfillments: 4 * 3600, locations: 24 * 3600, store_domains: 24 * 3600,
   'shop.shipping_configuration': 24 * 3600, 'shop.taxes': 24 * 3600,
   webhooks: 24 * 3600,

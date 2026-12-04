@@ -19,6 +19,9 @@ import {
 
 const IDLE_INTERVAL_MS = 60_000;
 const ACTIVE_INTERVAL_MS = 15_000;
+// Every status request answers or fails within this window, so the page
+// never waits indefinitely for a verdict.
+export const INTEGRATION_STATES_TIMEOUT_MS = 20_000;
 
 // States that change without user interaction are worth polling faster.
 const ACTIVE_STATES = new Set(["synchronizing", "needs_attention"]);
@@ -29,7 +32,7 @@ export interface UseIntegrationStates {
   loading: boolean;
   error: boolean;
   lastFetchedAt: Date | null;
-  refetch: () => Promise<IntegrationState[]>;
+  refetch: (options?: { background?: boolean }) => Promise<IntegrationState[]>;
 }
 
 export function useIntegrationStates(): UseIntegrationStates {
@@ -43,7 +46,20 @@ export function useIntegrationStates(): UseIntegrationStates {
   const abortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
 
-  const refetch = useCallback(async (): Promise<IntegrationState[]> => {
+  const inFlightRef = useRef<Promise<IntegrationState[]> | null>(null);
+  const refetch = useCallback((options: { background?: boolean } = {}): Promise<IntegrationState[]> => {
+    // A background poll or focus refresh never cancels a request that is still
+    // running; it shares that answer. Cancelling it on every tick meant a slow
+    // response could never arrive and the status stayed unresolved.
+    if (options.background && inFlightRef.current) return inFlightRef.current;
+    const promise = runFetch();
+    inFlightRef.current = promise;
+    void promise.finally(() => { if (inFlightRef.current === promise) inFlightRef.current = null; });
+    return promise;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const runFetch = async (): Promise<IntegrationState[]> => {
     const request = ++requestRef.current;
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -52,7 +68,7 @@ export function useIntegrationStates(): UseIntegrationStates {
       const res = await api.get<{
         success: boolean;
         data: { contract_version: string; states: unknown[] };
-      }>("/stores/integration-states", undefined, { signal: controller.signal });
+      }>("/stores/integration-states", undefined, { signal: controller.signal, timeoutMs: INTEGRATION_STATES_TIMEOUT_MS });
       if (request !== requestRef.current || controller.signal.aborted || !mountedRef.current) return [];
       if (res.data?.success !== true || !Array.isArray(res.data.data?.states)) {
         throw new Error("Integration states response was invalid.");
@@ -77,7 +93,7 @@ export function useIntegrationStates(): UseIntegrationStates {
     } finally {
       if (request === requestRef.current && mountedRef.current) setLoading(false);
     }
-  }, []);
+  };
 
   // Initial fetch + adaptive polling + refetch on focus. The first tick is
   // scheduled only AFTER the initial fetch resolves, so it already reflects
@@ -94,13 +110,13 @@ export function useIntegrationStates(): UseIntegrationStates {
       if (!active) return;
       window.clearTimeout(timer);
       timer = window.setTimeout(async () => {
-        await refetch();
+        await refetch({ background: true });
         if (active) schedule();
       }, activeRef.current ? ACTIVE_INTERVAL_MS : IDLE_INTERVAL_MS);
     };
     void refetch().then(() => { if (active) schedule(); });
 
-    const onFocus = () => { if (active) void refetch(); };
+    const onFocus = () => { if (active) void refetch({ background: true }); };
     window.addEventListener("focus", onFocus);
     return () => {
       active = false;

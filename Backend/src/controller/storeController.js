@@ -409,3 +409,28 @@ exports.getOperationalActivity = async (req, res, next) => {
 };
 
 exports._private = { responseStore, REQUIRED_SUBSCRIPTIONS };
+
+// Live connection check (rev-connection-check-v1): asks Shopify directly and
+// always answers within 15 s. Tenant-scoped; a store outside the organization
+// is a 404 with no existence leak. Repeated clicks within 10 s reuse the last
+// answer so a merchant cannot hammer Shopify.
+const recentConnectionChecks = new Map();
+exports.checkConnection = async (req, res, next) => {
+  try {
+    const membership = await requireMembership(prisma, req.user.id, req.user.tenantId);
+    const organizationId = membership.organization_id;
+    const store = await prisma.stores.findFirst({
+      where: { id: String(req.params.storeId || ''), organization_id: organizationId, platform: 'shopify' },
+    });
+    if (!store) return res.status(404).json({ success: false, error: 'Shopify store not found.' });
+    const cached = recentConnectionChecks.get(store.id);
+    if (cached && Date.now() - cached.at < 10_000) return res.status(200).json({ success: true, data: cached.result });
+    const { checkStoreConnection } = require('../services/storeConnectionCheck');
+    const result = await checkStoreConnection({ db: prisma, store, recordVerification: !req.user?.support });
+    recentConnectionChecks.set(store.id, { at: Date.now(), result });
+    if (recentConnectionChecks.size > 500) recentConnectionChecks.delete(recentConnectionChecks.keys().next().value);
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};

@@ -6,7 +6,7 @@
 // business-state builder and findings verified by the intelligence pipeline.
 
 const { retrieveIntegrationStates } = require('./revIntegrationState');
-const { RESOURCE_BY_ID } = require('./revIntegrationEvidenceService');
+const { RESOURCE_BY_ID, freshnessFor } = require('./revIntegrationEvidenceService');
 const { listFindings } = require('./intelligenceFindingsRepository');
 const { buildSignalEvaluationSummary } = require('./intelligenceFindingsAggregator');
 const priorityFinding = require('./priorityFindingService');
@@ -49,8 +49,25 @@ function availability(snapshot, state, resourceId) {
   if (integration.sync_state === 'never_synchronized') return { state: 'not_synchronized', reason: 'The required data has not synchronized yet.' };
   if (integration.sync_state === 'failed') return { state: 'retrieval_failed', reason: 'The latest retrieval failed; no current value is asserted.' };
   if (integration.sync_state === 'partial') return { state: 'partial', reason: 'Only part of the source population is available.' };
+  if (integration.sync_state === 'running') {
+    // A refresh in progress never hides the result already retrieved: the
+    // previous successful retrieval keeps serving until the new one lands.
+    const domain = RESOURCE_BY_ID[resourceId]?.domain || null;
+    const lastSucceededAt = domain ? state?.synchronization?.domains?.[domain]?.last_succeeded_at || null : null;
+    if (!lastSucceededAt) return { state: 'not_synchronized', reason: 'The first retrieval of this data is in progress.' };
+    const evaluatedAt = new Date(state?.evaluated_at || Date.now());
+    const prior = freshnessFor(domain, lastSucceededAt, 'ok', Number.isFinite(evaluatedAt.getTime()) ? evaluatedAt : new Date());
+    if (prior.state === 'stale') return { state: 'stale', reason: 'A refresh is in progress; the last successful retrieval is outside the expected freshness window.' };
+    return { state: 'available', reason: 'A refresh is in progress; the last successful retrieval stays available meanwhile.' };
+  }
   if (integration.freshness === 'stale') return { state: 'stale', reason: 'The latest successful refresh is outside the expected freshness window.' };
-  return { state: integration.operational ? 'available' : 'unknown', reason: integration.operational ? null : 'Source availability is not verified.' };
+  if (integration.operational) return { state: 'available', reason: null };
+  if (integration.sync_state === 'succeeded') {
+    // Completed but not certifiable as operational (e.g. pagination evidence
+    // missing on an older ledger row): usable, with the limit disclosed.
+    return { state: 'partial', reason: 'The latest retrieval completed, but complete coverage of the source is not certified.' };
+  }
+  return { state: 'unknown', reason: 'Source availability is not verified.' };
 }
 
 function metric({ id, label, value, unit = 'count', currency = null, definition, comparison = null, evidence }) {

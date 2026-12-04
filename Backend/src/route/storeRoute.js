@@ -12,6 +12,9 @@ router.get('/:storeId/integration-state', authenticateToken, storeController.get
 // the idempotent, tenant-scoped manual sync-retry.
 router.get('/:storeId/sync-progress', authenticateToken, storeController.getSyncProgress);
 router.post('/:storeId/sync-retry', authenticateToken, storeController.requestSyncRetry);
+// Live connection check: Shopify answers (or the check reports why not) within
+// 15 s. A safe read (also available in the read-only support view).
+router.get('/:storeId/connection-check', authenticateToken, storeController.checkConnection);
 // Task 218 — canonical business health (rev-business-health-v1) and the
 // operational activity feed (rev-operational-activity-v1).
 router.get('/:storeId/business-health', authenticateToken, storeController.getBusinessHealth);

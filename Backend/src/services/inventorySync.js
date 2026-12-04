@@ -268,14 +268,18 @@ async function syncInventory(store, db = prisma) {
 
   // Bounded independent statements avoid P2028. A database error leaves the
   // domain failed; a later complete run heals partial writes and reconciles.
-  for (const row of itemRows) {
+  // Bounded parallelism (default 4, under the Prisma pool): one-at-a-time
+  // round trips made a 3,000-item catalogue take ~50 minutes, which kept every
+  // freshness window permanently stale.
+  const { forEachLimited, WRITE_CONCURRENCY } = require('./productSync');
+  await forEachLimited(itemRows, WRITE_CONCURRENCY, async (row) => {
     await db.inventory_items.upsert({
       where: { store_id_external_id: { store_id: row.store_id, external_id: row.external_id } },
       update: row,
       create: row,
     });
-  }
-  for (const row of levelRows) {
+  });
+  await forEachLimited(levelRows, WRITE_CONCURRENCY, async (row) => {
     await db.inventory_levels.upsert({
       where: { store_id_inventory_item_external_id_location_external_id: {
         store_id: row.store_id,
@@ -285,7 +289,7 @@ async function syncInventory(store, db = prisma) {
       update: { quantities: row.quantities, synced_at: row.synced_at },
       create: row,
     });
-  }
+  });
 
   let deletedItems = 0;
   let deletedLevels = 0;

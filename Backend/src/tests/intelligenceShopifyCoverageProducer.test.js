@@ -117,3 +117,49 @@ test('does not certify an order assigned to the wrong time or excluded locally',
     assert.equal(f.certificates, 0);
   }
 });
+
+test('orders Shopify returns outside the exact interval are not part of the certificate', async () => {
+  const outside = { ...source[0], id: 'gid://shopify/Order/900', createdAt: '2026-09-01T00:00:00Z',
+    currentTotalPriceSet: { shopMoney: { amount: '55.00', currencyCode: 'USD' } } };
+  const f = fixture({ orders: [...source, outside] });
+  let seenQuery = '';
+  const result = await verifyShopifyOrderCoverage(f.db, shop, {
+    now: new Date('2026-10-27T12:00:00Z'), graphql: f.graphql,
+    fetchPages: async (store, query) => { seenQuery = query; return f.fetchPages(store, query); },
+  });
+  assert.equal(f.certificates, 1);
+  assert.equal(result.customer_lifetime_verified, false);
+  assert.match(seenQuery, /created_at:>='2026-10-13T00:00:00\.000Z' created_at:<'2026-10-27T00:00:00\.000Z'/,
+    'timestamps are quoted so Shopify search parses them as one value');
+});
+
+test('a cancelled Shopify order certifies only when the cancellation is reconciled locally', async () => {
+  const cancelled = { ...source[0], id: 'gid://shopify/Order/1002', createdAt: '2026-10-21T09:00:00Z',
+    cancelledAt: '2026-10-21T10:00:00Z', displayFinancialStatus: 'VOIDED',
+    currentTotalPriceSet: { shopMoney: { amount: '80.00', currencyCode: 'USD' } } };
+  const reconciledRows = [
+    { external_order_id: '1001', total: 0, currency: 'USD' },
+    { external_order_id: '1002', total: 80, currency: 'USD', recovery_status: 'cancelled', ordered_at: new Date(cancelled.createdAt) },
+  ];
+  // Reconciled: tombstone exists and the local row is marked cancelled.
+  const ok = fixture({ orders: [...source, cancelled], rows: reconciledRows });
+  ok.db.order_cancellation_tombstones = { findMany: async () => [{ external_order_id: '1002' }] };
+  await verifyShopifyOrderCoverage(ok.db, shop, { now: new Date('2026-10-27T12:00:00Z'), graphql: ok.graphql, fetchPages: ok.fetchPages });
+  assert.equal(ok.certificates, 1);
+
+  // No tombstone: uncertified.
+  const missingTombstone = fixture({ orders: [...source, cancelled], rows: reconciledRows });
+  missingTombstone.db.order_cancellation_tombstones = { findMany: async () => [] };
+  await assert.rejects(verifyShopifyOrderCoverage(missingTombstone.db, shop, {
+    now: new Date('2026-10-27T12:00:00Z'), graphql: missingTombstone.graphql, fetchPages: missingTombstone.fetchPages,
+  }), /verification incomplete/);
+  assert.equal(missingTombstone.certificates, 0);
+
+  // Local row still counted as a sale: uncertified.
+  const stillASale = fixture({ orders: [...source, cancelled], rows: [reconciledRows[0], { ...reconciledRows[1], recovery_status: null }] });
+  stillASale.db.order_cancellation_tombstones = { findMany: async () => [{ external_order_id: '1002' }] };
+  await assert.rejects(verifyShopifyOrderCoverage(stillASale.db, shop, {
+    now: new Date('2026-10-27T12:00:00Z'), graphql: stillASale.graphql, fetchPages: stillASale.fetchPages,
+  }), /verification incomplete/);
+  assert.equal(stillASale.certificates, 0);
+});
