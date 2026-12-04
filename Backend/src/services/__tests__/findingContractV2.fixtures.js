@@ -10,6 +10,8 @@
 
 const engine = require('../intelligenceFindingsEngine');
 const funnel = require('../funnelLeakDetectors');
+const waveA = require('../leakWaveADetectors');
+const { compareProportions } = require('../funnelStats');
 
 const STORE_A = '22222222-2222-4222-8222-222222222222';
 const STORE_B = '33333333-3333-4333-8333-333333333333';
@@ -95,6 +97,42 @@ function sampleFindings() {
     topQueries: [{ query: 'linen', count: 9 }], window: funnelWindow, aov, observedAt }));
   add('funnel_segment_conversion_gap_no_aov', funnel.detectSegmentConversionGaps({ scope: scopeB, total: { sessions: 6000, completed: 150 },
     segments: [{ dimension: 'session_country', value: 'Canada', sessions: 3000, completed: 45 }], window: funnelWindow, aov: null, observedAt })[0]);
+
+  // Phase 3 detector wave A.
+  const win = (days) => ({ currentStart: new Date(Date.parse(observedAt) - days * 86400000).toISOString(), currentEnd: observedAt, windowDays: days });
+  add('abandoned_checkout_recovery_gap', waveA.detectCheckoutRecoveryGap({ scope: scopeA, observedAt, evidence: { ...win(90),
+    conversionWindowDays: 14, abandonedCheckoutsCount: 45, knownCustomerCheckoutsCount: 45, convertedCheckoutsCount: 0, convertedSharePct: 0,
+    unconvertedContactableValue: 642.3, currency: 'USD' } }));
+  add('payment_decline_pattern', waveA.detectPaymentDeclines({ scope: scopeA, observedAt, evidence: { ...win(60),
+    paymentAttemptsCount: 31, failedAttemptsCount: 2, ordersWithAttemptCount: 29, ordersWithFailedAttemptCount: 1, failureSharePct: 6.45,
+    topErrorCode: 'DO_NOT_HONOR', topErrorCodeCount: 2, topGateway: 'shopify_payments', topGatewayFailures: 2, spikeDay: null } }));
+  add('discount_dependence', waveA.detectDiscountDependence({ scope: scopeA, observedAt, evidence: { ...win(60),
+    ordersCount: 29, discountedOrdersCount: 23, discountedSharePct: 79.31, averageDiscountDepthPct: 24.5, topCode: 'SWALLOWS40', topCodeOrders: 9,
+    automaticDiscountOrders: 12, singleUseCodesCount: 1, discountTotal: 319.79, revenueTotal: 1068.68, currency: 'USD' } }));
+  add('discount_code_volume_spike', waveA.detectDiscountCodeSpike({ scope: scopeA, observedAt, evidence: { ...win(7), priorWeeks: 8,
+    spikeCode: 'SUMMER20', spikeCodeUses: 12, spikeCodePriorWeeklyAverage: 1.5, spikeCodeDiscount: 96.4, currency: 'USD' } }));
+  add('policy_catalogue_mismatch', waveA.detectPolicyCatalogueMismatch({ scope: scopeA, observedAt, evidence: { policyType: 'REFUND_POLICY',
+    policyLength: 5427, policyMentionsDigital: false, activeVariantsWithShippingFlag: 1200, digitalVariantsCount: 735, digitalSharePct: 61.25 } }));
+  add('store_policies_missing', waveA.detectPoliciesMissing({ scope: scopeA, observedAt, evidence: { missingPolicies: 'refund policy, shipping policy',
+    missingPoliciesCount: 2, physicalVariantsCount: 40 } }));
+  add('traffic_to_unavailable_products', waveA.detectTrafficToUnavailable({ scope: scopeA, observedAt, evidence: { ...win(28),
+    landingDaysCovered: 28, unavailableHandlesCount: 8, unavailableSessions: 20, missingHandlesCount: 0, topHandle: 'xingu', topHandleSessions: 6, topHandleStatus: 'draft' } }));
+  add('broken_internal_links', waveA.detectBrokenInternalLinks({ scope: scopeA, observedAt, evidence: { redirectsCount: 5240, redirectsToUnavailableCount: 368,
+    redirectLoopsCount: 0, redirectChainsCount: 342, brokenTargetsCount: 93, topBrokenTarget: 'xingu-ebook', topBrokenTargetRedirects: 4, topBrokenTargetStatus: 'draft',
+    contentLinksCheckedCount: 12, contentLinksToUnavailableCount: 1 } }));
+  add('late_fulfillment_against_promise', waveA.detectLateFulfillment({ scope: scopeA, observedAt, evidence: { ...win(60), promisedBusinessDays: 5,
+    fulfilledOrdersCount: 20, lateOrdersCount: 7, lateSharePct: 35, medianFulfillmentBusinessDays: 4, slowestFulfillmentBusinessDays: 19 } }));
+  add('high_risk_orders_fulfilled', waveA.detectHighRiskFulfilled({ scope: scopeA, observedAt, evidence: { ...win(60), ordersAssessedCount: 29,
+    highRiskOrdersCount: 2, highRiskFulfilledCount: 1, highRiskFulfilledValue: 84.5, currency: 'USD' } }));
+  add('refunds_concentrated_by_product', waveA.detectProductRefunds({ scope: scopeA, observedAt, evidence: { ...win(90), productsFlaggedCount: 1,
+    topProductName: 'Linen Apron', topProductRefundedUnits: 4, topProductSoldUnits: 10, topProductRefundRatePct: 40, flaggedRefundedUnits: 4,
+    flaggedRefundAmount: 120, currency: 'USD' } }));
+  add('demand_weighted_stockouts', waveA.detectDemandStockouts({ scope: scopeA, observedAt, evidence: { ...win(60), variantsWithSalesCount: 2,
+    unitsSold: 9, topVariantName: 'Mug - Blue', topVariantUnits: 6, salesValue: 180, currency: 'USD' } }));
+  const themeEvidence = { themeChangedAt: '2026-11-10T12:00:00.000Z', themeName: 'Dawn', beforeStart: '2026-10-27T00:00:00.000Z',
+    afterEnd: '2026-11-25T00:00:00.000Z', afterDays: 14, beforeDays: 14, beforeSessions: 4000, beforeCompleted: 80, afterSessions: 4200, afterCompleted: 42 };
+  add('theme_change_conversion_drop', waveA.detectThemeChangeDrop({ scope: scopeA, observedAt, evidence: themeEvidence,
+    comparison: compareProportions(80, 4000, 42, 4200) }));
   return out;
 }
 

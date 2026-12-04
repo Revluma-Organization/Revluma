@@ -1,5 +1,6 @@
 'use strict';
 const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
+const { LEAK_FINDING_TYPES } = require('./leakDetectorContract');
 const { buildContract, validateContract, mergeRecurrence, contractOf, moneyAtRisk } = require('./findingContractV2');
 const allowedStatuses = new Set(['acknowledged', 'resolved', 'dismissed']);
 const allowedTypes = new Set([
@@ -19,6 +20,7 @@ const allowedTypes = new Set([
   'unfulfilled_orders_backlog',
   'no_storefront_events',
   ...FUNNEL_FINDING_TYPES,
+  ...LEAK_FINDING_TYPES,
 ]);
 const allowedSeverity = new Set(['low', 'medium', 'high', 'critical']);
 const uuid = value => typeof value === 'string' &&

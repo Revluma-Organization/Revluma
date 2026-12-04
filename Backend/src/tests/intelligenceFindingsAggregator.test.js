@@ -145,7 +145,8 @@ test('every detector is assessed: unmet data contracts render cannot_assess, nev
   const result = await evaluateOrganizationFindings(db, 'org-1', { now: '2026-10-27T11:00:00Z' });
   const { TYPES } = require('../services/intelligenceFindingsEngine');
   const { FUNNEL_FINDING_TYPES } = require('../services/funnelFindingContract');
-  const expected = new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES]);
+  const { LEAK_FINDING_TYPES, UNASSESSABLE_TYPES } = require('../services/leakDetectorContract');
+  const expected = new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES, ...LEAK_FINDING_TYPES, ...Object.values(UNASSESSABLE_TYPES)]);
   assert.equal(result.detector_assessments.length, expected.size);
   assert.deepEqual(new Set(result.detector_assessments.map(item => item.type)), expected);
   assert.ok(result.detector_assessments.every(item => item.storeId === 'store-1' && item.contract === 'declared'));

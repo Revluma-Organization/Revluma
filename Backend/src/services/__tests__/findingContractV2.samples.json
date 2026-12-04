@@ -2015,6 +2015,937 @@
      }
     }
    }
+  },
+  {
+   "name": "abandoned_checkout_recovery_gap",
+   "type": "abandoned_checkout_recovery_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 642.3,
+     "likely": 642.3,
+     "high": 642.3,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 90,
+      "start": "2026-09-05T19:53:46.876Z",
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_unrecovered_checkout_value_v1",
+     "basis": "recorded_cart_value",
+     "inputs": {
+      "known_customer_checkouts": 45,
+      "converted_checkouts": 0,
+      "abandoned_checkouts": 45,
+      "conversion_window_days": 14
+     },
+     "headline": "low",
+     "headline_amount": 642.3
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 45,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "conversion_loss",
+    "cause_links": [
+     {
+      "type": "abandoned_checkouts_open",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "abandonment_payment_failures",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "payment_decline_pattern",
+      "relation": "possible_cause",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "known_customer_checkout_completion_share",
+     "success_condition": "At least 5% of abandoned checkouts with a known customer become orders within 14 days, over the next 90-day window.",
+     "recheck": "next_window",
+     "window_days": 90,
+     "measurement": "Check the share of abandoned checkouts with a known customer that become orders within 14 days over the next 90 days."
+    }
+   }
+  },
+  {
+   "name": "payment_decline_pattern",
+   "type": "payment_decline_pattern",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 31,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "abandonment_payment_failures",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "abandoned_checkouts_open",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "failed_payment_attempt_share",
+     "success_condition": "Failed card payment attempts fall below 5% of attempts (or below 2 attempts) over the next 60 days, with no burst of gateway failures.",
+     "recheck": "next_window",
+     "window_days": 60,
+     "measurement": "Compare the failed share of payment attempts over the next 60 days."
+    }
+   }
+  },
+  {
+   "name": "discount_dependence",
+   "type": "discount_dependence",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 319.79,
+     "likely": 319.79,
+     "high": 319.79,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 60,
+      "start": "2026-10-05T19:53:46.876Z",
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_discount_amount_v1",
+     "basis": "recorded_discount_amount",
+     "inputs": {
+      "orders": 29,
+      "discounted_orders": 23,
+      "revenue_total": 1068.68
+     },
+     "headline": "low",
+     "headline_amount": 319.79
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 29,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "discount_given",
+    "cause_links": [
+     {
+      "type": "discount_code_volume_spike",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "revenue_change",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "discounted_order_share",
+     "success_condition": "Fewer than 60% of live orders carry a discount over the next 60 days.",
+     "recheck": "next_window",
+     "window_days": 60,
+     "measurement": "Compare the share of discounted orders and the discount given over the next 60 days."
+    }
+   }
+  },
+  {
+   "name": "discount_code_volume_spike",
+   "type": "discount_code_volume_spike",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 96.4,
+     "likely": 96.4,
+     "high": 96.4,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 7,
+      "start": "2026-11-27T19:53:46.876Z",
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_discount_amount_v1",
+     "basis": "recorded_discount_amount",
+     "inputs": {
+      "uses": 12,
+      "prior_weekly_average": 1.5,
+      "prior_weeks": 8
+     },
+     "headline": "low",
+     "headline_amount": 96.4
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 12,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "store_own_history",
+      "description": "The same code's own weekly uses over the previous weeks."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "discount_given",
+    "cause_links": [
+     {
+      "type": "discount_dependence",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "discount_code_weekly_uses",
+     "success_condition": "No code is used at least 5 times in 7 days at 3 or more times its usual weekly rate.",
+     "recheck": "next_window",
+     "window_days": 7,
+     "measurement": "Compare weekly uses of the code over the next weeks."
+    }
+   }
+  },
+  {
+   "name": "policy_catalogue_mismatch",
+   "type": "policy_catalogue_mismatch",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "configuration",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 1200,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "refunds_concentrated_by_product",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "refund_increase",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "refund_policy_digital_wording",
+     "success_condition": "The synchronized refund policy states how digital items are handled.",
+     "recheck": "every_sync",
+     "window_days": null,
+     "measurement": "Confirm the refund policy mentions digital items after the next policy sync."
+    }
+   }
+  },
+  {
+   "name": "store_policies_missing",
+   "type": "store_policies_missing",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "configuration",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 2,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "policy_catalogue_mismatch",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "required_store_policies",
+     "success_condition": "Refund, privacy, terms and (for physical goods) shipping policies are present after the next policy sync.",
+     "recheck": "every_sync",
+     "window_days": null,
+     "measurement": "Confirm the listed policies are present after the next policy sync."
+    }
+   }
+  },
+  {
+   "name": "traffic_to_unavailable_products",
+   "type": "traffic_to_unavailable_products",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "catalog_state",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 20,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "products_unpublished_or_unavailable",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "broken_internal_links",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "landing_sessions_on_unavailable_products",
+     "success_condition": "Fewer than 10 landing sessions in 28 days reach product pages that are not for sale and have no redirect.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Count landing sessions on product pages that are not for sale over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "broken_internal_links",
+   "type": "broken_internal_links",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "configuration",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 369,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "traffic_to_unavailable_products",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "products_unpublished_or_unavailable",
+      "relation": "possible_cause",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "links_to_unavailable_products",
+     "success_condition": "No URL redirect or store content link ends on a product page that is not for sale, and no redirect loops, after the next content sync.",
+     "recheck": "every_sync",
+     "window_days": null,
+     "measurement": "Confirm no redirect or content link ends on a product that is not for sale after the next content sync."
+    }
+   }
+  },
+  {
+   "name": "late_fulfillment_against_promise",
+   "type": "late_fulfillment_against_promise",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 20,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "unfulfilled_orders_backlog",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "refund_increase",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "returning_customer_change",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "late_fulfilment_share",
+     "success_condition": "Fewer than 10% of fulfilled orders (or fewer than 2) ship later than the shipping policy promises, over the next 60 days.",
+     "recheck": "next_window",
+     "window_days": 60,
+     "measurement": "Compare the share of orders fulfilled later than the policy promise over the next 60 days."
+    }
+   }
+  },
+  {
+   "name": "high_risk_orders_fulfilled",
+   "type": "high_risk_orders_fulfilled",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 84.5,
+     "likely": 84.5,
+     "high": 84.5,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 60,
+      "start": "2026-10-05T19:53:46.876Z",
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_high_risk_order_value_v1",
+     "basis": "recorded_order_value",
+     "inputs": {
+      "orders": 1
+     },
+     "headline": "low",
+     "headline_amount": 84.5
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 1,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "chargeback_exposure",
+    "cause_links": [
+     {
+      "type": "refund_increase",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "fulfilled_high_risk_orders",
+     "success_condition": "No order assessed as high risk by Shopify is fulfilled without review in the next 60 days.",
+     "recheck": "next_window",
+     "window_days": 60,
+     "measurement": "Confirm no high-risk order is fulfilled without review over the next 60 days."
+    }
+   }
+  },
+  {
+   "name": "refunds_concentrated_by_product",
+   "type": "refunds_concentrated_by_product",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 120,
+     "likely": 120,
+     "high": 120,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 90,
+      "start": "2026-09-05T19:53:46.876Z",
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_product_refund_amount_v1",
+     "basis": "recorded_refund_amount",
+     "inputs": {
+      "products": 1,
+      "refunded_units": 4
+     },
+     "headline": "low",
+     "headline_amount": 120
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 4,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "refund_excess",
+    "cause_links": [
+     {
+      "type": "refund_increase",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "policy_catalogue_mismatch",
+      "relation": "possible_cause",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "product_refund_rate",
+     "success_condition": "No product has at least 3 refunded units and a refund rate of 20% or more over the next 90 days.",
+     "recheck": "next_window",
+     "window_days": 90,
+     "measurement": "Compare the product refund rate over the next 90 days."
+    }
+   }
+  },
+  {
+   "name": "demand_weighted_stockouts",
+   "type": "demand_weighted_stockouts",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 180,
+     "likely": 180,
+     "high": 180,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 60,
+      "start": "2026-10-05T19:53:46.876Z",
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_out_of_stock_variant_sales_v1",
+     "basis": "recorded_order_value",
+     "inputs": {
+      "variants": 2,
+      "units_sold": 9
+     },
+     "headline": "low",
+     "headline_amount": 180
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 2,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "conversion_loss",
+    "cause_links": [
+     {
+      "type": "inventory_stockouts",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "abandonment_out_of_stock_items",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "order_volume_change",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "out_of_stock_variants_with_recent_sales",
+     "success_condition": "No variant that sold at least 2 units in the last 60 days is out of stock after the next inventory sync.",
+     "recheck": "every_sync",
+     "window_days": 60,
+     "measurement": "Confirm these variants are back in stock after the next inventory sync."
+    }
+   }
+  },
+  {
+   "name": "theme_change_conversion_drop",
+   "type": "theme_change_conversion_drop",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "metric_change",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "order_rate_before_minus_after",
+      "low": 0.004767086105087073,
+      "point": 0.01,
+      "high": 0.01547451331744052,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 8200,
+      "minimum": 300,
+      "per_arm_minimum": 300
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 3.738778,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_history",
+      "description": "The store's own 14 days before the live theme changed."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "funnel_stage_rate_drop",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "order_volume_change",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "checkout_completion_rate_after_theme_change",
+     "success_condition": "Over the next 14 days the session-to-order rate interval against the 14 days before the change includes 0.",
+     "recheck": "next_window",
+     "window_days": 14,
+     "measurement": "Compare the session-to-order rate over the next 14 days with the 14 days before the change."
+    }
+   }
   }
  ],
  "money_at_risk": {
@@ -2024,17 +2955,30 @@
   "stores": [
    {
     "store_id": "22222222-2222-4222-8222-222222222222",
-    "money_findings": 11,
-    "non_money_findings": 13,
+    "money_findings": 17,
+    "non_money_findings": 20,
     "currencies": [
      {
       "currency": "USD",
-      "low": 3138.78,
-      "likely": 3867.72,
-      "high": 4592.64,
-      "headline_amount": 3138.78,
-      "uncounted_overlap_low": 4568.06,
+      "low": 3543.07,
+      "likely": 4272.01,
+      "high": 4996.93,
+      "headline_amount": 3543.07,
+      "uncounted_overlap_low": 5606.76,
       "groups": [
+       {
+        "overlap_group": "chargeback_exposure",
+        "counted": {
+         "finding_id": "high_risk_orders_fulfilled",
+         "type": "high_risk_orders_fulfilled",
+         "low": 84.5,
+         "likely": 84.5,
+         "high": 84.5,
+         "certainty_class": "deterministic",
+         "method_id": "recorded_high_risk_order_value_v1"
+        },
+        "overlapping": []
+       },
        {
         "overlap_group": "conversion_loss",
         "counted": {
@@ -2064,6 +3008,15 @@
           "high": 1279.5,
           "certainty_class": "statistical",
           "method_id": "affected_x_rate_gap_interval_x_aov_v2"
+         },
+         {
+          "finding_id": "abandoned_checkout_recovery_gap",
+          "type": "abandoned_checkout_recovery_gap",
+          "low": 642.3,
+          "likely": 642.3,
+          "high": 642.3,
+          "certainty_class": "deterministic",
+          "method_id": "recorded_unrecovered_checkout_value_v1"
          },
          {
           "finding_id": "abandonment_checkout_errors",
@@ -2102,6 +3055,15 @@
           "method_id": "recorded_out_of_stock_checkout_value_v1"
          },
          {
+          "finding_id": "demand_weighted_stockouts",
+          "type": "demand_weighted_stockouts",
+          "low": 180,
+          "likely": 180,
+          "high": 180,
+          "certainty_class": "deterministic",
+          "method_id": "recorded_out_of_stock_variant_sales_v1"
+         },
+         {
           "finding_id": "search_zero_results_with_comparison",
           "type": "search_zero_results",
           "low": 148.92,
@@ -2122,6 +3084,29 @@
         ]
        },
        {
+        "overlap_group": "discount_given",
+        "counted": {
+         "finding_id": "discount_dependence",
+         "type": "discount_dependence",
+         "low": 319.79,
+         "likely": 319.79,
+         "high": 319.79,
+         "certainty_class": "deterministic",
+         "method_id": "recorded_discount_amount_v1"
+        },
+        "overlapping": [
+         {
+          "finding_id": "discount_code_volume_spike",
+          "type": "discount_code_volume_spike",
+          "low": 96.4,
+          "likely": 96.4,
+          "high": 96.4,
+          "certainty_class": "deterministic",
+          "method_id": "recorded_discount_amount_v1"
+         }
+        ]
+       },
+       {
         "overlap_group": "refund_excess",
         "counted": {
          "finding_id": "refund_increase",
@@ -2132,7 +3117,17 @@
          "certainty_class": "deterministic",
          "method_id": "refund_excess_over_prior_window_v1"
         },
-        "overlapping": []
+        "overlapping": [
+         {
+          "finding_id": "refunds_concentrated_by_product",
+          "type": "refunds_concentrated_by_product",
+          "low": 120,
+          "likely": 120,
+          "high": 120,
+          "certainty_class": "deterministic",
+          "method_id": "recorded_product_refund_amount_v1"
+         }
+        ]
        },
        {
         "overlap_group": "unfulfilled_order_value",

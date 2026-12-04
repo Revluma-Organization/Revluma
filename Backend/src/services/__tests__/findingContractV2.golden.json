@@ -3239,6 +3239,286 @@
     "cause_links",
     "verification_plan"
    ]
+  },
+  {
+   "name": "valid_wave_a_discount_given",
+   "type": "discount_dependence",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 319.79,
+     "likely": 319.79,
+     "high": 319.79,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 30,
+      "start": null,
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_discount_amount_v1",
+     "basis": "recorded_discount_amount",
+     "inputs": {
+      "open_checkouts": 2
+     },
+     "headline": "low",
+     "headline_amount": 319.79
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 2,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "discount_given",
+    "cause_links": [
+     {
+      "type": "abandonment_checkout_errors",
+      "relation": "possible_cause",
+      "observed": false
+     }
+    ],
+    "verification_plan": {
+     "metric": "open_abandoned_checkout_value",
+     "success_condition": "The condition is gone on the next check.",
+     "recheck": "every_sync",
+     "window_days": 30,
+     "measurement": null
+    }
+   },
+   "expected": []
+  },
+  {
+   "name": "valid_wave_a_chargeback_exposure",
+   "type": "high_risk_orders_fulfilled",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 84.5,
+     "likely": 84.5,
+     "high": 84.5,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 30,
+      "start": null,
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_high_risk_order_value_v1",
+     "basis": "recorded_order_value",
+     "inputs": {
+      "open_checkouts": 2
+     },
+     "headline": "low",
+     "headline_amount": 84.5
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 2,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "chargeback_exposure",
+    "cause_links": [
+     {
+      "type": "abandonment_checkout_errors",
+      "relation": "possible_cause",
+      "observed": false
+     }
+    ],
+    "verification_plan": {
+     "metric": "open_abandoned_checkout_value",
+     "success_condition": "The condition is gone on the next check.",
+     "recheck": "every_sync",
+     "window_days": 30,
+     "measurement": null
+    }
+   },
+   "expected": []
+  },
+  {
+   "name": "wave_a_method_basis_mismatch",
+   "type": "abandoned_checkout_recovery_gap",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "money",
+    "non_money_type": null,
+    "certainty_class": "deterministic",
+    "money": {
+     "low": 642.3,
+     "likely": 642.3,
+     "high": 642.3,
+     "currency": "USD",
+     "period": {
+      "kind": "window",
+      "days": 30,
+      "start": null,
+      "end": "2026-12-04T19:53:46.876Z"
+     },
+     "method_id": "recorded_unrecovered_checkout_value_v1",
+     "basis": "recorded_order_value",
+     "inputs": {
+      "open_checkouts": 2
+     },
+     "headline": "low",
+     "headline_amount": 642.3
+    },
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 2,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": "conversion_loss",
+    "cause_links": [
+     {
+      "type": "abandonment_checkout_errors",
+      "relation": "possible_cause",
+      "observed": false
+     }
+    ],
+    "verification_plan": {
+     "metric": "open_abandoned_checkout_value",
+     "success_condition": "The condition is gone on the next check.",
+     "recheck": "every_sync",
+     "window_days": 30,
+     "measurement": null
+    }
+   },
+   "expected": [
+    "money_basis"
+   ]
+  },
+  {
+   "name": "wave_a_statistical_type_with_recorded_certainty",
+   "type": "theme_change_conversion_drop",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "metric_change",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 7,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [],
+    "verification_plan": {
+     "metric": "out_of_stock_tracked_variants",
+     "success_condition": "The condition is gone on the next check.",
+     "recheck": "every_sync",
+     "window_days": 30,
+     "measurement": null
+    }
+   },
+   "expected": [
+    "certainty_class_mismatch"
+   ]
   }
  ],
  "money_at_risk": [

@@ -57,6 +57,10 @@ const OVERLAP_GROUPS = Object.freeze({
   CONVERSION_LOSS: 'conversion_loss',
   UNFULFILLED_ORDER_VALUE: 'unfulfilled_order_value',
   REFUND_EXCESS: 'refund_excess',
+  // Phase 3: discount given away (dependence and code spikes describe the
+  // same discounted orders) and fulfilled high-risk orders (chargeback exposure).
+  DISCOUNT_GIVEN: 'discount_given',
+  CHARGEBACK_EXPOSURE: 'chargeback_exposure',
 });
 const OVERLAP_GROUP_SET = new Set(Object.values(OVERLAP_GROUPS));
 const CONFIDENCE_LEVELS = Object.freeze(['recorded', 'high', 'moderate', 'descriptive', 'not_significant']);
@@ -79,6 +83,17 @@ const METHODS = Object.freeze({
     description: 'Recorded refund value in the current window minus the equal-length previous window.' },
   affected_x_rate_gap_interval_x_aov_v2: { basis: 'estimate_interval', certainty: CERTAINTY.STATISTICAL,
     description: 'Affected count x rate gap (95% Newcombe interval: low, point, high) x later-stage rate x store average order value.' },
+  // Phase 3 (detector wave A).
+  recorded_unrecovered_checkout_value_v1: { basis: 'recorded_cart_value', certainty: CERTAINTY.DETERMINISTIC,
+    description: 'Sum of recorded cart value of abandoned checkouts with a known customer that never became an order.' },
+  recorded_discount_amount_v1: { basis: 'recorded_discount_amount', certainty: CERTAINTY.DETERMINISTIC,
+    description: 'Sum of recorded order discounts in the window.' },
+  recorded_high_risk_order_value_v1: { basis: 'recorded_order_value', certainty: CERTAINTY.DETERMINISTIC,
+    description: 'Sum of recorded order totals of fulfilled orders that Shopify assessed as high risk.' },
+  recorded_product_refund_amount_v1: { basis: 'recorded_refund_amount', certainty: CERTAINTY.DETERMINISTIC,
+    description: 'Sum of recorded refund line amounts on products whose refund rate crossed the threshold.' },
+  recorded_out_of_stock_variant_sales_v1: { basis: 'recorded_order_value', certainty: CERTAINTY.DETERMINISTIC,
+    description: 'Recorded line value sold in the window of variants that are now out of stock (their recent sales pace, not a loss estimate).' },
 });
 
 // Minimum sample per arm (or per window) a statistical finding must carry.
@@ -94,6 +109,7 @@ const MIN_SAMPLE = Object.freeze({
   abandonment_checkout_errors: 15,
   abandonment_payment_failures: 15,
   search_zero_results: 15,
+  theme_change_conversion_drop: 300,
 });
 
 const TYPE_PROFILES = Object.freeze({
@@ -120,6 +136,20 @@ const TYPE_PROFILES = Object.freeze({
   abandonment_payment_failures: { kind: KIND.MONEY, certainty: CERTAINTY.STATISTICAL, group: OVERLAP_GROUPS.CONVERSION_LOSS },
   abandonment_out_of_stock_items: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.CONVERSION_LOSS },
   search_zero_results: { kind: KIND.MONEY, certainty: CERTAINTY.STATISTICAL, group: OVERLAP_GROUPS.CONVERSION_LOSS },
+  // Phase 3 (detector wave A).
+  abandoned_checkout_recovery_gap: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.CONVERSION_LOSS },
+  payment_decline_pattern: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  discount_dependence: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.DISCOUNT_GIVEN },
+  discount_code_volume_spike: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.DISCOUNT_GIVEN },
+  policy_catalogue_mismatch: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.CONFIGURATION, certainty: CERTAINTY.DETERMINISTIC },
+  store_policies_missing: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.CONFIGURATION, certainty: CERTAINTY.DETERMINISTIC },
+  traffic_to_unavailable_products: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.CATALOG_STATE, certainty: CERTAINTY.DETERMINISTIC },
+  broken_internal_links: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.CONFIGURATION, certainty: CERTAINTY.DETERMINISTIC },
+  late_fulfillment_against_promise: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  high_risk_orders_fulfilled: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.CHARGEBACK_EXPOSURE },
+  refunds_concentrated_by_product: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.REFUND_EXCESS },
+  demand_weighted_stockouts: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.CONVERSION_LOSS },
+  theme_change_conversion_drop: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
 });
 const CONTRACT_TYPES = Object.freeze(Object.keys(TYPE_PROFILES));
 
@@ -150,6 +180,19 @@ const CAUSE_LINKS = Object.freeze({
   abandonment_payment_failures: [link('abandoned_checkouts_open', RELATIONS.POSSIBLE_EFFECT), link('funnel_stage_rate_drop', RELATIONS.POSSIBLE_EFFECT)],
   abandonment_out_of_stock_items: [link('inventory_stockouts', RELATIONS.POSSIBLE_CAUSE), link('abandoned_checkouts_open', RELATIONS.RELATED_SYMPTOM)],
   search_zero_results: [link('funnel_segment_conversion_gap', RELATIONS.POSSIBLE_EFFECT), link('funnel_stage_rate_drop', RELATIONS.POSSIBLE_EFFECT)],
+  abandoned_checkout_recovery_gap: [link('abandoned_checkouts_open', RELATIONS.RELATED_SYMPTOM), link('abandonment_payment_failures', RELATIONS.POSSIBLE_CAUSE), link('payment_decline_pattern', RELATIONS.POSSIBLE_CAUSE)],
+  payment_decline_pattern: [link('abandonment_payment_failures', RELATIONS.RELATED_SYMPTOM), link('abandoned_checkouts_open', RELATIONS.POSSIBLE_EFFECT)],
+  discount_dependence: [link('discount_code_volume_spike', RELATIONS.RELATED_SYMPTOM), link('revenue_change', RELATIONS.RELATED_SYMPTOM)],
+  discount_code_volume_spike: [link('discount_dependence', RELATIONS.RELATED_SYMPTOM)],
+  policy_catalogue_mismatch: [link('refunds_concentrated_by_product', RELATIONS.POSSIBLE_EFFECT), link('refund_increase', RELATIONS.POSSIBLE_EFFECT)],
+  store_policies_missing: [link('policy_catalogue_mismatch', RELATIONS.RELATED_SYMPTOM)],
+  traffic_to_unavailable_products: [link('products_unpublished_or_unavailable', RELATIONS.POSSIBLE_CAUSE), link('broken_internal_links', RELATIONS.RELATED_SYMPTOM)],
+  broken_internal_links: [link('traffic_to_unavailable_products', RELATIONS.RELATED_SYMPTOM), link('products_unpublished_or_unavailable', RELATIONS.POSSIBLE_CAUSE)],
+  late_fulfillment_against_promise: [link('unfulfilled_orders_backlog', RELATIONS.RELATED_SYMPTOM), link('refund_increase', RELATIONS.POSSIBLE_EFFECT), link('returning_customer_change', RELATIONS.POSSIBLE_EFFECT)],
+  high_risk_orders_fulfilled: [link('refund_increase', RELATIONS.POSSIBLE_EFFECT)],
+  refunds_concentrated_by_product: [link('refund_increase', RELATIONS.RELATED_SYMPTOM), link('policy_catalogue_mismatch', RELATIONS.POSSIBLE_CAUSE)],
+  demand_weighted_stockouts: [link('inventory_stockouts', RELATIONS.RELATED_SYMPTOM), link('abandonment_out_of_stock_items', RELATIONS.RELATED_SYMPTOM), link('order_volume_change', RELATIONS.POSSIBLE_EFFECT)],
+  theme_change_conversion_drop: [link('funnel_stage_rate_drop', RELATIONS.RELATED_SYMPTOM), link('order_volume_change', RELATIONS.POSSIBLE_EFFECT)],
 });
 
 // How Revluma itself confirms the fix. recheck: every_sync (current-state
@@ -180,6 +223,19 @@ const VERIFICATION = Object.freeze({
   abandonment_payment_failures: plan('failed_payment_order_share', 'Over the next 28 days the share of orders with a failed payment attempt falls.', 'next_window', 28),
   abandonment_out_of_stock_items: plan('open_checkouts_with_out_of_stock_items', 'No open abandoned checkout holds an out-of-stock item after the next inventory sync.', 'every_sync', 30),
   search_zero_results: plan('zero_result_search_share', 'Over the next 28 days the share of searches returning no products falls below 10%.', 'next_window', 28),
+  abandoned_checkout_recovery_gap: plan('known_customer_checkout_completion_share', 'At least 5% of abandoned checkouts with a known customer become orders within 14 days, over the next 90-day window.', 'next_window', 90),
+  payment_decline_pattern: plan('failed_payment_attempt_share', 'Failed card payment attempts fall below 5% of attempts (or below 2 attempts) over the next 60 days, with no burst of gateway failures.', 'next_window', 60),
+  discount_dependence: plan('discounted_order_share', 'Fewer than 60% of live orders carry a discount over the next 60 days.', 'next_window', 60),
+  discount_code_volume_spike: plan('discount_code_weekly_uses', 'No code is used at least 5 times in 7 days at 3 or more times its usual weekly rate.', 'next_window', 7),
+  policy_catalogue_mismatch: plan('refund_policy_digital_wording', 'The synchronized refund policy states how digital items are handled.', 'every_sync'),
+  store_policies_missing: plan('required_store_policies', 'Refund, privacy, terms and (for physical goods) shipping policies are present after the next policy sync.', 'every_sync'),
+  traffic_to_unavailable_products: plan('landing_sessions_on_unavailable_products', 'Fewer than 10 landing sessions in 28 days reach product pages that are not for sale and have no redirect.', 'next_window', 28),
+  broken_internal_links: plan('links_to_unavailable_products', 'No URL redirect or store content link ends on a product page that is not for sale, and no redirect loops, after the next content sync.', 'every_sync'),
+  late_fulfillment_against_promise: plan('late_fulfilment_share', 'Fewer than 10% of fulfilled orders (or fewer than 2) ship later than the shipping policy promises, over the next 60 days.', 'next_window', 60),
+  high_risk_orders_fulfilled: plan('fulfilled_high_risk_orders', 'No order assessed as high risk by Shopify is fulfilled without review in the next 60 days.', 'next_window', 60),
+  refunds_concentrated_by_product: plan('product_refund_rate', 'No product has at least 3 refunded units and a refund rate of 20% or more over the next 90 days.', 'next_window', 90),
+  demand_weighted_stockouts: plan('out_of_stock_variants_with_recent_sales', 'No variant that sold at least 2 units in the last 60 days is out of stock after the next inventory sync.', 'every_sync'),
+  theme_change_conversion_drop: plan('checkout_completion_rate_after_theme_change', 'Over the next 14 days the session-to-order rate interval against the 14 days before the change includes 0.', 'next_window', 14),
 });
 
 const RECURRENCE_LOOKBACK_DAYS = 28;
@@ -433,6 +489,69 @@ function engineContractParts(type, e) {
       confidence.level = 'descriptive';
       return { money: null, confidence };
     }
+    // ---- Phase 3 detector wave A ------------------------------------------
+    case 'abandoned_checkout_recovery_gap': {
+      const money = recordedMoney({ amount: e.unconvertedContactableValue, currency: e.currency, methodId: 'recorded_unrecovered_checkout_value_v1',
+        period: periodFrom(e, 'window', e.windowDays),
+        inputs: { known_customer_checkouts: intOrNull(e.knownCustomerCheckoutsCount), converted_checkouts: intOrNull(e.convertedCheckoutsCount),
+          abandoned_checkouts: intOrNull(e.abandonedCheckoutsCount), conversion_window_days: intOrNull(e.conversionWindowDays) } });
+      return { money, confidence: recordedConfidence(e.knownCustomerCheckoutsCount), unquantified: money ? null : 'recorded_value_or_currency_unavailable' };
+    }
+    case 'discount_dependence': {
+      const money = recordedMoney({ amount: e.discountTotal, currency: e.currency, methodId: 'recorded_discount_amount_v1',
+        period: periodFrom(e, 'window', e.windowDays),
+        inputs: { orders: intOrNull(e.ordersCount), discounted_orders: intOrNull(e.discountedOrdersCount),
+          revenue_total: finite(e.revenueTotal) ? money2(e.revenueTotal) : null } });
+      return { money, confidence: recordedConfidence(e.ordersCount), unquantified: money ? null : 'recorded_value_or_currency_unavailable' };
+    }
+    case 'discount_code_volume_spike': {
+      const money = recordedMoney({ amount: e.spikeCodeDiscount, currency: e.currency, methodId: 'recorded_discount_amount_v1',
+        period: periodFrom(e, 'window', e.windowDays),
+        inputs: { uses: intOrNull(e.spikeCodeUses), prior_weekly_average: finite(e.spikeCodePriorWeeklyAverage) ? e.spikeCodePriorWeeklyAverage : null,
+          prior_weeks: intOrNull(e.priorWeeks) } });
+      const confidence = recordedConfidence(e.spikeCodeUses);
+      confidence.baseline = { kind: BASELINES.STORE_OWN_HISTORY, description: 'The same code\'s own weekly uses over the previous weeks.' };
+      return { money, confidence, unquantified: money ? null : 'recorded_value_or_currency_unavailable' };
+    }
+    case 'high_risk_orders_fulfilled': {
+      const money = recordedMoney({ amount: e.highRiskFulfilledValue, currency: e.currency, methodId: 'recorded_high_risk_order_value_v1',
+        period: periodFrom(e, 'window', e.windowDays), inputs: { orders: intOrNull(e.highRiskFulfilledCount) } });
+      return { money, confidence: recordedConfidence(e.highRiskFulfilledCount), unquantified: money ? null : 'recorded_value_or_currency_unavailable' };
+    }
+    case 'refunds_concentrated_by_product': {
+      const money = recordedMoney({ amount: e.flaggedRefundAmount, currency: e.currency, methodId: 'recorded_product_refund_amount_v1',
+        period: periodFrom(e, 'window', e.windowDays),
+        inputs: { products: intOrNull(e.productsFlaggedCount), refunded_units: intOrNull(e.flaggedRefundedUnits) } });
+      return { money, confidence: recordedConfidence(e.flaggedRefundedUnits), unquantified: money ? null : 'recorded_value_or_currency_unavailable' };
+    }
+    case 'demand_weighted_stockouts': {
+      const money = recordedMoney({ amount: e.salesValue, currency: e.currency, methodId: 'recorded_out_of_stock_variant_sales_v1',
+        period: periodFrom(e, 'window', e.windowDays),
+        inputs: { variants: intOrNull(e.variantsWithSalesCount), units_sold: intOrNull(e.unitsSold) } });
+      return { money, confidence: recordedConfidence(e.variantsWithSalesCount), unquantified: money ? null : 'recorded_value_or_currency_unavailable' };
+    }
+    case 'theme_change_conversion_drop': {
+      const cmp = newcombeDifference(e.beforeCompleted, e.beforeSessions, e.afterCompleted, e.afterSessions);
+      return { money: null, confidence: statisticalConfidence({ type,
+        interval: cmp ? { of: 'order_rate_before_minus_after', low: cmp.low, point: cmp.point, high: cmp.high, level: 0.95, method: 'newcombe_hybrid_score' } : null,
+        n: int(e.beforeSessions) && int(e.afterSessions) ? e.beforeSessions + e.afterSessions : null,
+        armSizes: [e.beforeSessions, e.afterSessions], perArmMinimum: MIN_SAMPLE[type],
+        test: 'two_proportion_z', statistic: cmp ? cmp.z : null, threshold: 2.58,
+        baseline: BASELINES.STORE_OWN_HISTORY, baselineDescription: 'The store\'s own 14 days before the live theme changed.' }) };
+    }
+    case 'payment_decline_pattern':
+      return { money: null, confidence: recordedConfidence(e.paymentAttemptsCount) };
+    case 'policy_catalogue_mismatch':
+      return { money: null, confidence: recordedConfidence(e.activeVariantsWithShippingFlag) };
+    case 'store_policies_missing':
+      return { money: null, confidence: recordedConfidence(e.missingPoliciesCount) };
+    case 'traffic_to_unavailable_products':
+      return { money: null, confidence: recordedConfidence(e.unavailableSessions) };
+    case 'broken_internal_links':
+      return { money: null, confidence: recordedConfidence(int(e.redirectsToUnavailableCount) && int(e.redirectLoopsCount) && int(e.contentLinksToUnavailableCount)
+        ? e.redirectsToUnavailableCount + e.redirectLoopsCount + e.contentLinksToUnavailableCount : null) };
+    case 'late_fulfillment_against_promise':
+      return { money: null, confidence: recordedConfidence(e.fulfilledOrdersCount) };
     default: {
       const n = [e.currentCount, e.verifiedSessions, e.outOfStockVariantsCount, e.zeroPriceVariantsCount, e.totalProductsCount, e.recordedEventsCount]
         .find((value) => int(value));
@@ -440,6 +559,8 @@ function engineContractParts(type, e) {
     }
   }
 }
+
+const intOrNull = (value) => (int(value) ? value : null);
 
 function windowDaysBetween(start, end) {
   const a = Date.parse(start); const b = Date.parse(end);

@@ -6,6 +6,7 @@
 // source of truth; this module only validates, classifies and presents it.
 const { certifiedFinding } = require('./revMerchantContext');
 const funnelContract = require('./funnelFindingContract');
+const leakContract = require('./leakDetectorContract');
 const { contractOf } = require('./findingContractV2');
 
 const CONTRACT_VERSION = 'command-center-priority-finding-v1';
@@ -66,9 +67,13 @@ const STORE_SIGNAL_TYPES = new Set([
   'unfulfilled_orders_backlog',
   'no_storefront_events',
   ...funnelContract.FUNNEL_FINDING_TYPES,
+  ...leakContract.LEAK_FINDING_TYPES,
 ]);
 
-const STATISTICAL_FUNNEL = new Set(funnelContract.FUNNEL_FINDING_TYPES.filter(type => type !== funnelContract.FUNNEL_TYPES.OUT_OF_STOCK_ITEMS));
+const STATISTICAL_FUNNEL = new Set([
+  ...funnelContract.FUNNEL_FINDING_TYPES.filter(type => type !== funnelContract.FUNNEL_TYPES.OUT_OF_STOCK_ITEMS),
+  leakContract.LEAK_TYPES.THEME_CHANGE_DROP,
+]);
 
 const SIGNAL_CATEGORY_FOR_TYPE = {
   storefront_domain_unconfigured: 'storefront_readiness',
@@ -87,6 +92,7 @@ const SIGNAL_CATEGORY_FOR_TYPE = {
   returning_customer_change: 'customer_fulfillment',
   integration_failure: 'storefront_readiness',
   ...funnelContract.CATEGORY,
+  ...leakContract.CATEGORY,
 };
 
 // Higher operational urgency / commercial impact tier ranks first within equal severity.
@@ -107,10 +113,12 @@ const IMPACT_URGENCY_RANK = {
   returning_customer_change: 13,
   no_storefront_events: 14,
   ...funnelContract.URGENCY,
+  ...leakContract.URGENCY,
 };
 
 function resourceIdForFindingType(type) {
   if (funnelContract.FUNNEL_TYPE_SET.has(type)) return funnelContract.RESOURCE[type] ?? null;
+  if (leakContract.LEAK_TYPE_SET.has(type)) return leakContract.RESOURCE[type] ?? null;
   if (type === 'refund_increase') return 'order.refunds';
   if (type === 'storefront_domain_unconfigured') return 'shop.identity';
   if (type === 'products_unpublished_or_unavailable') return 'products';
@@ -155,6 +163,8 @@ function limitationsFor(finding, freshness, resource) {
     limits.push('Zero recorded storefront events can reflect either zero storefront visits or inactive storefront event instrumentation.');
   } else if (funnelContract.FUNNEL_TYPE_SET.has(finding.type)) {
     limits.push(...funnelContract.funnelLimitations(finding));
+  } else if (leakContract.LEAK_TYPE_SET.has(finding.type)) {
+    limits.push(...leakContract.leakLimitations(finding));
   } else if (finding.type !== 'integration_failure') {
     limits.push('The observed change does not establish its underlying cause.');
   }
@@ -308,7 +318,7 @@ const RECOMMENDATIONS = {
   no_storefront_events: ['Confirm the storefront is published and accessible to shoppers, check traffic sources in Shopify Analytics, and verify storefront event tracking is active on the live theme.',
     'Zero recorded visitor or session events means either no traffic is reaching the storefront or event instrumentation is inactive.', 'Verify incoming storefront session events appear in synchronized event records.'],
 };
-Object.assign(RECOMMENDATIONS, funnelContract.RECOMMENDATIONS);
+Object.assign(RECOMMENDATIONS, funnelContract.RECOMMENDATIONS, leakContract.RECOMMENDATIONS);
 function recommendationForFinding(finding, assessment) {
   const template = RECOMMENDATIONS[finding.type];
   if (!template) return { available: false, step: null, rationale: null, expected_result: null, validation_method: null,
@@ -328,6 +338,7 @@ function observationFor(finding) {
   const count = (value, label, period) => ({ label, value: finite(value), unit: 'count', currency: null, period, availability: finite(value) === null ? 'unknown' : 'available' });
   const statusObs = (value, label, period = 'observation') => ({ label, value: text(value, 120), unit: 'status', currency: null, period, availability: text(value, 120) ? 'available' : 'unknown' });
   if (funnelContract.FUNNEL_TYPE_SET.has(finding.type)) return funnelContract.funnelObservations(finding, { count, money, statusObs });
+  if (leakContract.LEAK_TYPE_SET.has(finding.type)) return leakContract.leakObservations(finding, { count, money, statusObs });
   if (finding.type === 'revenue_change') return [money(e.currentRevenue, 'Current net sales', 'current'), money(e.previousRevenue, 'Previous net sales', 'comparison'), count(e.currentCount, 'Current completed orders', 'current'), count(e.previousCount, 'Previous completed orders', 'comparison')];
   if (finding.type === 'refund_increase') return [money(e.currentRefundTotal, 'Current refund value', 'current'), money(e.previousRefundTotal, 'Previous refund value', 'comparison'), count(e.currentCount, 'Current refund transactions', 'current'), count(e.previousCount, 'Previous refund transactions', 'comparison')];
   if (finding.type === 'order_volume_change') return [count(e.currentCount, 'Current completed orders', 'current'), count(e.previousCount, 'Previous completed orders', 'comparison')];

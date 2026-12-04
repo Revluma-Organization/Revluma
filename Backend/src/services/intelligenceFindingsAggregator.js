@@ -45,6 +45,8 @@ function qualifiedSessionsFor(rows, coveredDays, rawSessions) {
 }
 const { assessDetectors, summarizeAssessments } = require('./leakProgram/detectorContracts');
 const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
+const { LEAK_FINDING_TYPES, UNASSESSABLE_TYPES } = require('./leakDetectorContract');
+const { evaluateWaveAFindings } = require('./leakWaveAService');
 const { attachContracts } = require('./findingContractV2');
 
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
@@ -1059,9 +1061,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       funnelDiagnostics.push({ storeId: store.id, status: 'funnel_evaluation_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
     }
 
-    // ------------------------------------------------------------------
-    // C & F. Certified order history, sales, conversion, fulfillment & refunds
-    // ------------------------------------------------------------------
+    // Certified order history (read here so detector wave A can gate its
+    // order-based detectors on it; sections C & F below use it too).
     const coverage = await prisma.intelligence_order_coverage.findFirst({
       where: {
         store_id: store.id,
@@ -1071,6 +1072,28 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       },
       select: { source: true, source_run_id: true, certified_at: true, customer_lifetime_verified: true },
     });
+    const orderHistoryCertified = Boolean(coverage && coverage.source === TRUSTED_SOURCE && coverage.source_run_id);
+
+    // ------------------------------------------------------------------
+    // H. Detector wave A (revenue-leak program Phase 3): checkout recovery,
+    //    payment declines, discounts, policies, dead product pages and
+    //    redirects, late fulfilment, high-risk orders, refunds by product,
+    //    selling variants out of stock, theme change and conversion.
+    // ------------------------------------------------------------------
+    try {
+      const waveA = await evaluateWaveAFindings(prisma, { store, scope, now, domainByKey, outOfStockVariantIds, storeProfile, orderHistoryCertified });
+      storeCandidates.push(...waveA.findings);
+      diagnostics.push(...waveA.diagnostics);
+      for (const type of waveA.cleared) markCleared(store.id, type);
+      Object.assign(contractContext.facts, waveA.contract.facts);
+      Object.assign(contractContext.samples, waveA.contract.samples);
+    } catch (error) {
+      diagnostics.push({ storeId: store.id, status: 'wave_a_evaluation_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
+    }
+
+    // ------------------------------------------------------------------
+    // C & F. Certified order history, sales, conversion, fulfillment & refunds
+    // ------------------------------------------------------------------
 
     contractContext.facts.order_coverage_certified = Boolean(coverage && coverage.source === TRUSTED_SOURCE && coverage.source_run_id);
     if (!coverage || coverage.source !== TRUSTED_SOURCE || !coverage.source_run_id) {
@@ -1373,7 +1396,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
   const findings = attachContracts(prioritizeFindings(candidates));
   // Never clear a condition that this same pass reported.
   const reported = new Set(findings.map(item => item?.dedupe_key).filter(Boolean));
-  const detectorTypes = [...new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES])];
+  const detectorTypes = [...new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES, ...LEAK_FINDING_TYPES, ...Object.values(UNASSESSABLE_TYPES)])];
   const detectorAssessments = contractContexts.flatMap(context => assessDetectors(detectorTypes, {
     ...context,
     now,

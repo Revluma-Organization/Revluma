@@ -73,6 +73,29 @@ _SCALAR_KEYS = {
     "unfulfilledOrdersValue", "lookbackDays", "rateGapHigh", "estimatedOrdersHigh", "estimatedValueHigh",
     "checkoutsWithoutPaymentAlert", "checkoutsWithoutPaymentAlertCompleted",
     "visitorsWithResults", "visitorsWithResultsPurchased", "visitorsZeroResult", "visitorsZeroResultPurchased",
+    # Detector wave A (Backend/src/services/leakDetectorContract.js EVIDENCE_KEYS).
+    "conversionWindowDays", "abandonedCheckoutsCount", "knownCustomerCheckoutsCount", "convertedCheckoutsCount",
+    "convertedSharePct", "unconvertedContactableValue",
+    "paymentAttemptsCount", "failedAttemptsCount", "ordersWithAttemptCount", "ordersWithFailedAttemptCount", "failureSharePct",
+    "topErrorCode", "topErrorCodeCount", "topGateway", "topGatewayFailures", "spikeDay", "spikeDayFailures", "spikeDayAttempts",
+    "ordersCount", "discountedOrdersCount", "discountedSharePct", "discountTotal", "revenueTotal", "averageDiscountDepthPct",
+    "topCode", "topCodeOrders", "automaticDiscountOrders", "singleUseCodesCount",
+    "spikeCode", "spikeCodeUses", "spikeCodePriorWeeklyAverage", "spikeCodeDiscount", "priorWeeks",
+    "policyType", "policyLength", "policyMentionsDigital", "activeVariantsWithShippingFlag", "digitalVariantsCount", "digitalSharePct",
+    "missingPolicies", "missingPoliciesCount", "physicalVariantsCount",
+    "landingDaysCovered", "unavailableHandlesCount", "unavailableSessions", "missingHandlesCount",
+    "topHandle", "topHandleSessions", "topHandleStatus",
+    "redirectsCount", "redirectsToUnavailableCount", "redirectLoopsCount", "redirectChainsCount",
+    "contentLinksCheckedCount", "contentLinksToUnavailableCount", "brokenTargetsCount", "topBrokenTarget", "topBrokenTargetRedirects",
+    "topBrokenTargetStatus",
+    "promisedBusinessDays", "fulfilledOrdersCount", "lateOrdersCount", "lateSharePct",
+    "medianFulfillmentBusinessDays", "slowestFulfillmentBusinessDays",
+    "ordersAssessedCount", "highRiskOrdersCount", "highRiskFulfilledCount", "highRiskFulfilledValue",
+    "productsFlaggedCount", "topProductName", "topProductRefundedUnits", "topProductSoldUnits", "topProductRefundRatePct",
+    "flaggedRefundedUnits", "flaggedRefundAmount",
+    "variantsWithSalesCount", "unitsSold", "salesValue", "topVariantName", "topVariantUnits",
+    "themeChangedAt", "themeName", "beforeStart", "afterEnd", "afterDays", "beforeDays",
+    "beforeSessions", "beforeCompleted", "afterSessions", "afterCompleted", "beforeRatePct", "afterRatePct",
 }
 
 # Funnel stage drops compare session rates, not orders: attaching the period's
@@ -98,6 +121,20 @@ _POINT_OBSERVATION_TYPES = {
     "abandonment_payment_failures",
     "abandonment_out_of_stock_items",
     "search_zero_results",
+    # Detector wave A: windows and current-state reads without a comparison period.
+    "abandoned_checkout_recovery_gap",
+    "payment_decline_pattern",
+    "discount_dependence",
+    "discount_code_volume_spike",
+    "policy_catalogue_mismatch",
+    "store_policies_missing",
+    "traffic_to_unavailable_products",
+    "broken_internal_links",
+    "late_fulfillment_against_promise",
+    "high_risk_orders_fulfilled",
+    "refunds_concentrated_by_product",
+    "demand_weighted_stockouts",
+    "theme_change_conversion_drop",
 }
 
 

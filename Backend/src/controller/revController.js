@@ -1602,7 +1602,9 @@ exports.getIntelligenceFinding = async (req, res, next) => {
     let resource = null;
     const { FUNNEL_TYPE_SET, RESOURCE: FUNNEL_RESOURCE } = require('../services/funnelFindingContract');
     const funnelResource = FUNNEL_TYPE_SET.has(finding.type) ? (FUNNEL_RESOURCE[finding.type] ?? null) : undefined;
-    const syncDomain = funnelResource !== undefined
+    const { LEAK_TYPE_SET, SYNC_DOMAIN: LEAK_SYNC_DOMAIN } = require('../services/leakDetectorContract');
+    const syncDomain = LEAK_TYPE_SET.has(finding.type) ? (LEAK_SYNC_DOMAIN[finding.type] ?? null)
+      : funnelResource !== undefined
       ? (funnelResource === 'analytics.reports' ? 'analytics.reports' : funnelResource === 'abandoned-checkouts' ? 'abandoned_checkouts' : null)
       : finding.type === 'refund_increase' ? 'refunds'
       : finding.type === 'storefront_domain_unconfigured' ? 'store_domains'
