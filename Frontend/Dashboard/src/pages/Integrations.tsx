@@ -14,6 +14,11 @@ import { capabilityLabel, startCapabilityAuthorization } from "@/lib/shopifyAuth
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { DESIGN_TOKENS } from "@/lib/DesignConstants";
 import magentoLogo from "@/assets/magento-logo.png";
+// Bundled (Simple Icons, CC0): a third-party icon CDN must never be able to
+// break the integrations page.
+import shopifyLogo from "@/assets/shopify-logo.svg";
+import bigcommerceLogo from "@/assets/bigcommerce-logo.svg";
+import squarespaceLogo from "@/assets/squarespace-logo.svg";
 import GlassmorphismCard from "@/components/GlassmorphismCard";
 import { createPortal } from "react-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -138,7 +143,7 @@ const PLATFORMS: Platform[] = [
     tagline: "The world's leading e-commerce platform",
     description:
       "Connect Shopify to sync store data and review evidence-backed operational findings. Automated recovery is deferred.",
-    logo: "https://cdn.simpleicons.org/shopify/5C8F4D",
+    logo: shopifyLogo,
     accentColor: "#5C8F4D",
     accentBg: "hsl(142 40% 42% / 0.10)",
     accentBorder: "hsl(142 40% 42% / 0.28)",
@@ -155,9 +160,9 @@ const PLATFORMS: Platform[] = [
 ];
 
 const COMING_SOON: ComingSoonPlatform[] = [
-  { name: "BigCommerce", tagline: "Open SaaS commerce", logo: "https://cdn.simpleicons.org/bigcommerce/34313F", accentColor: "#34313F" },
+  { name: "BigCommerce", tagline: "Open SaaS commerce", logo: bigcommerceLogo, accentColor: "#34313F" },
   { name: "Magento", tagline: "Adobe Commerce", logo: magentoLogo, accentColor: "#F46F25" },
-  { name: "Squarespace", tagline: "All-in-one website builder", logo: "https://cdn.simpleicons.org/squarespace/111111", accentColor: "#111111" },
+  { name: "Squarespace", tagline: "All-in-one website builder", logo: squarespaceLogo, accentColor: "#111111" },
   { name: "Custom API", tagline: "Bring your own stack", icon: Code2, accentColor: "#4C8DFF" },
 ];
 
@@ -190,6 +195,8 @@ function FieldInfo({ title, children }: { title: string; children: React.ReactNo
 }
 
 function LogoTile({ src, alt, size = 14 }: { src: string; alt: string; size?: number }) {
+  // A logo that fails to load shows the platform initial, never broken-image alt text.
+  const [failed, setFailed] = useState(false);
   return (
     <div
       className={cn(
@@ -197,7 +204,11 @@ function LogoTile({ src, alt, size = 14 }: { src: string; alt: string; size?: nu
         size === 14 ? "h-14 w-14 p-2.5" : "h-10 w-10 p-2",
       )}
     >
-      <img src={src} alt={alt} className="h-full w-full object-contain" />
+      {failed ? (
+        <span aria-hidden={alt ? undefined : true} className="text-lg font-semibold text-slate-700">{alt ? alt.charAt(0) : ""}</span>
+      ) : (
+        <img src={src} alt={alt} className="h-full w-full object-contain" onError={() => setFailed(true)} />
+      )}
     </div>
   );
 }
@@ -959,7 +970,7 @@ export default function Integrations() {
       <Dialog open={shopifyModalOpen} onOpenChange={setShopifyModalOpen}>
         <DialogContent className="max-w-[400px] rounded-2xl border-border bg-bg text-t1" aria-describedby="shopify-domain-description">
           <div className="flex items-center gap-3 pr-8">
-            <LogoTile src="https://cdn.simpleicons.org/shopify/5C8F4D" alt="" size={10} />
+            <LogoTile src={shopifyLogo} alt="" size={10} />
             <div><DialogTitle>Connect Shopify</DialogTitle><DialogDescription id="shopify-domain-description">Enter your store domain. You’ll review access on Shopify before connecting.</DialogDescription></div>
           </div>
           <form onSubmit={handleShopifySubmit} className="space-y-4">

@@ -17,6 +17,7 @@ const {
   recordDegraded,
 } = require('./syncDomainState');
 const { shopifyGraphql } = require('./shopifyGraphql');
+const { bulkUpsert, supportsBulk, INVENTORY_ITEM_SPEC, INVENTORY_LEVEL_SPEC } = require('./bulkUpsert');
 
 const PAGE_SIZE = 100;
 const MAX_ITEM_PAGES = 200; // 20k inventory items; exceeding this is a loud failure
@@ -271,25 +272,32 @@ async function syncInventory(store, db = prisma) {
   // Bounded parallelism (default 4, under the Prisma pool): one-at-a-time
   // round trips made a 3,000-item catalogue take ~50 minutes, which kept every
   // freshness window permanently stale.
-  const { forEachLimited, WRITE_CONCURRENCY } = require('./productSync');
-  await forEachLimited(itemRows, WRITE_CONCURRENCY, async (row) => {
-    await db.inventory_items.upsert({
-      where: { store_id_external_id: { store_id: row.store_id, external_id: row.external_id } },
-      update: row,
-      create: row,
+  // Set-based writes when the client supports them: hundreds of rows per round
+  // trip, so a full inventory pass no longer holds the shared pool for minutes.
+  if (supportsBulk(db)) {
+    await bulkUpsert(db, INVENTORY_ITEM_SPEC, itemRows);
+    await bulkUpsert(db, INVENTORY_LEVEL_SPEC, levelRows);
+  } else {
+    const { forEachLimited, WRITE_CONCURRENCY } = require('./productSync');
+    await forEachLimited(itemRows, WRITE_CONCURRENCY, async (row) => {
+      await db.inventory_items.upsert({
+        where: { store_id_external_id: { store_id: row.store_id, external_id: row.external_id } },
+        update: row,
+        create: row,
+      });
     });
-  });
-  await forEachLimited(levelRows, WRITE_CONCURRENCY, async (row) => {
-    await db.inventory_levels.upsert({
-      where: { store_id_inventory_item_external_id_location_external_id: {
-        store_id: row.store_id,
-        inventory_item_external_id: row.inventory_item_external_id,
-        location_external_id: row.location_external_id,
-      } },
-      update: { quantities: row.quantities, synced_at: row.synced_at },
-      create: row,
+    await forEachLimited(levelRows, WRITE_CONCURRENCY, async (row) => {
+      await db.inventory_levels.upsert({
+        where: { store_id_inventory_item_external_id_location_external_id: {
+          store_id: row.store_id,
+          inventory_item_external_id: row.inventory_item_external_id,
+          location_external_id: row.location_external_id,
+        } },
+        update: { quantities: row.quantities, synced_at: row.synced_at },
+        create: row,
+      });
     });
-  });
+  }
 
   let deletedItems = 0;
   let deletedLevels = 0;

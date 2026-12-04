@@ -89,7 +89,10 @@ const ERROR_CODE_LANGUAGE: Record<string, ResourceLanguage> = {
 export function resourceLanguage(state: string, errorCode?: string | null): ResourceLanguage {
   const code = String(errorCode || "").toUpperCase();
   const normalized = String(state || "").toLowerCase();
-  if (code && normalized !== "ok" && normalized !== "succeeded") {
+  // A recorded error code describes the previous attempt. Once the resource is
+  // available or a new attempt is running, the current state wins.
+  const current = ["ok", "succeeded", "running", "refreshing", "synchronizing", "in_progress", "scheduled", "queued"].includes(normalized);
+  if (code && !current) {
     if (ERROR_CODE_LANGUAGE[code]) return ERROR_CODE_LANGUAGE[code];
     if (/NOT_GRANTED|ACCESS_DENIED|MISSING_SCOPE|SCOPE_REQUIRED/.test(code)) return { label: "Permission not granted", explanation: "Shopify has not granted access to this information. Reconnect the store to approve it.", tone: "negative" };
     if (/THROTTL|RATE_LIMIT/.test(code)) return { label: "Retrying automatically", explanation: "Shopify asked Revluma to slow down. The retrieval is retried automatically.", tone: "warning" };

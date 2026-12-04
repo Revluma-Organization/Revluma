@@ -66,6 +66,7 @@ describe("resourceLanguage", () => {
     expect(resourceLanguage("failed", "RESOURCE_RESPONSE_TOO_LARGE").label).toBe("Too large to retrieve");
     expect(resourceLanguage("blocked_by_auth_or_unsupported", "SHOPIFY_CUSTOMERS_ACCESS_DENIED").label).toBe("Permission not granted");
     expect(resourceLanguage("ok", "SYNC_INTERRUPTED").label).toBe("Connected");
+    expect(resourceLanguage("running", "SYNC_INTERRUPTED").label, "a new attempt outranks the previous error").toBe("Synchronizing");
     expect(resourceLanguage("unknown").label).toBe("Not yet verified");
   });
 });
