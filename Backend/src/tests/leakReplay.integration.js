@@ -10,8 +10,10 @@
 // leak; recorded-mode scoring and the persisted precision ledger; a false
 // positive on a store whose data rules the leak out; a failing probe is
 // isolated by its savepoint; evaluate mode runs the real detectors inside
-// the read-only snapshot (proving they never write); the scheduled job runs
-// both modes once per gap and prunes old runs.
+// the read-only snapshot (proving they never write); the scheduled job picks
+// active stores and stores mid-sync after a completed sync, runs both modes
+// once per gap and prunes old runs; and the snapshot opens correctly through a
+// pgbouncer-mode client, as production connects through Supavisor.
 
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
@@ -45,6 +47,9 @@ async function main() {
   const orgId = randomUUID();
   const storeId = randomUUID();
   const cleanStoreId = randomUUID();
+  const syncingStoreId = randomUUID();
+  const neverSyncedStoreId = randomUUID();
+  const allStoreIds = [storeId, cleanStoreId, syncingStoreId, neverSyncedStoreId];
   const customerIds = Array.from({ length: 12 }, () => randomUUID());
   const findingIds = [];
 
@@ -68,6 +73,9 @@ async function main() {
       data: [
         { id: storeId, organization_id: orgId, platform: 'shopify', shop_domain: `leak-rc-${suffix}.myshopify.com`, status: 'active', last_synced_at: NOW },
         { id: cleanStoreId, organization_id: orgId, platform: 'shopify', shop_domain: `leak-rc-clean-${suffix}.myshopify.com`, status: 'inactive' },
+        // Mid-sync after an earlier completed sync: graded. Mid first sync: not.
+        { id: syncingStoreId, organization_id: orgId, platform: 'shopify', shop_domain: `leak-rc-syncing-${suffix}.myshopify.com`, status: 'syncing', last_synced_at: NOW },
+        { id: neverSyncedStoreId, organization_id: orgId, platform: 'shopify', shop_domain: `leak-rc-first-${suffix}.myshopify.com`, status: 'syncing' },
       ],
     });
     await prisma.customers.createMany({
@@ -178,8 +186,16 @@ async function main() {
         data: { store_id: storeId, mode: 'recorded', trigger: 'scheduled', status: 'completed', as_of: new Date(NOW.getTime() - 200 * DAY), probe_set_version: 1, created_at: new Date(NOW.getTime() - 200 * DAY) },
         select: { id: true },
       });
-      const ours = (replay) => (prisma2, args) => (args.storeId === storeId ? replay(prisma2, args) : Promise.resolve({ skipped: true }));
+      const selected = new Set();
+      const ours = (replay) => (prisma2, args) => {
+        selected.add(args.storeId);
+        return args.storeId === storeId ? replay(prisma2, args) : Promise.resolve({ skipped: true });
+      };
       const first = await runScheduledReplays(prisma, { now: NOW, replay: ours(runReplay) });
+      assert.ok(selected.has(storeId), 'active store is graded');
+      assert.ok(selected.has(syncingStoreId), 'a store mid-sync after a completed sync is graded');
+      assert.ok(!selected.has(cleanStoreId), 'inactive store is not graded');
+      assert.ok(!selected.has(neverSyncedStoreId), 'a store in its first sync is not graded');
       assert.ok(first.pruned >= 1);
       assert.equal(await prisma.leak_replay_runs.count({ where: { id: old.id } }), 0);
       const scheduled = await prisma.leak_replay_runs.findMany({ where: { store_id: storeId, trigger: 'scheduled' }, select: { mode: true, status: true } });
@@ -188,14 +204,39 @@ async function main() {
       assert.equal(await prisma.leak_replay_runs.count({ where: { store_id: storeId, trigger: 'scheduled' } }), 2, 'second tick inside the gap is skipped');
       assert.equal(await prisma.leak_replay_runs.count({ where: { store_id: cleanStoreId, trigger: 'scheduled' } }), 0, 'inactive stores are not replayed');
     });
+
+    await record('behind a pooler (pgbouncer=true) the snapshot opens repeatable-read and read-only', async () => {
+      // Production reaches PostgreSQL through Supavisor with pgbouncer=true.
+      // In that mode Prisma sends DEALLOCATE ALL right after BEGIN, which takes
+      // a snapshot, so a raw SET TRANSACTION ISOLATION LEVEL then fails with
+      // SQLSTATE 25001. The first production replay failed exactly so.
+      const { PrismaClient } = require('@prisma/client');
+      const pooled = new PrismaClient({ datasourceUrl: `${url}${url.includes('?') ? '&' : '?'}pgbouncer=true` });
+      try {
+        // Control: this client really reproduces the pooler's statement order.
+        await assert.rejects(
+          pooled.$transaction(async (tx) => { await tx.$executeRawUnsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ'); }),
+          (error) => error?.code === 'P2010' && (error?.meta?.code === '25001' || /25001/.test(String(error?.message))),
+          'raw isolation change after DEALLOCATE ALL must fail with 25001',
+        );
+        const replay = await runReplay(pooled, { storeId, asOf: AS_OF, mode: 'evaluate', trigger: 'test', now: () => NOW });
+        const run = await pooled.leak_replay_runs.findUnique({ where: { id: replay.run_id } });
+        assert.equal(run.status, 'completed', `run ${run.status} ${run.error_code || ''}`);
+        assert.deepEqual(replay.summary.transaction, { isolation: 'repeatable read', read_only: true });
+        assert.equal(replay.summary.failed_probes, 0);
+        assert.equal(replay.summary.present_leaks, LEAK_PROBES.length);
+      } finally {
+        await pooled.$disconnect().catch(() => {});
+      }
+    });
   } finally {
-    await prisma.leak_replay_runs.deleteMany({ where: { store_id: { in: [storeId, cleanStoreId] } } });
+    await prisma.leak_replay_runs.deleteMany({ where: { store_id: { in: allStoreIds } } });
     await prisma.intelligence_findings.deleteMany({ where: { id: { in: findingIds } } });
     for (const table of Object.keys(fixture.tables).reverse()) {
       await prisma[table].deleteMany({ where: { store_id: { in: [storeId, cleanStoreId] } } });
     }
     await prisma.customers.deleteMany({ where: { store_id: storeId } });
-    await prisma.stores.deleteMany({ where: { id: { in: [storeId, cleanStoreId] } } });
+    await prisma.stores.deleteMany({ where: { id: { in: allStoreIds } } });
     await prisma.organizations.deleteMany({ where: { id: orgId } });
     await prisma.users.deleteMany({ where: { id: userId } });
   }

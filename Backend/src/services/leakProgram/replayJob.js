@@ -12,12 +12,19 @@ const { runReplay, MODES, TRIGGERS } = require('./replayHarness');
 const MIN_GAP_MS = 20 * 60 * 60 * 1000;
 const RETENTION_DAYS = 180;
 const MAX_STORES = 200;
+function scheduledStoreFilter() {
+  return { OR: [{ status: 'active' }, { status: 'syncing', last_synced_at: { not: null } }] };
+}
 
 async function runScheduledReplays(prisma, { now = new Date(), logger = null, replay = runReplay } = {}) {
-  // 'active' only: a store that is 'syncing' has tables in flux, and without
-  // a completed run it is simply picked up on the next tick.
+  // Connected stores with data: 'active', or 'syncing' after at least one
+  // completed sync. A full sync can run longer than the 15-minute sync cadence,
+  // so a busy store is 'syncing' most of the time and an active-only filter
+  // would skip it at nearly every tick. The replay reads one REPEATABLE READ
+  // snapshot, so a sync in progress cannot make it inconsistent. A store that
+  // has never completed a sync has nothing to grade yet.
   const stores = await prisma.stores.findMany({
-    where: { status: 'active' },
+    where: scheduledStoreFilter(),
     select: { id: true },
     orderBy: { id: 'asc' },
     take: MAX_STORES,
@@ -46,4 +53,4 @@ async function runScheduledReplays(prisma, { now = new Date(), logger = null, re
   return result;
 }
 
-module.exports = { runScheduledReplays, MIN_GAP_MS, RETENTION_DAYS };
+module.exports = { runScheduledReplays, MIN_GAP_MS, RETENTION_DAYS, scheduledStoreFilter };

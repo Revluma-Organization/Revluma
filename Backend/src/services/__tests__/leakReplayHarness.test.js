@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MODES, TRIGGERS, PROBE_STATUS, CLASSIFICATION, DETECTION,
-  runReplay, runProbes, scoreReplay, buildLedgerRows, normalizeProbeRow, normalizeFinding, findingMoney, jsonSafe,
+  runReplay, runProbes, scoreReplay, buildLedgerRows, normalizeProbeRow, normalizeFinding, findingMoney, jsonSafe, errorCodeOf,
 } = require('../leakProgram/replayHarness');
 const { runScheduledReplays } = require('../leakProgram/replayJob');
 const { listProbes, getProbe, KNOWN_FINDING_TYPES, PROBE_SET_VERSION } = require('../leakProgram/groundTruthProbes');
@@ -196,11 +196,12 @@ test('buildLedgerRows adds a row for a finding type outside the known list', () 
 
 // ------------------------------------------------------------- probe running
 
-function probeDb(rowsById, calls = []) {
+function probeDb(rowsById, calls = [], txMode = { isolation: 'repeatable read', read_only: 'on' }) {
   return {
     calls,
     async $executeRawUnsafe(sql) { calls.push(sql); return 0; },
     async $queryRawUnsafe(sql, storeId, asOf) {
+      if (/current_setting\('transaction_isolation'\)/.test(sql)) { calls.push('TRANSACTION MODE'); return [txMode]; }
       calls.push({ sql, storeId, asOf });
       const probe = listProbes().find((p) => p.sql === sql);
       const rows = rowsById[probe.id];
@@ -236,9 +237,9 @@ test('runProbes rejects invalid input before touching the database', async () =>
 
 // ---------------------------------------------------------------- runReplay
 
-function replayPrisma({ store = { id: STORE, organization_id: ORG }, probeRows = {}, recorded = [], feedback = [] } = {}) {
+function replayPrisma({ store = { id: STORE, organization_id: ORG }, probeRows = {}, recorded = [], feedback = [], txMode, txStartError = null } = {}) {
   const log = { executed: [], runsCreated: [], runsUpdated: [], ledger: [], findingsWhere: null, transactions: 0, txOptions: null };
-  const base = probeDb(probeRows, log.executed);
+  const base = probeDb(probeRows, log.executed, txMode);
   const client = {
     ...base,
     stores: { findUnique: async ({ where }) => (where.id === store?.id ? store : null) },
@@ -253,6 +254,7 @@ function replayPrisma({ store = { id: STORE, organization_id: ORG }, probeRows =
       log.transactions += 1;
       if (Array.isArray(arg)) return Promise.all(arg);
       log.txOptions = options;
+      if (txStartError) throw txStartError;
       return arg(client);
     },
   };
@@ -264,13 +266,17 @@ test('runReplay evaluate mode: read-only snapshot, store filter, persisted run a
   let evaluatedWith = null;
   const evaluate = async (db, organizationId, options) => {
     evaluatedWith = { organizationId, now: options.now };
-    assert.equal(log.executed[0], 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY', 'read-only before any read');
+    assert.deepEqual(log.executed.slice(0, 2), ['SET TRANSACTION READ ONLY', 'TRANSACTION MODE'], 'read-only and verified before any read');
     return { findings: [finding('inventory_stockouts'), finding('inventory_stockouts', {}, OTHER_STORE)] };
   };
   const out = await runReplay(prisma, { storeId: STORE, asOf: NOW, mode: MODES.EVALUATE, trigger: TRIGGERS.TEST, evaluate, now: () => NOW });
   assert.deepEqual(evaluatedWith, { organizationId: ORG, now: NOW });
-  assert.equal(log.executed[0], 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  assert.equal(log.executed[0], 'SET TRANSACTION READ ONLY');
+  assert.ok(!log.executed.some((c) => typeof c === 'string' && /ISOLATION LEVEL/i.test(c)),
+    'isolation is never set with raw SQL: behind the pooler it would follow DEALLOCATE ALL and fail with 25001');
+  assert.equal(log.txOptions.isolationLevel, 'RepeatableRead');
   assert.ok(log.txOptions.timeout >= 60_000);
+  assert.deepEqual(out.summary.transaction, { isolation: 'repeatable read', read_only: true });
   assert.equal(out.run_id, 'run-1');
   assert.equal(out.findings.length, 1, "another store's finding is not graded");
   assert.equal(out.summary.detected_full, 1);
@@ -344,7 +350,12 @@ test('runScheduledReplays runs both modes per active store, skips recent runs an
   const calls = [];
   let pruneWhere = null;
   const prisma = {
-    stores: { findMany: async (args) => { assert.deepEqual(args.where, { status: 'active' }); return [{ id: STORE }, { id: OTHER_STORE }]; } },
+    stores: {
+      findMany: async (args) => {
+        assert.deepEqual(args.where, { OR: [{ status: 'active' }, { status: 'syncing', last_synced_at: { not: null } }] });
+        return [{ id: STORE }, { id: OTHER_STORE }];
+      },
+    },
     leak_replay_runs: {
       findFirst: async ({ where }) => (where.store_id === OTHER_STORE && where.mode === 'recorded' ? { id: 'recent' } : null),
       deleteMany: async ({ where }) => { pruneWhere = where; return { count: 4 }; },
@@ -361,4 +372,43 @@ test('runScheduledReplays runs both modes per active store, skips recent runs an
   assert.deepEqual(out, { stores: 2, completed: 2, skipped: 1, failed: 1, pruned: 4 });
   assert.equal(warnings[0][1].error_type, 'P1001');
   assert.equal(pruneWhere.created_at.lt.toISOString(), '2026-06-07T15:30:00.000Z');
+});
+
+// ------------------------------------------------ snapshot opening and errors
+
+test('runReplay refuses to read when the snapshot is not repeatable-read and read-only', async () => {
+  for (const txMode of [{ isolation: 'read committed', read_only: 'on' }, { isolation: 'repeatable read', read_only: 'off' }]) {
+    const { prisma, log } = replayPrisma({ txMode });
+    const evaluate = async () => { throw new Error('must not evaluate without a verified snapshot'); };
+    await assert.rejects(runReplay(prisma, { storeId: STORE, asOf: NOW, evaluate, now: () => NOW }), { code: 'SNAPSHOT_NOT_ISOLATED' });
+    assert.ok(!log.executed.some((c) => typeof c === 'object'), 'no probe ran');
+    const update = log.runsUpdated[0];
+    assert.equal(update.data.status, 'failed');
+    assert.equal(update.data.error_code, 'SNAPSHOT_NOT_ISOLATED');
+    assert.equal(update.data.summary.failed_stage, 'snapshot');
+  }
+});
+
+test('a failed raw statement is recorded with its SQLSTATE and stage, never its message', async () => {
+  const pooled = Object.assign(new Error('Raw query failed. Code: `25001`. Message: `secret value`'), { code: 'P2010', meta: { code: '25001', message: 'secret value' } });
+  const { prisma, log } = replayPrisma({ txStartError: pooled });
+  await assert.rejects(runReplay(prisma, { storeId: STORE, asOf: NOW, evaluate: async () => ({ findings: [] }), now: () => NOW }), { code: 'P2010' });
+  const update = log.runsUpdated[0];
+  assert.equal(update.data.error_code, 'P2010:25001');
+  assert.deepEqual(update.data.summary, { mode: 'evaluate', as_of: NOW.toISOString(), failed_stage: 'snapshot', error_code: 'P2010:25001' });
+  assert.ok(!JSON.stringify(update.data).includes('secret value'));
+});
+
+test('errorCodeOf appends only a well-formed SQLSTATE', () => {
+  assert.equal(errorCodeOf({ code: 'P2010', meta: { code: '42P01' } }), 'P2010:42P01');
+  assert.equal(errorCodeOf({ code: 'P2010', meta: { code: 'not a state; drop table' } }), 'P2010');
+  assert.equal(errorCodeOf({ name: 'TypeError' }), 'TypeError');
+  assert.equal(errorCodeOf({}, 'PROBE_FAILED'), 'PROBE_FAILED');
+});
+
+test('a probe failure keeps its SQLSTATE in the probe result', async () => {
+  const failure = Object.assign(new Error('x'), { code: 'P2010', meta: { code: '42883' } });
+  const db = probeDb({ traffic_decline: failure });
+  const results = await runProbes(db, { storeId: STORE, asOf: NOW, savepoints: true });
+  assert.equal(results.find((r) => r.probe_id === 'traffic_decline').error_code, 'P2010:42883');
 });
