@@ -19,13 +19,22 @@ embedded = false
 [access_scopes]
 # Existing 26 read scopes + write_pixels (lets Revluma add its analytics pixel; nothing else).
 scopes = "read_analytics,read_assigned_fulfillment_orders,read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_fulfillments,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_payment_terms,read_price_rules,read_products,read_reports,read_returns,read_shipping,read_shopify_payments_accounts,read_shopify_payments_disputes,read_shopify_payments_payouts,read_themes,write_pixels"
-# The Revluma backend builds the OAuth install URL itself.
-use_legacy_install_flow = true
+# Matches the live pilot app (Dev Dashboard: "Use legacy install flow" unchecked).
+use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [
   "https://api.getrevluma.com/api/v1/shopify/callback",
   "https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback",
+]
+
+# Servers the pixel sends events to from the storefront. Not mandatory for a
+# strict-sandbox pixel, but declared so Shopify can monitor for spoofed traffic.
+# The pixel's collect URL is PIXEL_COLLECT_BASE_URL || BACKEND_URL || api.getrevluma.com.
+[network_access]
+allowed_sources = [
+  "https://api.getrevluma.com",
+  "https://revluma-backend-lqve.onrender.com",
 ]
 
 [webhooks]
