@@ -28,6 +28,14 @@ const COPY = Object.freeze({
   workspace_recovery_required: ['Workspace status needs verification', 'The saved integration state is unavailable or contradictory. Review diagnostics; no setup completion is assumed.'],
 });
 const AUTH_FAILURES = new Set(['authorization_required', 'authorization_expired', 'authorization_revoked']);
+const ACTIVE_SYNC_STATES = new Set(['running', 'queued', 'waiting_retrying', 'scheduled']);
+
+// A store that has completed a synchronization before keeps its evidence while
+// Revluma refreshes it in the background. A routine refresh must never be
+// presented as "initial synchronization" or take the workspace away.
+function refreshingOverEvidence(item) {
+  return ACTIVE_SYNC_STATES.has(item.state) && Boolean(item.last_succeeded_at) && item.freshness !== 'stale';
+}
 
 function validState(state) {
   return state && state.contract_version === 'rev-integration-state-v1' &&
@@ -45,13 +53,22 @@ function projectJourneyState(state, now = new Date()) {
   }
   const sync = state.synchronization;
   const domains = sync.domains || {};
-  const required = REQUIRED_DOMAINS.map(resource => ({ resource,
-    state: domains[resource]?.state || 'unknown',
-    last_succeeded_at: domains[resource]?.last_succeeded_at || null,
-    pagination_complete: domains[resource]?.pagination_complete === true,
-  }));
-  const requiredReady = required.every(item => item.state === 'succeeded');
-  const anyEvidence = required.some(item => item.state === 'succeeded' || item.state === 'partial');
+  const required = REQUIRED_DOMAINS.map(resource => {
+    const item = {
+      state: domains[resource]?.state || 'unknown',
+      last_succeeded_at: domains[resource]?.last_succeeded_at || null,
+      freshness: domains[resource]?.freshness || null,
+    };
+    return { resource,
+      state: refreshingOverEvidence(item) ? 'refreshing' : item.state,
+      last_succeeded_at: item.last_succeeded_at,
+      pagination_complete: domains[resource]?.pagination_complete === true,
+    };
+  });
+  const requiredReady = required.every(item => item.state === 'succeeded' || item.state === 'refreshing');
+  const anyEvidence = required.some(item => ['succeeded', 'partial', 'refreshing'].includes(item.state));
+  const previouslySynchronized = Boolean(state.store.last_synced_at);
+  const backgroundRefresh = ACTIVE_SYNC_STATES.has(sync.state) && previouslySynchronized && anyEvidence;
   const limited = state.capabilities.filter(cap => Array.isArray(cap.limited_reasons) && cap.limited_reasons.length)
     .map(cap => ({ id: String(cap.id), reasons: cap.limited_reasons.map(String) }));
   let journey;
@@ -61,7 +78,7 @@ function projectJourneyState(state, now = new Date()) {
     journey = 'authorization_required';
   } else if (['install_in_progress', 'no_credentials_recorded'].includes(state.authorization.verification)) {
     journey = 'shopify_authorization_pending';
-  } else if (['running', 'queued', 'waiting_retrying', 'scheduled'].includes(sync.state)) {
+  } else if (ACTIVE_SYNC_STATES.has(sync.state) && !backgroundRefresh) {
     journey = 'initial_sync_running';
   } else if (['failed', 'stalled', 'cancelled'].includes(sync.state) && !anyEvidence) {
     journey = 'initial_sync_failed';
@@ -75,7 +92,7 @@ function projectJourneyState(state, now = new Date()) {
     if (journey === 'shopify_authorized' && state.authorization.verified !== true) journey = 'workspace_recovery_required';
   } else if (state.coverage?.status && state.coverage.status !== 'complete') {
     journey = 'insufficient_history'; reason = 'certified_history_incomplete';
-  } else if (limited.length || state.overall_status !== 'connected') {
+  } else if (limited.length || !(state.overall_status === 'connected' || (backgroundRefresh && state.overall_status === 'synchronizing'))) {
     journey = 'capability_limited';
   } else {
     const installed = Date.parse(state.store.installed_at || '');
@@ -90,7 +107,7 @@ function projectJourneyState(state, now = new Date()) {
     can_enter_workspace: ['initial_sync_partial', 'capability_limited', 'briefing_ready', 'insufficient_history', 'returning_merchant'].includes(journey),
     required_resources: required, limited_capabilities: limited, authorization: {
       verified: state.authorization.verified === true, verification: state.authorization.verification,
-    }, synchronization: { state: sync.state, last_succeeded_at: sync.last_succeeded_at || null } };
+    }, synchronization: { state: sync.state, last_succeeded_at: sync.last_succeeded_at || null, background_refresh: backgroundRefresh } };
 }
 
 function validateJourney(journey) {

@@ -61,3 +61,20 @@ test('missing core permission asks the merchant (and only then)', () => {
   assert.equal(result.data_health.merchant_action.kind, 'grant_permission');
   assert.equal(result.setup_status, 'failed');
 });
+
+test('a scheduled refresh of a synchronized store keeps setup complete (no setup polling)', () => {
+  const rows = productionRows(RECENT()).map(row => (row.domain === 'products'
+    ? { ...row, status: 'running', last_attempted_at: new Date().toISOString() } : row));
+  const result = project({ status: 'syncing', initial_sync_status: 'running', recovery_status: 'recovering', updated_at: new Date().toISOString() }, rows);
+  assert.equal(result.sync_refreshing, true);
+  assert.equal(result.sync_status, 'complete');
+  assert.equal(result.setup_status, 'complete');
+});
+
+test('the first synchronization of a store is still reported as in progress', () => {
+  const rows = productionRows(RECENT()).map(row => (row.domain === 'products'
+    ? { ...row, status: 'running', last_succeeded_at: null, last_attempted_at: new Date().toISOString() } : row));
+  const result = project({ status: 'syncing', initial_sync_status: 'running', recovery_status: 'recovering', last_synced_at: null, updated_at: new Date().toISOString() }, rows);
+  assert.equal(result.sync_refreshing, false);
+  assert.equal(result.setup_status, 'in_progress');
+});

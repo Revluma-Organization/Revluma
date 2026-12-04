@@ -108,6 +108,8 @@ interface ConnectedStore {
   webhook_details?: WebhookDetail[] | null;
   last_synced_at: string | null;
   sync_status?: "pending" | "in_progress" | "complete" | "complete_with_limitations" | "partial" | "failed";
+  // A scheduled refresh of an already synchronized store (setup stays complete).
+  sync_refreshing?: boolean;
   // Server-evaluated data health — the same source of truth Rev answers from.
   data_health?: DataHealthSummary | null;
   monitoring_mode?: "disconnected" | "webhook_and_sync" | "sync_only_limited" | "awaiting_verified_sync";
@@ -199,6 +201,12 @@ function LogoTile({ src, alt, size = 14 }: { src: string; alt: string; size?: nu
   );
 }
 
+// The store list must answer quickly or fail visibly: a spinner is never shown
+// for longer than this. Background refreshes while setup is running are spaced
+// out and never overlap, so a slow answer cannot be cancelled by the next poll.
+const STORE_LIST_TIMEOUT_MS = 15_000;
+const SETUP_POLL_INTERVAL_MS = 5_000;
+
 export default function Integrations() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -220,6 +228,9 @@ export default function Integrations() {
   const storeRequestRef = useRef(0);
   const storeAbortRef = useRef<AbortController | null>(null);
   const mountedRef = useRef(true);
+  // True once a store list has been shown; later refreshes update it silently.
+  const storesLoadedRef = useRef(false);
+  const storeRequestInFlightRef = useRef(false);
 
   // Connect success/failure feedback
   const [statusCard, setStatusCard] = useState<{
@@ -251,7 +262,14 @@ export default function Integrations() {
   // callback check never reports "could not be verified" just because the list
   // was refreshed underneath it.
   const latestStatusesRef = useRef<Promise<ConnectedStore[] | null> | null>(null);
-  const fetchStatuses = useCallback((): Promise<ConnectedStore[] | null> => {
+  const fetchStatuses = useCallback((options: { background?: boolean } = {}): Promise<ConnectedStore[] | null> => {
+    const background = options.background === true;
+    // A background refresh never cancels a request that is still running; it
+    // waits for that answer instead. Cancelling it every poll meant a response
+    // slower than the poll interval could never arrive.
+    if (background && storeRequestInFlightRef.current && latestStatusesRef.current) {
+      return latestStatusesRef.current;
+    }
     const request = ++storeRequestRef.current;
     storeAbortRef.current?.abort();
     const controller = new AbortController();
@@ -260,10 +278,13 @@ export default function Integrations() {
       const latest = latestStatusesRef.current;
       return mountedRef.current && latest && latest !== promise ? latest : null;
     };
+    storeRequestInFlightRef.current = true;
     const promise = (async (): Promise<ConnectedStore[] | null> => {
-      setLoading(true);
+      // Only the first load shows a loading state. Afterwards the last verified
+      // list stays on screen while it is refreshed.
+      if (!storesLoadedRef.current) setLoading(true);
       try {
-        const res = await api.get<{ success: boolean; data: { stores: ConnectedStore[] } }>("/stores", undefined, { signal: controller.signal });
+        const res = await api.get<{ success: boolean; data: { stores: ConnectedStore[] } }>("/stores", undefined, { signal: controller.signal, timeoutMs: STORE_LIST_TIMEOUT_MS });
         const stores = res.data?.data?.stores?.filter(store => store.platform === "shopify");
         if (request !== storeRequestRef.current || controller.signal.aborted || !mountedRef.current) return superseded();
         if (res.data?.success !== true || !Array.isArray(stores)) {
@@ -271,16 +292,22 @@ export default function Integrations() {
         }
         setStores(stores);
         setStoreLoadError(false);
+        storesLoadedRef.current = true;
         return stores;
       } catch (error) {
         if (request !== storeRequestRef.current || controller.signal.aborted || !mountedRef.current) return superseded();
         const status = typeof error === "object" && error !== null && "status" in error
           ? (error as { status?: unknown }).status : undefined;
-        console.error("Failed to fetch store statuses", { status });
-        setStoreLoadError(true);
+        console.error("Failed to fetch store statuses", { status, background });
+        // A failed background refresh keeps the last verified list on screen;
+        // the next refresh tries again. Only a missing list is an error state.
+        if (!(background && storesLoadedRef.current)) setStoreLoadError(true);
         return null;
       } finally {
-        if (request === storeRequestRef.current && mountedRef.current) setLoading(false);
+        if (request === storeRequestRef.current) {
+          storeRequestInFlightRef.current = false;
+          if (mountedRef.current) setLoading(false);
+        }
       }
     })();
     latestStatusesRef.current = promise;
@@ -289,6 +316,8 @@ export default function Integrations() {
 
   useEffect(() => {
     mountedRef.current = true;
+    storesLoadedRef.current = false;
+    storeRequestInFlightRef.current = false;
     setStores([]);
     setStoreLoadError(false);
     return () => {
@@ -405,14 +434,15 @@ export default function Integrations() {
   }, [fetchStatuses, refetchStates, searchParams, setSearchParams, showStatusCard]);
 
   const shopifySetupInProgress = stores.some((store) => store.platform === "shopify" && (store.connection_state === "reconnecting" || (store.connection_status === "connected" && (store.setup_status === "in_progress" || store.setup_status === "webhooks_pending" || store.setup_status === "pending" || store.setup_status === "recovering"))));
+  // While a first-time setup is genuinely running, refresh the list in the
+  // background. Canonical states poll themselves (useIntegrationStates).
   useEffect(() => {
     if (!shopifySetupInProgress) return;
     const intervalId = window.setInterval(() => {
-      void fetchStatuses();
-      void refetchStates();
-    }, 2000);
+      void fetchStatuses({ background: true });
+    }, SETUP_POLL_INTERVAL_MS);
     return () => window.clearInterval(intervalId);
-  }, [shopifySetupInProgress, fetchStatuses, refetchStates]);
+  }, [shopifySetupInProgress, fetchStatuses]);
 
   async function handleRetryStoreSetup(storeId: string) {
     if (retryingStoreIds.includes(storeId)) return;
@@ -737,7 +767,7 @@ export default function Integrations() {
                               <p className="mt-1 text-xs opacity-80">Reason: {store.diagnostic.reason_code}. {store.diagnostic.reconnect_eligible ? "Merchant reconnect is available." : store.diagnostic.retry_eligible ? "A bounded retry is available." : "No automatic recovery is claimed."}</p>
                             </div>
                           )}
-                          <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">{setupDone ? "Your store is connected, all required webhooks are registered, and initial synchronization is complete." : permissionAction ? `Rev needs read access to ${(permissionAction.capabilities ?? []).map(capabilityLabel).join(", ")}. Revluma asks Shopify only for what is missing and resumes automatically after you approve.` : recovering ? "Shopify did not return some data on the last attempt. Revluma is retrying automatically. Nothing is needed from you, and Rev's answers say which data is affected." : isRetrying ? "Connecting your store and configuring its webhook subscriptions." : store.setup_status === "failed" || failedCount > 0 ? "Webhook registration or initial synchronization needs attention." : "Store setup is in progress or awaiting verification."}</p>
+                          <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">{setupDone ? `Your store is connected, all required webhooks are registered, and initial synchronization is complete.${store.sync_refreshing ? " Revluma is refreshing your store data in the background; everything already retrieved stays available." : ""}` : permissionAction ? `Rev needs read access to ${(permissionAction.capabilities ?? []).map(capabilityLabel).join(", ")}. Revluma asks Shopify only for what is missing and resumes automatically after you approve.` : recovering ? "Shopify did not return some data on the last attempt. Revluma is retrying automatically. Nothing is needed from you, and Rev's answers say which data is affected." : isRetrying ? "Connecting your store and configuring its webhook subscriptions." : store.setup_status === "failed" || failedCount > 0 ? "Webhook registration or initial synchronization needs attention." : "Store setup is in progress or awaiting verification."}</p>
                           {setupDone && store.sync_status === "complete_with_limitations" && (health?.limitations?.length ?? 0) > 0 && (
                             <details className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-600 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-300">
                               <summary className="cursor-pointer font-medium">Data Rev can't use yet ({health?.limitations?.length})</summary>

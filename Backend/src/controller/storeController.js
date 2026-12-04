@@ -63,7 +63,15 @@ function responseStore(store, registrations, deliveries, syncRows, events, extra
   // data_health; they are not a sync failure and must not raise a failure
   // banner (unavailable data ≠ failed sync).
   const coreComplete = dataHealth && dataHealth.core_state === 'complete' && !dataHealth.merchant_action;
-  const syncStatus = recordedSync === 'partial' && coreComplete ? 'complete_with_limitations' : recordedSync;
+  // Every scheduled sync rewrites initial_sync_status to "running". For a store
+  // that has completed a sync before and whose core evidence is still current,
+  // that is a background refresh, not setup: setup stays complete and the
+  // refresh is reported separately, so the Integrations page never falls back
+  // into a setup/polling state every time Revluma refreshes the store.
+  const syncRefreshing = recordedSync === 'in_progress' && Boolean(store.last_synced_at)
+    && dataHealth?.core_state === 'complete';
+  const syncStatus = syncRefreshing ? 'complete'
+    : recordedSync === 'partial' && coreComplete ? 'complete_with_limitations' : recordedSync;
   // Revluma retries failed core resources itself. While that recovery is
   // genuinely scheduled (store backoff or resource retries, no exhausted
   // dead letter) the setup is "recovering", not "needs your attention".
@@ -82,6 +90,7 @@ function responseStore(store, registrations, deliveries, syncRows, events, extra
     diagnostic: diagnostics.diagnostic,
     diagnostics,
     sync_status: syncStatus,
+    sync_refreshing: syncRefreshing,
     sync_limitations: dataHealth ? dataHealth.limitations : [],
     data_health: dataHealth,
     authorization_requests: (extras.pendingRequests || []).map(row => (row.capability_label ? row : publicRequest(row))),

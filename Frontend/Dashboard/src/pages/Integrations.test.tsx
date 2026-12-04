@@ -333,3 +333,86 @@ describe('Arriving from a Shopify install link', () => {
     expect(document.getElementById('shopify-domain')).toBeNull();
   });
 });
+
+describe('Integrations page stays responsive while a store is being set up', () => {
+  const settingUpStore = { ...connectedStore, setup_status: 'in_progress', sync_status: 'in_progress' };
+
+  beforeEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('bounds the store list request so a spinner can never run forever', async () => {
+    const spy = mockApi({ stores: [connectedStore], states: [canonicalState('connected')] });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    await screen.findByText('1 Shopify store connected');
+    const storeCall = spy.mock.calls.find(([url]) => url === '/stores');
+    expect(storeCall?.[2]).toMatchObject({ timeoutMs: 15_000 });
+  });
+
+  it('a slow background refresh is never cancelled by the next poll and never brings back "Checking status"', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let slow = false;
+    let storeCalls = 0;
+    let resolveSlow: ((value: unknown) => void) | null = null;
+    const slowSignals: (AbortSignal | undefined)[] = [];
+    vi.spyOn(api, 'get').mockImplementation((url: string, _params?: unknown, options?: { signal?: AbortSignal }) => {
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse([canonicalState('synchronizing')]));
+      storeCalls += 1;
+      if (!slow) return Promise.resolve(storesResponse([settingUpStore]));
+      slowSignals.push(options?.signal);
+      // Every later answer is slower than the poll interval.
+      return new Promise((resolve) => { resolveSlow = resolve; }) as never;
+    });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    await screen.findByText('1 Shopify store connected');
+    await vi.advanceTimersByTimeAsync(100);
+    slow = true;
+    const baseline = storeCalls;
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(storeCalls).toBe(baseline + 1);
+    // Two more poll ticks while the slow answer is still outstanding.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(storeCalls).toBe(baseline + 1);
+    expect(slowSignals[0]?.aborted).toBe(false);
+    expect(screen.queryByText('Checking status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading saved connection…')).not.toBeInTheDocument();
+    expect(screen.getByText('1 Shopify store connected')).toBeInTheDocument();
+
+    resolveSlow!(storesResponse([connectedStore]));
+    expect(await screen.findByText('Your store is ready!')).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('a failed background refresh keeps the last verified list on screen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let failing = false;
+    let storeCalls = 0;
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse([canonicalState('synchronizing')]));
+      storeCalls += 1;
+      return failing ? Promise.reject(new Error('timeout')) : Promise.resolve(storesResponse([settingUpStore]));
+    });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    await screen.findByText('1 Shopify store connected');
+    await vi.advanceTimersByTimeAsync(100);
+    failing = true;
+    const baseline = storeCalls;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(storeCalls).toBe(baseline + 1);
+    expect(screen.queryByText('Saved connections unavailable')).not.toBeInTheDocument();
+    expect(screen.getByText('1 Shopify store connected')).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it('a background refresh of a synchronized store does not start setup polling', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const spy = mockApi({ stores: [{ ...connectedStore, sync_refreshing: true }], states: [canonicalState('synchronizing')] });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    expect(await screen.findByText(/refreshing your store data in the background/)).toBeInTheDocument();
+    const before = spy.mock.calls.filter(([url]) => url === '/stores').length;
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(spy.mock.calls.filter(([url]) => url === '/stores').length).toBe(before);
+    vi.useRealTimers();
+  });
+});
