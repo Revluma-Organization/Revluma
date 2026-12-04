@@ -130,6 +130,17 @@ export default {
         "accordion-down": { from: { height: "0" }, to: { height: "var(--radix-accordion-content-height)" } },
         "accordion-up":   { from: { height: "var(--radix-accordion-content-height)" }, to: { height: "0" } },
         "fade-up":        { from: { opacity: "0", transform: "translateY(8px)" }, to: { opacity: "1", transform: "translateY(0)" } },
+        // Ring entrance: each arc starts rotated a full turn back and sweeps
+        // forward into place, so the donut resolves clockwise around the hub.
+        //
+        // This animates `stroke-dashoffset`, NOT `stroke-dasharray`. An
+        // earlier version animated the dash array and tried to end at
+        // `inherit` — that is not a valid interpolation target, so the browser
+        // dropped the animation and the computed dash became `none`, which
+        // rendered the whole ring as one flat track. The offset approach
+        // leaves the per-slice dash geometry untouched (it is set inline) and
+        // only slides it, which is what the sweep actually is.
+        "ring-draw":      { from: { strokeDashoffset: "var(--ring-circumference)" } },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
