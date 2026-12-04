@@ -60,7 +60,6 @@ export function EvidenceCoverageCard({
   const tiles = resolveCoverageTiles(data, now);
   const verified = tiles.filter((tile) => tile.verified).length;
   const total = tiles.length;
-  const complete = total > 0 && verified === total;
 
   return (
     <section
@@ -73,47 +72,42 @@ export function EvidenceCoverageCard({
           id="evidence-coverage-card-heading"
           className="font-display text-[15px] font-bold leading-6 tracking-[-0.02em] text-dc-on-surface"
         >
-          Evidence coverage
+          Source freshness
         </h2>
-        {total > 0 ? (
-          <span
-            data-coverage-pill
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium tabular-nums",
-              complete
-                ? "bg-dc-success-container/70 text-dc-on-success-container"
-                : "bg-dc-warning-container/70 text-dc-on-warning-container",
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "h-1.5 w-1.5 rounded-full",
-                complete ? "bg-dc-success" : "bg-dc-warning",
-              )}
-            />
-            {verified} / {total} verified
-          </span>
-        ) : (
-          <span className="text-[11.5px] text-dc-on-surface-variant">No sources reported</span>
-        )}
+        {/* A ratio, never a percentage: "1 / 1 verified", not "100%".
+            Coverage of a handful of sources reads honestly as a fraction. */}
+        <span className="text-[11.5px] tabular-nums text-dc-on-surface-variant">
+          {total > 0 ? `${verified} / ${total} verified` : "No sources reported"}
+        </span>
       </div>
 
       {total > 0 ? (
-        <ul className="grid grid-cols-1 gap-2 px-5 pb-4 pt-3 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-x-5 px-5 pb-4 pt-2 sm:grid-cols-2">
           {tiles.map((tile) => (
             <li
               key={tile.id}
-              className="flex items-center justify-between gap-3 rounded-md border border-dc-outline-variant bg-dc-surface-low/60 px-3 py-2"
+              className="flex min-w-0 items-center gap-2 border-b border-dc-surface-high py-1.5 last:border-b-0"
             >
-              <span className="min-w-0 truncate text-[12px] font-medium text-dc-on-surface">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-1.5 w-1.5 shrink-0 rounded-full",
+                  tile.verified ? "bg-dc-success" : "bg-dc-warning",
+                )}
+              />
+              <span className="min-w-0 flex-1 truncate text-[12.5px] text-dc-on-surface">
                 {tile.label}
               </span>
+              {!tile.verified && (
+                <span className="shrink-0 text-[10.5px] font-medium uppercase tracking-[0.05em] text-dc-on-warning-container">
+                  limited
+                </span>
+              )}
               <span
                 className={cn(
                   dc.mono,
-                  "shrink-0",
-                  tile.verified ? "text-dc-on-success-container" : "text-dc-on-warning-container",
+                  "shrink-0 tabular-nums",
+                  tile.verified ? "text-dc-on-surface-variant" : "text-dc-on-warning-container",
                 )}
               >
                 {tile.recency}

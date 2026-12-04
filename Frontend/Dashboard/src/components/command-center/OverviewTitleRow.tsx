@@ -25,14 +25,32 @@ export interface OverviewTitleRowProps {
   className?: string;
 }
 
-function summarySentence(openFindings: number, storedomain: string | null, merchantName: string): string {
+/**
+ * The greeting used to be the literal string "Good evening", which is wrong for
+ * most of the working day. Derive it from the clock instead, and fall back to a
+ * time-neutral sentence when the hour is unknown (SSR / tests without a clock).
+ */
+export function greetingFor(now: Date): string {
+  const hour = now.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function summarySentence(
+  openFindings: number,
+  storedomain: string | null,
+  merchantName: string,
+  now: Date,
+): string {
   const owner = merchantName?.trim() || "there";
+  const greeting = greetingFor(now);
   if (openFindings === 0) {
-    return `Good evening, ${owner} — no verified findings currently require triage.`;
+    return `${greeting}, ${owner} — no verified findings currently require triage.`;
   }
   const noun = openFindings === 1 ? "finding requires" : "findings require";
   const where = storedomain ? ` across ${storedomain}` : " across your store";
-  return `Good evening, ${owner} — ${openFindings} verified ${noun} triage${where}.`;
+  return `${greeting}, ${owner} — ${openFindings} verified ${noun} triage${where}.`;
 }
 
 export function OverviewTitleRow({
@@ -54,7 +72,7 @@ export function OverviewTitleRow({
           Operational overview
         </h1>
         <p className="mt-1 text-[13.5px] leading-5 text-dc-on-surface-variant">
-          {summarySentence(openFindings, shopDomain, merchantName)}
+          {summarySentence(openFindings, shopDomain, merchantName, now)}
           {lastSync ? (
             <span className="text-dc-on-surface-variant/75"> Last synchronized {relativeTime(lastSync)}.</span>
           ) : null}

@@ -177,8 +177,13 @@ describe("Command Center runtime states (Task 220)", () => {
     hookState.data = commandCenterFixture();
     hookState.lastSuccessfulAt = "2026-11-08T12:00:00Z";
     const { container } = renderPage();
-    const syncLabel = container.querySelector("header span[title*='Last successful synchronization']");
+    // Stage 8 moved the sync timestamp out of the header sub-line and into
+    // the status banner, where it answers "…and since when?" on the same line
+    // as the state. It is still the last *successful* synchronization and is
+    // still labelled, never rendered as current time.
+    const syncLabel = container.querySelector("#store-status-label")
+      ?.parentElement?.parentElement?.querySelector("span[title^='Synced']");
     expect(syncLabel).not.toBeNull();
-    expect(syncLabel?.textContent).toMatch(/^Last synchronized:/);
+    expect(syncLabel?.textContent).toMatch(/^Synced /);
   });
 });

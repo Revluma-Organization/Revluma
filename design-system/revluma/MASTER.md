@@ -694,3 +694,95 @@ section map are unaffected; the card title is passed in as `title`.
 **Accessibility:** exactly one `h1`; one heading per finding (the desktop cell
 uses text, the mobile card its own `h3`); the evidence-coverage card took a
 distinct `aria-labelledby` id after axe flagged a duplicate landmark name.
+
+---
+
+# Stage 8 — Status board rebuild (installed design skills)
+
+Five external design-skill repos were installed under `.agents/skills/` (see
+that folder's `README.md` for what each one actually says). The overview page
+was then rebuilt against two of the skill's **named layouts** rather than the
+previous freehand grid.
+
+## Layout choice (stated, as the skill requires)
+
+`dashboard-design/references/layout-ideas.md` asks for two named layouts with a
+one-line reason. The screen's question is *"is anything broken right now, and
+since when?"* — it is a monitoring surface, and the skill records the classic
+KPI strip's failure mode as *"monitoring — problems hide in the lists"*.
+
+| Pick | Why |
+| --- | --- |
+| **Status board** (#3) | The page's first job is a state verdict plus a "since when", which is the status board's element 1 and its whole ordering. |
+| **List and detail** (#8) | The queue is an inbox: a dense list on the left, its derived detail (severity/category mix, source freshness) on the right, and on a phone the list is the screen. |
+
+Rejected: `design-it`'s `command-center-ui` (neon on pure black) and
+`data-dense-design` (12 px terminal density) both fight the calm, honest,
+light-first direction and the skill's own 14 px density floor.
+
+## Resulting composition
+
+```
+title (eyebrow = store)                         [readiness] [snapshot] [refresh]
+status banner   ● state · detail · Synced <t>                       [Review]
+KPI strip       [open issues][live orders][coverage][evaluation][health]
+                └─ selected tile drives the pulse panel
+[ Today's Priorities  (8 cols, the only elevated surface) ][ pulse (4) ][ freshness ]
+Briefing & evidence      disclosure, OPEN by default
+Signals & recorded activity   always visible
+Sync telemetry           disclosure, closed by default
+```
+
+## Rules applied, by source
+
+- **One elevation.** `pulse.raised` is used on the queue only. Everything else
+  is `pulse.flat` (border, no shadow) or a `pulse.band`. The Stage 7 page had
+  eleven equal-weight bordered cards; the skill's salience test fails that shape
+  because the eye has nowhere to land.
+- **Wordless.** Baselines are one or two words. Every explanation that used to
+  sit under a number now lives in that tile's `title` tooltip, which doubles as
+  its `aria-describedby`.
+- **No repeated numbers.** The KPI tile carries coverage as a count; the rail
+  card was renamed **Source freshness** and carries per-source recency. Its
+  ratio pill ("1 / 1 verified") is kept as a *ratio* — the existing test that
+  forbids a percentage here still passes.
+- **Quiet.** Colour appears only for problems: the banner's ground is tinted
+  only when the state is not healthy, and the pulse bars are tinted by severity.
+  A calm store is white with one green dot.
+- **Encoding ladder.** The pulse panel uses length-encoded bars, not a line:
+  the data is sparse finding events, and the skill notes lines through zeros
+  read as zigzags. No radial gauges, no donut.
+- **Selection** is a soft tinted fill plus a faint inset ring (`pulse.selected`),
+  never an underline or a left edge.
+- **Honesty preserved and extended.** The status banner states its precedence in
+  code and in tests: stale → blocked sources → high/critical findings → medium
+  findings → partial coverage → "No issues found". "Not evaluated" is its own
+  state and never renders as healthy. Freshness is "Sync time not recorded"
+  when the timestamp is missing, never "just now".
+- **Health score kept.** The Stage 7 documented 0–100 composite survives as a
+  KPI tile; its full formula is the tile's tooltip (`healthFormulaLines`), which
+  satisfies "show the formula on demand" without spending page space. No delta
+  is invented.
+- **Overflow gate** (`ckw-design`): `Overview.overflow.test.tsx` asserts the
+  page clips and every table has a clipping ancestor at 320→1440 px.
+
+## Bugs found by doing this
+
+- `OverviewTitleRow` hard-coded **"Good evening"** for every hour of the day.
+  Now derived (`greetingFor`).
+- Dropping the old header silently removed the **"No store connected"** state.
+  Restored as the page eyebrow.
+- Collapsing panels initially hid **stale**, **partial** and **"system, not a
+  merchant action"** labels behind clicks. The briefing disclosure therefore
+  defaults open, the activity band is always visible, and stale data is promoted
+  into the status banner.
+
+## Removed / migrated
+
+`StoreHealthPulse` and `LeakRiskBreakdown` are no longer composed by
+`Overview` (their components remain for other imports). Tests that pinned the
+Stage 6 eleven-panel composition now pin the Stage 8 bands: `Overview.test.tsx`,
+`Overview.workspace.test.tsx`, `Overview.viewport.test.tsx`,
+`Overview.runtime.test.tsx`, `CommandCenterHybridRedesign.test.tsx`. New
+behaviour is covered in `statusBoard.test.ts` (19 cases) and
+`Overview.overflow.test.tsx` (8 widths).
