@@ -426,7 +426,16 @@ describe("Task 218 contracts consolidated by Task 219", () => {
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Operational activity" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Operational history" })).not.toBeInTheDocument();
-    expect(screen.getByText("$42,510.50")).toBeInTheDocument();
+    // Net sales appears twice by design and the duplication is asserted, not
+    // tolerated: Store Performance states the figure as a performance read,
+    // and "Supporting intelligence" restates it as one line of evidence with
+    // its coverage and definition. They answer different questions ("how is
+    // the store doing?" vs "what is this number founded on?"), so one is the
+    // headline and the other is the receipt. Any third appearance is a bug.
+    const performance = document.querySelector("[data-section='store-performance']")!;
+    expect(performance).toBeTruthy();
+    expect(within(performance as HTMLElement).getByText("$42,510.50")).toBeInTheDocument();
+    expect(screen.getAllByText("$42,510.50")).toHaveLength(2);
     expect(screen.getByText("312 orders")).toBeInTheDocument();
     expect(screen.getByText("2 recorded")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledTimes(1);

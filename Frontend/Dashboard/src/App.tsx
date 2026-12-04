@@ -11,6 +11,7 @@ import { DashboardLayout } from './components/layout/DashboardLayout';
 import Overview from './pages/Overview';
 import { InvestigationPreview } from "@/components/rev/InvestigationPreview";
 import { BriefPreview } from "@/components/command-center/BriefPreview";
+import { PerformancePreview } from "@/components/command-center/PerformancePreview";
 import LoginRedirect, { ForgotPasswordRedirect } from './pages/LoginRedirect';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
@@ -132,6 +133,20 @@ function App() {
                     : <NotFound />
                 }
               />
+              {/*
+                Store Performance harness. `import.meta.env.DEV` is the real
+                gate — it is stripped from production builds entirely, so this
+                route cannot exist on a deployed origin. The hostname check
+                above is not sufficient on its own (a proxied dev sandbox host
+                is neither localhost nor production), and the section has too
+                many honest edge states to verify by unit test alone.
+              */}
+              {import.meta.env.DEV && (
+                <Route
+                  path="/dashboard/__preview/performance"
+                  element={<PerformancePreview />}
+                />
+              )}
               </>
             )}
             {/* Public: the "This wasn't me" link from new sign-in emails. */}

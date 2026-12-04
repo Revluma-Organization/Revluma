@@ -1443,3 +1443,105 @@ dev harness (rich, priority, quiet, unreadable, stale, partial-metrics).
 
 2098 tests across 111 files; build clean; lint unchanged (41 pre-existing
 problems before and after, none in new files).
+
+---
+
+# Stage 10 — Store Performance, and the chart that was refused
+
+Store Performance answers four questions in a fixed order: **how much business
+was generated** (the four primaries), **whether that is improving or declining**
+(the comparison rail), **what is driving the change** (the composition bar), and
+**what deserves attention** (verified findings). It sits between Today's Brief
+and the KPI strip, because the brief raises the trading question and this
+section answers it.
+
+## The decision that shaped everything
+
+The specification asked for a performance-trends chart. **There is no time
+series in the payload.** `commandCenterService` and `businessHealth` carry one
+current value and one comparison value per indicator — no `daily`, `series`,
+`by_day` or `timeseries` field exists anywhere in either service.
+
+A line drawn through two points is not a trend; it is a slope drawn through
+invention. The dashboard guidance is explicit on this point — its chart domain
+says *"When NOT to Use: no time dimension exists"* — and `recharts` is installed
+but stays unused.
+
+What replaced it:
+
+- a **comparison rail** with real previous/current/change values,
+- a one-line statement of *why* there is no chart, and what would change that,
+- and a **composition bar** for the one distribution the contract genuinely
+  supports.
+
+Both are more useful than a beautiful lie. The chart returns the day the
+backend books a daily series; nothing else in the section has to change.
+
+## The AOV that was refused
+
+Average order value is absent from the command-center contract (it exists only
+in Rev chat). Computing `net ÷ order_count` in React would have produced a
+plausible number that duplicates backend domain logic and can drift from every
+other surface. The section does not show it, and the omission is deliberate.
+
+## Gross ≠ net + refunds + discounts
+
+The composition bar initially added discounts to the denominator as a third
+slice. `businessHealthRepository` documents the actual rule:
+
+```
+gross = net + refunds      // "the exact algebraic inverse of net = gross - refunds"
+```
+
+Discounts are **already deducted inside the order total**. Adding them
+double-counted them and pushed the shares past 100%. They are now named in the
+prose ("discounts are already reflected in these totals") instead of being
+drawn as a slice they are not.
+
+This is the kind of error a chart hides and a sentence exposes.
+
+## Rules that are load-bearing
+
+| Rule | Where it is enforced |
+|---|---|
+| A metric the backend cannot evidence is absent, never zero | `buildMetric` returns `null` when `indicator.value == null` |
+| A comparison needs complete coverage for *that metric* | `changePct` is `null` unless `data_quality === "complete"` |
+| Partial coverage is marked per metric, not per section | the `Partial` chip, plus `limitation` from the backend |
+| The ISO code travels with every amount | `formatPerformanceMoney` appends `USD`, so `$` is never ambiguous |
+| A figure is never broken mid-number | `amount` and `currency` are separate nodes; the code wraps, the number does not |
+| Unknown freshness stays unknown | `figuresUpdatedAt` returns `null` rather than "just now" |
+| "Verified" is derived, not claimed | mirrors the backend's own `verified_observation` + high/moderate rule |
+| Hypotheses never appear as performance | findings failing the derived gate are dropped, not softened |
+| The period control is the existing one | `REPORTING_PERIOD_OPTIONS` + `selectPeriod`, no second state |
+| No internal vocabulary reaches the merchant | "as of", not "synced"; no `payload`, `contract`, `insufficient_evidence` |
+
+## Density decisions that were measured
+
+- **Four primaries, two columns below `lg`.** At 320px four columns clipped the
+  change column; the comparison rail switches from a table to a stacked pair
+  list below `md` rather than shrinking four columns into 295px.
+- **Compaction starts at a million.** A store turning over $42k a week needs
+  `$42,510.50`, not `$42.5K`; the cents are what a merchant reconciles against.
+- **11px is the floor.** Every sub-11px label in the first draft was raised;
+  measured minimum rendered font is now 11px at every width.
+
+## Measured
+
+Chromium at 320 / 375 / 414 / 768 / 1024 / 1440 px: **no horizontal overflow and
+zero elements extending past the section box at any width**, minimum rendered
+font 11px. Nine states exercised from the dev harness (`rich`, `growing`,
+`quiet`, `no-orders`, `partial`, `stale`, `no-history`, `single-metric`,
+`large`).
+
+2169 tests across 113 files (baseline 2098/111 + 71 new). Build clean. `tsc`
+adds **no** new errors against the 124 pre-existing ones on `main`. Lint: 41
+pre-existing problems, identical before and after this stage, none in new files.
+
+## Known duplication, asserted rather than hidden
+
+Net sales renders twice on first paint: once as the Store Performance headline,
+once inside "Supporting intelligence" as a line of evidence with its coverage
+and definition. They answer different questions — *how is the store doing* vs
+*what is this number founded on* — so one is the headline and the other is the
+receipt. `Overview.test.tsx` asserts the count is exactly **2**, so a third
+appearance fails the suite.
