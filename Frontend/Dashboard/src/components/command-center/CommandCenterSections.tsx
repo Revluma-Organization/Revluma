@@ -22,7 +22,6 @@ export {
   CommandCenterWelcomeSection,
   CommandCenterWelcomeSection as CommandCenterHeader,
   OperationalBriefingSection,
-  /** Kept for the design-system tests, which render the brief in isolation. */
   OperationalBriefingSection as OperationalBriefing,
   TopPrioritiesSection,
   TopPrioritiesSection as PriorityFindings,
