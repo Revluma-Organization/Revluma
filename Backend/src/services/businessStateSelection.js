@@ -20,9 +20,16 @@
 
 const demand = require('./businessStateDemand');
 
-// Stores the scheduler can build from. `stores.status` is 'active' for every
-// connected store today; anything else (uninstalled, disconnected, ...) is not.
-const CONNECTED_STORE = { status: 'active' };
+// Stores the scheduler can build from: connected stores with synchronized
+// data. A store is 'syncing' for the whole of every routine refresh, and one
+// in 'error' still holds its previously synchronized data, so both count.
+// Matches the convention used by the coverage producer and the stall reaper.
+// Excluded: inactive, deleted, redacted, disconnected, pending (no data yet).
+//
+// The first version used status 'active' only, which skipped Casa Carlini on
+// every tick its routine sync happened to be running.
+const CONNECTED_STORE_STATUSES = Object.freeze(['active', 'connected', 'syncing', 'error']);
+const CONNECTED_STORE = { status: { in: CONNECTED_STORE_STATUSES } };
 const CANDIDATE_WINDOW = 25;
 
 async function organizationsWithConnectedStore(prisma, ids) {
@@ -82,4 +89,4 @@ async function selectBusinessStateOrganization({ prisma, now = new Date() }) {
   return null;
 }
 
-module.exports = { selectBusinessStateOrganization, CONNECTED_STORE };
+module.exports = { selectBusinessStateOrganization, CONNECTED_STORE, CONNECTED_STORE_STATUSES };
