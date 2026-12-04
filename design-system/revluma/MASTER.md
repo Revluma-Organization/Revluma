@@ -611,3 +611,86 @@ deep-link ids (`priority-finding`, `signals-activity`,
 `operational-briefing-heading`, `operational-activity-heading`,
 `evidence-heading`, `business-health-heading`), empty/loading/error honesty,
 reduced-motion behaviour, and the raw-hex ban outside `tokens.ts`.
+
+## Stage 7 Addendum — Operational Overview (2026-12-04)
+
+**Reference screenshots:** `docs/design/operational-overview-1.png` (header,
+health & pulse, leak breakdown, queue header), `-2.png` (queue rows), `-3.png`
+(evidence coverage, sync telemetry). These are the source of truth for this
+stage's visuals.
+
+**Direction (user feedback):** build the page to the supplied screenshots —
+"use the UI UX pro max skill… make it look like the design I've showed you,
+but don't make any changes to the sidebar, else there's something you're
+adding." The sidebar and top bar are untouched; only the overview page and its
+own sub-components changed.
+
+**Composition now shipped:**
+
+1. **Page header** — `Operational overview` (display, level 1), a greeting +
+   triage sentence, `N / M sources verified` and `Snapshot · 4m ago` pills, the
+   real Refresh control, and a mono `Last synchronized:` / store-domain line.
+   The previous standalone welcome block is folded in here (one greeting, one
+   store strip, one refresh — no duplication).
+2. **Store health & order pulse** (8 cols) — score/100 with a basis chip, a
+   cumulative step chart of open findings across the reporting window, and an
+   `Active signals` / `Live orders` legend.
+3. **Leak & risk breakdown** (4 cols) — the design's `N actionable of M signals`
+   headline, a proportional stacked bar by category, and one row per category.
+4. **Priority queue** (full width) — `#  FINDING  CATEGORY  SEVERITY  DETECTED
+   ACTIONS` table on desktop; the same row as a card below `lg`. Rows carry
+   rank, title, impact + confidence, category, severity pill, detected age, and
+   `Inspect` (evidence drawer) + `Ask Rev` (Rev Intelligence) actions.
+5. **Evidence coverage + Sync telemetry** (6/6) — per-resource coverage tiles
+   with real synchronization recency, and recorded sync events with their true
+   lifecycle status.
+6. **Briefing digest** (12-col, two panes) — operational briefing + recent
+   signals beside supporting intelligence + data readiness + sync activity.
+7. **Signals & Activity** and **Operational activity** below, unchanged.
+
+**The one derived number: store health.** The design leads with `68/100` and a
+`-12 pts vs prior 14d` delta. The backend has no health score and retains no
+prior snapshots, so the score is *derived and published* rather than implied
+(`src/lib/storeHealth.ts`):
+
+```
+openPenalty     = Σ severity weight (critical 20, high 12, medium 6, low 2), capped at 60
+coveragePenalty = round((1 − evaluated / total) × 20)
+stalePenalty    = 10 when the snapshot reports itself stale
+score           = clamp(100 − openPenalty − coveragePenalty − stalePenalty, 0, 100)
+```
+
+Findings with `insufficient_evidence` / `unable_to_determine` confidence, or an
+invalidated lifecycle, are excluded — the same gate the backend uses to certify
+a finding. The full arithmetic is rendered in the card's
+`How this score is calculated` disclosure, and the card states explicitly that
+no period delta is shown because earlier snapshots are not retained. With no
+evaluation and no findings the card renders `Health cannot be scored yet`
+instead of a defaulted 0 or 100.
+
+**Substitutions (design element → recorded data):**
+
+| Design shows | Contract reality | Shipped |
+| --- | --- | --- |
+| `-12 pts vs prior 14d` | no snapshot history | basis chip ("Attention · 3 open findings · 5/5 signals evaluated") |
+| `60%` corner badge | no risk ratio | `N% evaluated` — share of signal categories evaluated |
+| `1/19 out of stock`, `subdomain active` | detail lives in the description | observation amount + label + `7d window` + confidence |
+| `abandoned_checkouts 200 OK` | no HTTP status in payload | recorded sync event status: `OK` / `DEGRADED` / `FAILED` |
+| 4 fixed evidence domains | real capability list | one tile per `evidence.resources` entry |
+
+**Removed:** `KpiStrip` (replaced by the health/leak panels) and the old
+`TopPrioritiesSection` card layout. `TopPrioritiesSection` survives as a thin
+adapter over `PriorityQueueCard` so existing imports and design tests keep
+working.
+
+**Kept from earlier stages:** every data contract, finding order and tiebreak
+semantics, severity semantics, empty/loading/error honesty, the no-trend /
+no-percentage KPI rules, the raw-hex ban outside `tokens.ts`, and all deep-link
+ids (`priority-finding`, `signals-activity`, `operational-briefing-heading`,
+`operational-activity-heading`, `evidence-heading`, `business-health-heading`).
+The section heading keeps the `Today's Priorities` name so deep links and the
+section map are unaffected; the card title is passed in as `title`.
+
+**Accessibility:** exactly one `h1`; one heading per finding (the desktop cell
+uses text, the mobile card its own `h3`); the evidence-coverage card took a
+distinct `aria-labelledby` id after axe flagged a duplicate landmark name.

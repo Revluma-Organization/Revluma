@@ -51,11 +51,12 @@ afterEach(() => {
 });
 
 describe("Command Center — Premium Hybrid Redesign V1", () => {
-  it("renders the workspace hierarchy: Welcome -> KPI strip -> Today's Priorities + rail -> Operational Briefing", async () => {
+  it("renders the workspace hierarchy: title row -> health + leak panels -> Today's Priorities -> Operational Briefing", async () => {
     const { container } = await renderOverview(ccPriorityFixture());
 
-    const welcome = screen.getByRole("heading", { name: /^Good (morning|afternoon|evening), Ada\.$/, level: 1 });
-    const kpis = screen.getByRole("region", { name: "Key store indicators" });
+    const welcome = screen.getByRole("heading", { name: "Operational overview", level: 1 });
+    const health = screen.getByRole("heading", { name: "Store health & order pulse" });
+    const leak = screen.getByRole("heading", { name: "Leak & risk breakdown" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const briefing = screen.getByRole("heading", {
       name: "There are developments in your store that deserve closer attention.",
@@ -63,8 +64,9 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     });
     const supporting = screen.getByRole("heading", { name: "Supporting intelligence", level: 2 });
 
-    expect(welcome.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(kpis.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(welcome.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(health.compareDocumentPosition(leak) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(leak.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // The briefing digest carries the evidence and health panels; the
@@ -74,29 +76,27 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(briefing.compareDocumentPosition(evidenceHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(evidenceHeading.compareDocumentPosition(healthHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(healthHeading.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(
-      (supporting.closest("aside") as HTMLElement | null)?.getAttribute("aria-label"),
-    ).toBe("Secondary intelligence");
 
-    // Drive reference rail layout marker present and no tables inside the rail
-    // (the Stage 4 signals table below is the page's only table).
+    // Drive reference rail layout marker present; the digest holds no tables —
+    // the queue table and the signals table are the page's only tables.
     const briefingLayout = container.querySelector('[data-briefing-layout="rail"]') as HTMLElement;
     expect(briefingLayout).toBeTruthy();
     expect(briefingLayout.querySelectorAll("table")).toHaveLength(0);
-    expect(container.querySelectorAll("table")).toHaveLength(1);
+    expect(container.querySelectorAll("table")).toHaveLength(2);
   });
 
-  it("renders the Welcome Experience with merchant name, supporting line, compact store row, sync time, and working Refresh", async () => {
+  it("renders the overview header with merchant name, store identity, sync time, and working Refresh", async () => {
     await renderOverview(ccFixture());
 
+    // The design merges the old welcome block into the page header: a display
+    // headline plus a greeting summary, then the store's synchronization line.
     expect(
-      screen.getByRole("heading", { name: /^Good (morning|afternoon|evening), Ada\.$/, level: 1 }),
+      screen.getByRole("heading", { name: "Operational overview", level: 1 }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Here's what's happening across your business today."),
+      screen.getByText(/^Good (morning|afternoon|evening), Ada/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Connected store" })).toBeInTheDocument();
-    expect(screen.getByText("revluma-test-store-v1.myshopify.com")).toBeInTheDocument();
+    expect(screen.getAllByText("revluma-test-store-v1.myshopify.com").length).toBeGreaterThan(0);
     expect(screen.getByText(/^Last synchronized:/)).toBeInTheDocument();
 
     const refreshBtn = screen.getByRole("button", { name: "Refresh briefing" });
@@ -116,9 +116,11 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       ),
     ).toBeInTheDocument();
 
-    const revIntellBtn = screen.getByRole("button", { name: /Explore with Rev Intell/i });
-    fireEvent.click(revIntellBtn);
-    expect(navigate).toHaveBeenCalledWith(expect.stringContaining("/dashboard/rev-intell"));
+    // An empty queue offers no action, and above all no invented priority.
+    expect(screen.queryAllByRole("button", { name: "Ask Rev" })).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { name: "Inspect" })).toHaveLength(0);
+    // The backend's recorded reason explains the empty queue.
+    expect(screen.getAllByText(/No open verified findings are recorded/i).length).toBeGreaterThan(0);
   });
 
   it("renders populated Today's Priorities after the KPI strip with verified evidence, read-only recommendation, and Rev handoff", async () => {
@@ -126,28 +128,24 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     const prioritiesSection = container.querySelector("#priority-finding") as HTMLElement;
     expect(prioritiesSection).toBeTruthy();
 
-    expect(within(prioritiesSection).getByText("01")).toBeInTheDocument();
-    expect(within(prioritiesSection).getByText("Verified finding")).toBeInTheDocument();
-    expect(
-      within(prioritiesSection).getByRole("heading", { name: "Net sales declined", level: 3 }),
-    ).toBeInTheDocument();
-    expect(within(prioritiesSection).getByText("$650.00")).toBeInTheDocument();
+    // Design contract: rank, title, severity and the ACTIONS column.
+    expect(within(prioritiesSection).getAllByText("01").length).toBeGreaterThan(0);
+    expect(within(prioritiesSection).getAllByText("Net sales declined").length).toBeGreaterThan(0);
+    expect(within(prioritiesSection).getAllByText(/\$650/).length).toBeGreaterThan(0);
+    expect(within(prioritiesSection).getAllByText("High").length).toBeGreaterThan(0);
+    expect(within(prioritiesSection).getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
     expect(
       within(prioritiesSection).queryByText(/merchant action, not executed by Revluma/),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(
-      within(prioritiesSection).getByRole("button", { name: "View full details" }),
-    );
+    fireEvent.click(within(prioritiesSection).getAllByRole("button", { name: "Inspect" })[0]);
     const drawer = within(screen.getByRole("dialog"));
     expect(
       drawer.getByText(/merchant action, not executed by Revluma/),
     ).toBeInTheDocument();
     fireEvent.click(drawer.getByRole("button", { name: "Close" }));
 
-    fireEvent.click(
-      within(prioritiesSection).getByRole("button", { name: "Ask Rev about this" }),
-    );
+    fireEvent.click(within(prioritiesSection).getAllByRole("button", { name: "Ask Rev" })[0]);
     expect(navigate).toHaveBeenCalledWith(expect.stringContaining("/dashboard/rev-intell?finding=finding-1"));
   });
 
