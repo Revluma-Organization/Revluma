@@ -12,7 +12,6 @@ import { RecentSignalsPanel } from "@/components/command-center/RecentSignalsPan
 import { SignalsTable } from "@/components/command-center/SignalsTable";
 import { OperationalActivity } from "@/components/command-center/CommandCenterSections";
 import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel";
-import { EvidenceCoverageCard } from "@/components/command-center/EvidenceCoverageCard";
 import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard";
 import { SyncTelemetryCard } from "@/components/command-center/SyncTelemetryCard";
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
@@ -403,10 +402,6 @@ export default function Overview() {
                 rows={kpiData.rows}
                 total={kpiData.total}
               />
-
-              {/* Complementary, not a repeat: the KPI tile carries the count,
-                  this carries per-source freshness, which the tile cannot. */}
-              <EvidenceCoverageCard data={data} className={pulse.flat} />
             </div>
           </div>
 
