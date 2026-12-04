@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useThemeStore } from "@/store/themeStore";
 import { InvestigationOverlay, InvestigationStatus } from "./RevInvestigationOverlay";
+import { SiriWaveLine } from "./orb/siriWaveLine";
+import type { OrbState } from "./orb/orbState";
 
 /**
  * DEV-only harness for the investigation takeover.
@@ -46,6 +48,26 @@ export function InvestigationPreview() {
             {label}
           </span>
         ))}
+      </div>
+      {/* In-chat call-bar orb: the real 42px footprint, in every state. */}
+      <div className="fixed inset-x-0 bottom-0 bg-[#fbfaf8] px-6 py-4">
+        <div className="mx-auto flex max-w-3xl items-end justify-center gap-3">
+          {(["idle", "connecting", "listening", "thinking", "speaking"] as OrbState[]).map((state) => (
+            <div key={state} className="flex flex-col items-center gap-1">
+              <span className="flex h-11 w-11 items-center justify-center">
+                <SiriWaveLine
+                  state={state}
+                  size={44}
+                  colorFrom={isDark ? "#8FD4FF" : "#2B13CF"}
+                  colorTo={isDark ? "#C4B5FD" : "#6F66FF"}
+                  isDark={isDark}
+                  label=""
+                />
+              </span>
+              <span className="text-[10px] uppercase tracking-wide text-[#5b5872]">{state}</span>
+            </div>
+          ))}
+        </div>
       </div>
       <p className="sr-only">{isDark ? "dark" : "light"} preview</p>
     </div>
