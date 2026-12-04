@@ -100,7 +100,8 @@ test('point-in-time probes bound timestamped reads by the as-of instant', () => 
 });
 
 test('KNOWN_FINDING_TYPES is exactly what the detectors can emit', () => {
-  assert.deepEqual([...KNOWN_FINDING_TYPES].sort(), [...new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES])].sort());
+  const { LEAK_FINDING_TYPES } = require('../leakDetectorContract');
+  assert.deepEqual([...KNOWN_FINDING_TYPES].sort(), [...new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES, ...LEAK_FINDING_TYPES])].sort());
 });
 
 test('every matcher names a real finding type and a valid coverage', () => {

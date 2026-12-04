@@ -20,6 +20,7 @@
 
 const { TYPES } = require('../intelligenceFindingsEngine');
 const { FUNNEL_TYPES } = require('../funnelFindingContract');
+const { LEAK_TYPES, UNASSESSABLE_TYPES, RULES: LEAK_RULES } = require('../leakDetectorContract');
 
 const STATES = Object.freeze({ DETECTED: 'detected', NOT_DETECTED: 'not_detected', CANNOT_ASSESS: 'cannot_assess' });
 const HOUR = 3600000;
@@ -177,6 +178,104 @@ const CONTRACTS = Object.freeze({
     requires: ['sync_verified', 'pixel_live'],
     minSample: [min('pixel_searches', FUNNEL_MINIMUMS.searches, 'searches observed by the pixel')],
   },
+  // ---- Phase 3 detector wave A (leakWaveADetectors) -----------------------
+  [LEAK_TYPES.CHECKOUT_RECOVERY_GAP]: {
+    description: 'Abandoned checkouts with a known customer over 90 days that never became an order (completion, checkout token or same customer within 14 days).',
+    resources: [res('abandoned_checkouts', 48), res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'abandoned_checkout_history_read'],
+    minSample: [min('known_customer_checkouts', LEAK_RULES.recovery.minKnownCustomer, 'abandoned checkouts with a known customer in 90 days')],
+  },
+  [LEAK_TYPES.PAYMENT_DECLINES]: {
+    description: 'Failed sale and authorization attempts by gateway and decline code over 60 days, and single-day failure spikes.',
+    resources: [res('transactions', 48)],
+    requires: ['sync_verified', 'order_coverage_certified'],
+    minSample: [min('payment_attempts', LEAK_RULES.payment.minAttempts, 'payment attempts in 60 days')],
+  },
+  [LEAK_TYPES.DISCOUNT_DEPENDENCE]: {
+    description: 'Share of live orders over 60 days carrying a discount.',
+    resources: [res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'discount_history_read'],
+    minSample: [min('orders_60d', LEAK_RULES.discount.minOrders, 'live orders in 60 days')],
+  },
+  [LEAK_TYPES.DISCOUNT_CODE_SPIKE]: {
+    description: 'Discount code uses in the last 7 days against the code\'s own previous 8 weeks.',
+    resources: [res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'discount_history_read'],
+    minSample: [],
+  },
+  [LEAK_TYPES.POLICY_CATALOGUE_MISMATCH]: {
+    description: 'Refund policy wording against the share of active variants that need no shipping.',
+    resources: [res('shop.policies', 48), res('products', 48)],
+    requires: ['sync_verified', 'refund_policy_present'],
+    minSample: [min('shipping_flag_variants', LEAK_RULES.policy.minVariants, 'active variants with a shipping setting')],
+  },
+  [LEAK_TYPES.POLICIES_MISSING]: {
+    description: 'Refund, privacy, terms and (for physical goods) shipping policies set in Shopify.',
+    resources: [res('shop.policies', 48), res('products', 48)],
+    requires: ['sync_verified', 'policies_read'],
+    minSample: [],
+  },
+  [LEAK_TYPES.TRAFFIC_TO_UNAVAILABLE]: {
+    description: 'Landing sessions over 28 reported days on product pages with no active product and no URL redirect.',
+    resources: [res('analytics.reports', 48), res('products', 48), res('content.redirects', 48)],
+    requires: ['sync_verified'],
+    minSample: [min('landing_days', LEAK_RULES.landing.minDaysCovered, 'reported days of landing-page sessions')],
+  },
+  [LEAK_TYPES.BROKEN_LINKS]: {
+    description: 'URL redirects (followed hop by hop) and store content links that end on a product not for sale, and redirect loops.',
+    resources: [res('content.redirects', 48), res('products', 48), res('content.pages', 48), res('content.blogs', 48)],
+    requires: ['sync_verified', 'redirects_read'],
+    minSample: [],
+  },
+  [LEAK_TYPES.LATE_FULFILLMENT]: {
+    description: 'Business days from order to last fulfilment against the processing time promised in the shipping policy, over 60 days.',
+    resources: [res('fulfillments', 48), res('orders', 48), res('shop.policies', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'shipping_promise_known'],
+    minSample: [min('fulfilled_orders_60d', LEAK_RULES.fulfillment.minFulfilled, 'fulfilled orders in 60 days')],
+  },
+  [LEAK_TYPES.HIGH_RISK_FULFILLED]: {
+    description: 'Orders from the last 60 days that Shopify assessed as high risk and that were fulfilled.',
+    resources: [res('order.risk', 48), res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'risk_assessments_read'],
+    minSample: [],
+  },
+  [LEAK_TYPES.PRODUCT_REFUNDS]: {
+    description: 'Refunded units per product against units sold over 90 days.',
+    resources: [res('refunds', 48), res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'refund_lines_read'],
+    minSample: [],
+  },
+  [LEAK_TYPES.DEMAND_STOCKOUTS]: {
+    description: 'Tracked variants out of stock everywhere that sold in the last 60 days.',
+    resources: [res('inventory', 48), res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'stock_state_known'],
+    minSample: [],
+  },
+  [LEAK_TYPES.THEME_CHANGE_DROP]: {
+    description: 'Session-to-order rate in the days after the last live-theme change against the 14 days before.',
+    resources: [res('themes', 48), res('analytics.reports', 48)],
+    requires: ['sync_verified', 'theme_comparison_possible'],
+    minSample: [],
+  },
+  // Wave A detectors without the data to run today: always cannot_assess.
+  [UNASSESSABLE_TYPES.SHIPPING_ZONE_GAP]: {
+    description: 'Countries with sessions or carts but no shipping zone. Revluma reads only the number of zone countries per delivery profile, not the country list.',
+    resources: [res('shop.shipping_configuration', 48)],
+    requires: ['sync_verified', 'shipping_zone_countries_available'],
+    minSample: [],
+  },
+  [UNASSESSABLE_TYPES.PAYMENT_DISPUTES]: {
+    description: 'Disputes and chargebacks. Shopify Payments disputes are not synchronized yet.',
+    resources: [],
+    requires: ['sync_verified', 'dispute_records_available'],
+    minSample: [],
+  },
+  [UNASSESSABLE_TYPES.RECORDED_SHIPPING_COST_SHOCK]: {
+    description: 'Shipping as a share of cart value for abandoned against completed checkouts. Abandoned checkouts carry no shipping amount in the synchronized data (the pixel-based shipping comparison is abandonment_shipping_cost_shock).',
+    resources: [res('abandoned_checkouts', 48)],
+    requires: ['sync_verified', 'checkout_shipping_amounts_available'],
+    minSample: [],
+  },
 });
 
 const FACT_LABELS = Object.freeze({
@@ -195,6 +294,18 @@ const FACT_LABELS = Object.freeze({
   pixel_live: 'the Revluma Web Pixel receiving events',
   stock_state_known: 'the current stock state of tracked variants',
   storefront_events_evaluated: 'this detector being run by the findings pass',
+  abandoned_checkout_history_read: 'abandoned checkouts and orders read for the last 90 days',
+  discount_history_read: 'order discounts read for the window',
+  refund_policy_present: 'a refund policy set in Shopify',
+  policies_read: 'the store policies read from Shopify',
+  redirects_read: 'the store\'s URL redirects read from Shopify',
+  shipping_promise_known: 'a processing time in business days stated in the shipping policy',
+  risk_assessments_read: 'Shopify risk assessments for recent orders',
+  refund_lines_read: 'refund line items read for the window',
+  theme_comparison_possible: 'a recent live-theme change with at least 7 full days and 300 sessions on each side (or no recent change)',
+  shipping_zone_countries_available: 'the list of countries in each shipping zone (not synchronized)',
+  dispute_records_available: 'dispute and chargeback records (not synchronized)',
+  checkout_shipping_amounts_available: 'shipping amounts on abandoned checkouts (not in the synchronized data)',
 });
 
 function domainState(row, maxAgeHours, now) {

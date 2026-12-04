@@ -177,6 +177,14 @@ def build():
         ("cause_links_not_list", "inventory_stockouts", mutate(non_money, ["cause_links"], {"type": "x"})),
         ("verification_plan_missing_metric", "inventory_stockouts", mutate(non_money, ["verification_plan", "metric"], None)),
         ("not_an_object", None, None),
+        # Phase 3 detector wave A: new methods and overlap groups.
+        ("valid_wave_a_discount_given", "discount_dependence",
+         recorded_money_contract(319.79, "recorded_discount_amount_v1", "recorded_discount_amount", "discount_given")),
+        ("valid_wave_a_chargeback_exposure", "high_risk_orders_fulfilled",
+         recorded_money_contract(84.5, "recorded_high_risk_order_value_v1", "recorded_order_value", "chargeback_exposure")),
+        ("wave_a_method_basis_mismatch", "abandoned_checkout_recovery_gap",
+         recorded_money_contract(642.3, "recorded_unrecovered_checkout_value_v1", "recorded_order_value")),
+        ("wave_a_statistical_type_with_recorded_certainty", "theme_change_conversion_drop", non_money_contract("metric_change")),
     ]
 
     aggregate_cases = [

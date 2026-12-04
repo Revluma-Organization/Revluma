@@ -32,7 +32,8 @@
  * Detection rate counts full coverage only.
  */
 
-const PROBE_SET_VERSION = 1;
+// 2: Phase 3 detector wave A matchers (measurement SQL unchanged).
+const PROBE_SET_VERSION = 2;
 
 const KINDS = Object.freeze({ LEAK: 'leak', DATA_INTEGRITY: 'data_integrity' });
 const CERTAINTY = Object.freeze({ DETERMINISTIC: 'deterministic', STATISTICAL: 'statistical' });
@@ -133,7 +134,7 @@ FROM c`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 3,
     plannedFindingType: 'abandoned_checkout_recovery_gap',
-    matches: [partial('abandoned_checkouts_open')],
+    matches: [full('abandoned_checkout_recovery_gap'), partial('abandoned_checkouts_open')],
     limitations: 'Recovery counts completion, a matching checkout token or id on an order, or an order by the same customer within 14 days. Revluma cannot see whether the merchant sends recovery emails.',
     sql: String.raw`WITH c AS (
   SELECT a.customer_id, a.cart_value, a.currency,
@@ -415,7 +416,7 @@ FROM tot, w, agg, lp_days`,
     fidelity: FIDELITY.CURRENT_STATE,
     plannedPhase: 3,
     plannedFindingType: 'traffic_to_unavailable_products',
-    matches: [partial('products_unpublished_or_unavailable')],
+    matches: [full('traffic_to_unavailable_products'), partial('products_unpublished_or_unavailable')],
     limitations: 'Landing sessions over 28 days (at least 10) on /products/<handle> where no active product has that handle and no URL redirect exists for the path. Product status is today\'s, so a replay may count a product archived after the window.',
     sql: String.raw`WITH ${FUNNEL_WINDOW}, lp_days AS (
   SELECT count(DISTINCT f.day)::int AS days
@@ -548,7 +549,7 @@ SELECT coalesce((SELECT count(*) FROM oos) > 0, false) AS present,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 3,
     plannedFindingType: 'discount_dependence',
-    matches: [],
+    matches: [full('discount_dependence')],
     limitations: 'At least 60% of at least 10 live orders over 60 days carried a discount. The money figure is the recorded discount given away, not a loss estimate. Codes used once are grouped so per-customer codes are never stored.',
     sql: String.raw`WITH o AS (
   SELECT o.total, o.discount_amount, o.coupon_code, o.currency
@@ -614,7 +615,7 @@ WHERE pv.store_id = $1::uuid AND pv.price = 0`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 3,
     plannedFindingType: 'payment_decline_pattern',
-    matches: [full('abandonment_payment_failures')],
+    matches: [full('payment_decline_pattern'), full('abandonment_payment_failures')],
     limitations: 'At least 2 failed sale or authorization attempts over 60 days and at least 5% of attempts. Declines are often legitimate bank decisions; shoppers who gave up after a decline leave no order, so this undercounts.',
     sql: String.raw`WITH t AS (
   SELECT upper(kind) AS kind, upper(status) AS status, external_order_id, coalesce(gateway, 'unknown') AS gateway, error_code
@@ -680,7 +681,7 @@ WHERE o.store_id = $1::uuid
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 3,
     plannedFindingType: 'refund_rate_elevated',
-    matches: [partial('refund_increase')],
+    matches: [partial('refund_increase'), partial('refunds_concentrated_by_product')],
     limitations: 'Successful refund transactions over 60 days of at least 10% of the gross value of at least 10 live orders placed in the same 60 days.',
     sql: String.raw`WITH o AS (
   SELECT count(*)::int AS orders, coalesce(sum(o.total), 0)::float8 AS revenue,
@@ -714,7 +715,7 @@ FROM o, r`,
     fidelity: FIDELITY.CURRENT_STATE,
     plannedPhase: 3,
     plannedFindingType: 'policy_catalogue_mismatch',
-    matches: [],
+    matches: [full('policy_catalogue_mismatch')],
     limitations: 'At least 20% of variants of active products need no shipping (digital or downloadable) and the refund policy contains no digital, e-book, download or electronic wording. Buyers of digital items cannot tell whether they can get a refund.',
     sql: String.raw`WITH pol AS (
   SELECT payload->>'body' AS body FROM commerce_resource_records
@@ -868,8 +869,9 @@ function describeProbe(probe) {
 // names are shared with the detectors; no detection logic is.
 const { TYPES: ENGINE_TYPES } = require('../intelligenceFindingsEngine');
 const { FUNNEL_FINDING_TYPES } = require('../funnelFindingContract');
+const { LEAK_FINDING_TYPES } = require('../leakDetectorContract');
 
-const KNOWN_FINDING_TYPES = Object.freeze([...new Set([...Object.values(ENGINE_TYPES), ...FUNNEL_FINDING_TYPES])]);
+const KNOWN_FINDING_TYPES = Object.freeze([...new Set([...Object.values(ENGINE_TYPES), ...FUNNEL_FINDING_TYPES, ...LEAK_FINDING_TYPES])]);
 
 const typesFor = (probe, coverage) => [...new Set((probe.matches || []).filter((m) => m.coverage === coverage).map((m) => m.type))];
 const fullTypes = (probe) => typesFor(probe, 'full');

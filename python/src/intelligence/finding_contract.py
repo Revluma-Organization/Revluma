@@ -41,7 +41,9 @@ NON_MONEY_TYPES = frozenset({
     "catalog_state", "availability_state", "data_gap", "unquantified_rate_gap",
     "unquantified_recorded_value",
 })
-OVERLAP_GROUPS = frozenset({"conversion_loss", "unfulfilled_order_value", "refund_excess"})
+OVERLAP_GROUPS = frozenset({"conversion_loss", "unfulfilled_order_value", "refund_excess",
+                            # Phase 3 detector wave A.
+                            "discount_given", "chargeback_exposure"})
 CONFIDENCE_LEVELS = ("recorded", "high", "moderate", "descriptive", "not_significant")
 BASELINES = frozenset({"store_own_history", "store_own_segments", "store_own_prior_window", "none_recorded_state"})
 
@@ -51,6 +53,12 @@ METHODS = {
     "recorded_unfulfilled_order_value_v1": {"basis": "recorded_order_value", "certainty": DETERMINISTIC},
     "refund_excess_over_prior_window_v1": {"basis": "recorded_refund_amount", "certainty": DETERMINISTIC},
     "affected_x_rate_gap_interval_x_aov_v2": {"basis": "estimate_interval", "certainty": STATISTICAL},
+    # Phase 3 detector wave A.
+    "recorded_unrecovered_checkout_value_v1": {"basis": "recorded_cart_value", "certainty": DETERMINISTIC},
+    "recorded_discount_amount_v1": {"basis": "recorded_discount_amount", "certainty": DETERMINISTIC},
+    "recorded_high_risk_order_value_v1": {"basis": "recorded_order_value", "certainty": DETERMINISTIC},
+    "recorded_product_refund_amount_v1": {"basis": "recorded_refund_amount", "certainty": DETERMINISTIC},
+    "recorded_out_of_stock_variant_sales_v1": {"basis": "recorded_order_value", "certainty": DETERMINISTIC},
 }
 
 # Certainty class per finding type (Node TYPE_PROFILES).
@@ -78,6 +86,20 @@ TYPE_CERTAINTY = {
     "abandonment_payment_failures": STATISTICAL,
     "abandonment_out_of_stock_items": DETERMINISTIC,
     "search_zero_results": STATISTICAL,
+    # Phase 3 detector wave A (Backend/src/services/leakDetectorContract.js).
+    "abandoned_checkout_recovery_gap": DETERMINISTIC,
+    "payment_decline_pattern": DETERMINISTIC,
+    "discount_dependence": DETERMINISTIC,
+    "discount_code_volume_spike": DETERMINISTIC,
+    "policy_catalogue_mismatch": DETERMINISTIC,
+    "store_policies_missing": DETERMINISTIC,
+    "traffic_to_unavailable_products": DETERMINISTIC,
+    "broken_internal_links": DETERMINISTIC,
+    "late_fulfillment_against_promise": DETERMINISTIC,
+    "high_risk_orders_fulfilled": DETERMINISTIC,
+    "refunds_concentrated_by_product": DETERMINISTIC,
+    "demand_weighted_stockouts": DETERMINISTIC,
+    "theme_change_conversion_drop": STATISTICAL,
 }
 
 _ACTIVE_STATUSES = {"open", "acknowledged"}
