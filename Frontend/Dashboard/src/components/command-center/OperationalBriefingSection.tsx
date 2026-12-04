@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, RefreshCw, Sparkles } from "lucide-react";
+import { Check, ChevronDown, RefreshCw } from "lucide-react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import type { CommandCenterFailure } from "@/lib/commandCenterError";
 import {
@@ -148,15 +148,12 @@ export function OperationalBriefingSection({
         {/* ── A. Header ─────────────────────────────────────────────── */}
         <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 px-4 pb-3 pt-4 sm:px-5">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
-              <h2
-                id="today-brief-heading"
-                className="text-[15px] font-semibold tracking-[-0.01em] text-dc-on-surface"
-              >
-                Today&rsquo;s Brief
-              </h2>
-            </div>
+            <h2
+              id="today-brief-heading"
+              className="text-[15px] font-semibold tracking-[-0.01em] text-dc-on-surface"
+            >
+              Today&rsquo;s Brief
+            </h2>
             <p className="mt-1 text-[11.5px] leading-4 text-dc-on-surface-variant">
               Your store&rsquo;s most important developments.
             </p>

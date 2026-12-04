@@ -10,7 +10,7 @@ import type { CommandCenterData } from "@/components/command-center/types";
 // (sm/md/lg/xl) do not change the rendered box model here. Therefore these
 // tests do NOT measure pixel layout. They verify the two width-dependent
 // contracts the *application* controls programmatically:
-//   1. Content preservation — the full Command Center DOM (briefing, business,
+//   1. Content preservation — the full Command Center DOM (performance, business,
 //      priority finding, evidence, the consolidated health/activity sections) is present at
 //      every width, i.e. nothing is conditionally removed for mobile.
 //   2. The 768px navigation breakpoint — the real resize handler in Sidebar
@@ -91,7 +91,9 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
     expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Sync telemetry/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    // Today's Brief was removed. Performance takes its place as the first
+    // band under the state, and it must render at every width like every other.
+    expect(screen.getByRole("heading", { name: "Store Performance" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Signals & recorded activity" })).toBeInTheDocument();
     // The store identity lives in the page header at every width.
