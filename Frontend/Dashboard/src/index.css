@@ -353,11 +353,21 @@ html,
 body,
 #root {
   height: 100vh;
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  min-height: 0;
 }
 
 .app-h {
   height: 100vh;
-  min-height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 @supports (height: 100dvh) {
@@ -365,6 +375,7 @@ body,
   body,
   #root {
     height: 100dvh;
+    overflow: hidden;
   }
 
   body {
@@ -373,7 +384,8 @@ body,
 
   .app-h {
     height: 100dvh;
-    min-height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
   }
 }
 
