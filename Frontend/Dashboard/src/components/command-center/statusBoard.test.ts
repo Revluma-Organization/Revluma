@@ -241,12 +241,33 @@ describe("syncedLabel", () => {
 });
 
 describe("resolvePulseKpis", () => {
-  it("shows an em dash, never a zero, when orders are unavailable", () => {
+  it("shows an em dash, never a zero, when no order count is delivered", () => {
     const kpis = resolvePulseKpis(data(), null);
     const orders = kpis.find((kpi) => kpi.id === "orders")!;
     expect(orders.value).toBe("—");
-    expect(orders.baseline).toBe("not recorded");
+    expect(orders.baseline).not.toBe("not recorded");
     expect(orders.selectable).toBe(false);
+  });
+
+  it("shows a verified zero as 0 with the reporting window", () => {
+    const base = data();
+    const kpis = resolvePulseKpis(
+      {
+        ...base,
+        context: { ...base.context, reporting_period: { ...base.context.reporting_period, label: "Last 7 days" } },
+        business_health: {
+          by_category: {
+            orders: { category: "orders", value: 0, data_quality: "complete", timezone: "UTC", coverage: { reason: "ok" } },
+          },
+          indicators: [],
+        } as unknown as CommandCenterData["business_health"],
+      },
+      null,
+    );
+    const orders = kpis.find((kpi) => kpi.id === "orders")!;
+    expect(orders.value).toBe("0");
+    expect(orders.baseline).toBe("last 7 days");
+    expect(orders.selectable).toBe(true);
   });
 
   it("describes coverage against the reported sources", () => {

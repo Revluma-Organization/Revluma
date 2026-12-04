@@ -21,6 +21,7 @@ import { StatusBanner } from "@/components/command-center/StatusBanner";
 import { resolvePulseStatus, syncedLabel } from "@/components/command-center/statusBoard";
 import { ReadinessPill, SnapshotPill } from "@/components/command-center/OverviewStatusPills";
 import { resolveStoreHealth } from "@/lib/storeHealth";
+import { resolveOrdersKpi } from "@/components/command-center/ordersKpi";
 import { pulse } from "@/components/command-center/tokens";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
@@ -197,6 +198,7 @@ export default function Overview() {
   const health = useMemo(() => (data ? resolveStoreHealth(data) : null), [data]);
   const status = useMemo(() => (data ? resolvePulseStatus(data, health) : null), [data, health]);
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
+  const ordersKpi = useMemo(() => (data ? resolveOrdersKpi(data) : null), [data]);
   const merchantName = useAuthStore((state) => state.user?.full_name || state.user?.email || "");
 
   const openFindings = health?.openFindings ?? [];
@@ -345,16 +347,14 @@ export default function Overview() {
                     : metric === "coverage"
                       ? String(kpiData.total)
                       : metric === "orders"
-                        ? String(
-                            data.metrics.find(
-                              (item) => item.id === "orders_today" || item.id === "net_orders",
-                            )?.value ?? "—",
-                          )
+                        ? ordersKpi && ordersKpi.value !== null
+                          ? ordersKpi.value.toLocaleString()
+                          : "—"
                         : evaluation
                           ? `${evaluation.summary.evaluated_count}/${evaluation.summary.total_signals}`
                           : "—"
                 }
-                caption={kpiData.caption}
+                caption={metric === "orders" && ordersKpi ? ordersKpi.title : kpiData.caption}
                 rows={kpiData.rows}
                 total={kpiData.total}
               />
