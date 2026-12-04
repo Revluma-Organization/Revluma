@@ -987,3 +987,54 @@ responsive test asserted *every* table hides columns (the queue must not — tha
 behaviour was the bug). Both replacements are strictly more specific.
 
 2034 tests pass; build clean; lint unchanged (3 pre-existing).
+
+---
+
+# Stage 8e — header greeting and alignment
+
+Reported with a screenshot of the page header: *"things look a little
+misplaced, and there's no daily greetings here."*
+
+## The greeting
+
+A full greeting system already existed in `lib/commandCenterWelcome.ts` —
+timezone-aware, name-resolving, and covered by 20+ tests — but **the Overview
+page never called it**. The only greeting on the surface was inside the queue's
+empty state, a leftover from the Stage 8 decision to fold the standalone welcome
+band into the page.
+
+The page now calls `formatWelcomeGreeting` directly. Two properties are kept:
+
+- **The name is never invented.** The merchant's name is appended only when one
+  is actually recorded on the authenticated profile. With no name it degrades
+  to `Good morning.` — never `Good morning, undefined`.
+- **The clock stays live.** A greeting computed once at mount goes stale; leave
+  the tab open past noon and it still says "Good morning". The time is re-read
+  every 60s.
+
+Language stays English. The user's list ("howdy", "Hiii", "all") was read as
+examples of a greeting existing at all, not as a request for randomness —
+randomised salutations on an operational surface would be noise, and there is
+no locale plumbing in the app to support a second language honestly.
+
+**The greeting is a separate `<p>`, never part of the `<h1>`.** A time-of-day
+salutation inside a heading is noise in a document outline and would break every
+label and test that names the page. The heading's accessible name stays exactly
+`Operational overview`; a test asserts this.
+
+## The alignment
+
+The order is **store eyebrow → title → greeting**. A first attempt placed the
+greeting between the eyebrow and the heading; rendered, that made the 26px page
+title read like a caption beneath a sentence. The greeting now descends from the
+title as its supporting line, so the eye goes store → page name → salutation.
+
+Measured in Chromium at 1512px: header 61px tall, h1 top 151.75, pills top
+167.5 — the action group sits level with the title block rather than floating
+above it.
+
+## Verified
+
+Greeting present and correct at every period (`04:00` is still "evening", since
+the morning boundary is 05:00). Zero overflow at 320 / 375 / 390 / 430 / 768 /
+1024 / 1280 / 1512. 2038 tests pass; build clean; lint unchanged.

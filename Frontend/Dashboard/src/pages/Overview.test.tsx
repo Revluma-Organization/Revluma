@@ -114,6 +114,17 @@ describe("Task 216 Command Center", () => {
     // replaced because it printed eleven same-weight panels and answered no
     // single question first.
     const title = screen.getByRole("heading", { name: "Operational overview", level: 1 });
+
+    // The greeting renders as its own line and does NOT join the heading's
+    // accessible name — a time-of-day salutation in a document outline is
+    // noise to a screen reader, and every other test here names the page by
+    // that exact heading.
+    const greeting = document.querySelector("[data-greeting]") as HTMLElement;
+    expect(greeting).toBeTruthy();
+    expect(greeting.textContent).toMatch(/Good (morning|afternoon|evening)/);
+    expect(title.textContent).toBe("Operational overview");
+    // It sits below the title, not between the eyebrow and it.
+    expect(title.compareDocumentPosition(greeting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const banner = document.getElementById("store-status-label")!;
     const scale = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
