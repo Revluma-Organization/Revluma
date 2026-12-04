@@ -10,6 +10,7 @@ import { DashboardRoutes } from './routes';
 import { DashboardLayout } from './components/layout/DashboardLayout';
 import Overview from './pages/Overview';
 import { InvestigationPreview } from "@/components/rev/InvestigationPreview";
+import { BriefPreview } from "@/components/command-center/BriefPreview";
 import LoginRedirect, { ForgotPasswordRedirect } from './pages/LoginRedirect';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
@@ -120,6 +121,14 @@ function App() {
                 element={
                   ["localhost", "127.0.0.1"].includes(window.location.hostname)
                     ? <InvestigationPreview />
+                    : <NotFound />
+                }
+              />
+              <Route
+                path="/dashboard/__preview/brief"
+                element={
+                  ["localhost", "127.0.0.1"].includes(window.location.hostname)
+                    ? <BriefPreview />
                     : <NotFound />
                 }
               />

@@ -1268,3 +1268,85 @@ animating. The orb fits the 44px slot at 380px viewport width with no clipping.
 state mix settles. The error state's shake is skipped under reduced motion.
 
 2082 tests pass; build clean; lint unchanged.
+
+---
+
+# Stage 8j — "Today's Brief"
+
+The operational briefing was rebuilt around one question a merchant actually
+asks: *what happened in my store today?* The old card answered a different
+question — *what does Revluma know, and how sure is it?* — in the vocabulary of
+the people who built it. It has been replaced.
+
+## What the card is now
+
+```
+┌─ Today's brief ─────────────────────── 4 December ─┐
+│  ● No major issue established              ⟳ Update │
+│                                                     │
+│  ┌───────────────────────────────────────────────┐  │
+│  │ QUICK SUMMARY                                 │  │
+│  │ Trade held up while checkout slipped          │  │
+│  │ You made $2,140 across 18 orders today…       │  │
+│  │ ─────────────────────────────────────────     │  │
+│  │ Revenue   Orders   Units sold                 │  │
+│  │ $2,140       18        26                     │  │
+│  └───────────────────────────────────────────────┘  │
+│                                                     │
+│  WHAT HAPPENED                                      │
+│  ┃ NEW       Sales passed $2,000 today              │
+│  ┃           …explanation…                          │
+│  ┃ ● ONGOING Most visitors stopped at checkout      │
+│  ⌄ View full brief (2 more)                         │
+└─────────────────────────────────────────────────────┘
+```
+
+Two layers, and the nesting is deliberate. **Quick summary is its own card
+inside the brief card** — a distinct surface you could lift out and hand to
+someone. **The development list sits below it, never inside it**, because a
+summary that contains the detail is no longer a summary.
+
+## Rules that are load-bearing
+
+**Cap at three.** Three developments are visible; the rest live behind one
+disclosure that names the count (`View full brief (2 more)`). Four or more and
+the card becomes a list to work through rather than a brief to read.
+
+**Newness is not danger.** `New` is the brand violet, `Ongoing` is neutral and
+`Resolved` is green. Labelling `New` in amber made three ordinary new rows read
+as three warnings on a day with no problem at all. Lifecycle says *when*, never
+*how bad*.
+
+**No plumbing, anywhere.** The resolver filters system vocabulary
+(`synced`, `webhook`, `backfill`, `scopes`, …) out of development titles, and
+the technical reference drawer, evidence coverage grid, operational data health
+panel and "how this briefing was prepared" disclosure are all gone from the
+merchant surface. Provenance belongs in support tooling.
+
+**Never invent a comparison.** Revenue, orders and units come from recorded
+metrics, formatted, with no computed delta. The user's numbers are shown; the
+story around them is the resolver's own copy.
+
+**Missing is not zero.** A metric that is unavailable, null, or an
+*unverified* zero is omitted from the summary entirely. A dash spends the same
+attention as a number and buys nothing.
+
+**Quiet is not the same as blind.** `Nothing meaningful has changed yet today`
+and `We can't brief you yet` are different sentences for different states. A
+merchant must never be told the store is calm when the store could not be read.
+
+**A connected store is not a verified one.** When the brief cannot see
+everything, it says so in its own words ("Based on 2 of 4 sources. Part of your
+store couldn't be read…"). When every *source* is verified but a non-source
+capability is unproven, the copy switches to "Covering all 2 sources. Some store
+capabilities are still unconfirmed" — it must never send a merchant hunting for
+a data problem that does not exist.
+
+## Measured
+
+Rendered in Chromium at 2× in a 720px column and at 390px:
+rich 628px / 755px tall, quiet 340px, unreadable 287px. No horizontal overflow
+at 390px (`scrollWidth === clientWidth`), including the expanded five-row
+state. Summary card transitions collapse to ~0s under `prefers-reduced-motion`.
+
+2089 tests across 111 files; build clean; lint unchanged.

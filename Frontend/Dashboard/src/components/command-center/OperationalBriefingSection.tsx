@@ -1,30 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
-  ArrowDown,
   ArrowRight,
   Check,
-  CheckCircle2,
   ChevronDown,
-  Database,
-  Info,
-  Loader2,
-  PlugZap,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import type { CommandCenterFailure } from "@/lib/commandCenterError";
-import { resolveWelcomeConnectionStatus } from "@/lib/commandCenterWelcome";
 import {
-  resolveOperationalBriefing,
-  type OperationalBriefingTone,
-  type ResolvedDevelopmentEntry,
-} from "@/lib/operationalBriefing";
+  briefDateLabel,
+  buildBriefModel,
+  type BriefDevelopment,
+} from "@/lib/briefPresentation";
+import { resolveOperationalBriefing, type OperationalBriefingTone } from "@/lib/operationalBriefing";
 import { cn } from "@/lib/utils";
 import { investigationRoute } from "@/lib/workspaceNavigation";
-import { StateBadge, type CommandCenterAppState } from "./StateBadge";
-import { cc, dc } from "./tokens";
+import { cc } from "./tokens";
 import type { CommandCenterData } from "./types";
 
 export interface OperationalBriefingSectionProps {
@@ -35,14 +27,6 @@ export interface OperationalBriefingSectionProps {
   onRefresh?: () => void | Promise<void>;
 }
 
-const TONE_DOT: Record<OperationalBriefingTone, string> = {
-  positive: "bg-success-bright",
-  progress: "bg-brand",
-  attention: "bg-warning-strong",
-  negative: "bg-danger-strong",
-  neutral: "bg-ink-faint",
-};
-
 const TONE_TEXT: Record<OperationalBriefingTone, string> = {
   positive: "text-success",
   progress: "text-brand",
@@ -51,41 +35,24 @@ const TONE_TEXT: Record<OperationalBriefingTone, string> = {
   neutral: "text-ink-muted",
 };
 
-const LIFECYCLE_BADGE: Record<ResolvedDevelopmentEntry["lifecycle"], string> = {
-  new: "border-brand-line bg-brand-mist text-brand",
-  ongoing: "border-line bg-workspace text-ink-steel",
-  resolved: "border-success-line bg-success-soft text-success",
+const TONE_BADGE: Record<OperationalBriefingTone, string> = {
+  positive: "border-success-line bg-success-soft text-success",
+  progress: "border-brand-line bg-brand-mist text-brand",
+  attention: "border-warning-line bg-warning-soft text-warning",
+  negative: "border-danger-line bg-danger-soft text-danger",
+  neutral: "border-line bg-workspace text-ink-steel",
 };
 
-const LIFECYCLE_DOT: Record<ResolvedDevelopmentEntry["lifecycle"], string> = {
-  new: "bg-brand",
-  ongoing: "bg-ink-faint",
-  resolved: "bg-success-bright",
+/** A left rule is how this card marks kind without relying on colour alone. */
+const TONE_RULE: Record<OperationalBriefingTone, string> = {
+  positive: "bg-success-bright",
+  progress: "bg-brand",
+  attention: "bg-warning-strong",
+  negative: "bg-danger-strong",
+  neutral: "bg-ink-faint",
 };
 
 const REFRESH_FEEDBACK_MS = 4_000;
-
-function mapDataQualityToAppState(
-  quality: string,
-  refreshing: boolean,
-): CommandCenterAppState {
-  if (refreshing) return "updating";
-  switch (quality) {
-    case "verified":
-      return "current";
-    case "syncing":
-      return "updating";
-    case "stale":
-      return "stale";
-    case "partial":
-      return "partial";
-    case "unavailable":
-      return "unavailable";
-    case "insufficient":
-    default:
-      return "empty";
-  }
-}
 
 function useBriefingNavigation() {
   const inRouter = useInRouterContext();
@@ -109,6 +76,77 @@ function useBriefingNavigation() {
   };
 }
 
+function DevelopmentRow({
+  development,
+  onOpen,
+}: {
+  development: BriefDevelopment;
+  onOpen: (route: string) => void;
+}) {
+  const interactive = Boolean(development.route);
+  const content = (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn("absolute inset-y-2.5 left-0 w-[3px] rounded-full", TONE_RULE[development.tone])}
+      />
+      <span className="flex min-w-0 flex-col gap-0.5 pl-3">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.04em]",
+              TONE_BADGE[development.tone],
+            )}
+          >
+            {development.badgeLabel}
+          </span>
+          <span className="text-[13px] font-semibold leading-snug text-dc-on-surface">
+            {development.title}
+          </span>
+        </span>
+        <span className="text-[12px] leading-[1.5] text-dc-on-surface-variant">
+          {development.explanation}
+        </span>
+        {development.timeLabel && (
+          <span
+            className="mt-0.5 text-[10.5px] text-dc-on-surface-variant/80"
+            title={development.exactTimeTitle ?? undefined}
+          >
+            {development.timeLabel}
+          </span>
+        )}
+      </span>
+      {interactive && (
+        <span className="mt-1 inline-flex items-center gap-1 pl-3 text-[11.5px] font-semibold text-brand">
+          {development.actionLabel ?? "Take a closer look"}
+          <ArrowRight className="h-3 w-3" aria-hidden="true" />
+        </span>
+      )}
+    </>
+  );
+
+  if (!interactive) {
+    return (
+      <li className="relative min-w-0 py-2.5 first:pt-0 last:pb-0">{content}</li>
+    );
+  }
+
+  return (
+    <li className="relative min-w-0 py-2.5 first:pt-0 last:pb-0">
+      <button
+        type="button"
+        onClick={() => onOpen(development.route!)}
+        className={cn(
+          "group relative block w-full min-w-0 cursor-pointer rounded-md text-left transition-colors hover:bg-dc-surface-low",
+          cc.focus,
+        )}
+      >
+        {content}
+      </button>
+    </li>
+  );
+}
+
 export function OperationalBriefingSection({
   data,
   refreshing = false,
@@ -120,8 +158,7 @@ export function OperationalBriefingSection({
 
   // Track manual briefing refresh completion honestly (only after backend settles).
   const [refreshFeedback, setRefreshFeedback] = useState<"succeeded" | "failed" | null>(null);
-  const [expandedOverview, setExpandedOverview] = useState(false);
-  const [showAllEvidenceCategories, setShowAllEvidenceCategories] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const refreshRequestedRef = useRef(false);
   const prevRefreshingRef = useRef(refreshing);
 
@@ -147,120 +184,80 @@ export function OperationalBriefingSection({
     void onRefresh();
   };
 
-  const briefing = resolveOperationalBriefing(data, {
-    failure,
-    now: nowOverride,
-  });
+  const briefing = resolveOperationalBriefing(data, { failure, now: nowOverride });
+  const model = buildBriefModel(data, briefing, { now: nowOverride });
+  const { assessment, context } = briefing;
+  const dateLabel = briefDateLabel(context.timezone, nowOverride);
 
-  const { timestamp, assessment, featured, developments, context } = briefing;
-  const limitedCategories = context.categories.filter((c) => c.tone !== "positive");
-  const verifiedCategories = context.categories.filter((c) => c.tone === "positive");
-  const limitedCategoryCount = limitedCategories.length;
-  // Always surface every limited/attention source first so gaps are never hidden;
-  // collapse excess verified sources behind progressive disclosure when a store
-  // reports many sources so the right rail stays balanced with the briefing.
-  const orderedCategories = [...limitedCategories, ...verifiedCategories];
-  const defaultVisibleEvidenceCount = Math.max(6, limitedCategories.length);
-  const hasCollapsibleEvidence = orderedCategories.length > Math.max(8, limitedCategories.length);
-  const visibleCategories =
-    !hasCollapsibleEvidence || showAllEvidenceCategories
-      ? orderedCategories
-      : orderedCategories.slice(0, defaultVisibleEvidenceCount);
-  const hiddenVerifiedCount = Math.max(0, orderedCategories.length - visibleCategories.length);
-  const baseCoverageAppState = mapDataQualityToAppState(assessment.dataQuality, refreshing);
-  const coverageAppState: CommandCenterAppState =
-    baseCoverageAppState === "current" && limitedCategoryCount > 0
-      ? "partial"
-      : baseCoverageAppState;
-  // The Evidence & data coverage card badge describes the examined source list
-  // itself: when every examined source is verified (e.g. 22 of 22 verified),
-  // never contradict it with "Partial coverage" due to a non-source restriction
-  // (such as quiet/unverified webhooks, which belong in Operational data health).
-  const allExaminedSourcesVerified =
-    !refreshing &&
-    context.categories.length > 0 &&
-    limitedCategoryCount === 0 &&
-    (baseCoverageAppState === "current" || baseCoverageAppState === "partial");
-  const evidencePanelAppState: CommandCenterAppState = allExaminedSourcesVerified
-    ? "current"
-    : coverageAppState;
-  const evidencePanelLabel = allExaminedSourcesVerified ? "All sources verified" : undefined;
-
-  const integrationStatus = resolveWelcomeConnectionStatus(data, false, failure);
-  const integrationAppState: CommandCenterAppState = refreshing
-    ? "updating"
-    : integrationStatus.tone === "positive"
-      ? "current"
-      : integrationStatus.tone === "progress"
-        ? "updating"
-        : integrationStatus.tone === "warning"
-          ? "partial"
-          : integrationStatus.tone === "negative"
-            ? "unavailable"
-            : "empty";
-
-  const webhookBlock = data.integration?.webhooks;
-  const webhookState = typeof webhookBlock?.state === "string" ? webhookBlock.state : null;
-  const rawWebhookNote =
-    typeof webhookBlock?.note === "string" && webhookBlock.note.trim().length > 0
-      ? webhookBlock.note.trim()
-      : null;
-  const statusExplanationText =
-    data.integration?.status_explanation || integrationStatus.description || "";
-  const showWebhookNote = Boolean(
-    rawWebhookNote &&
-      webhookState &&
-      ["unknown", "degraded", "failed", "not_registered"].includes(webhookState) &&
-      !statusExplanationText.toLowerCase().includes(rawWebhookNote.toLowerCase()),
-  );
-  const webhookNoteIsWarning = Boolean(
-    showWebhookNote &&
-      (data.integration?.overall_status !== "connected" ||
-        webhookState === "degraded" ||
-        webhookState === "failed" ||
-        webhookState === "not_registered"),
+  // States in which there is no story to tell. Saying "nothing happened" when
+  // we simply cannot see is a lie, so each gets its own sentence.
+  const unreadable = ["insufficient_evidence", "unavailable", "investigating"].includes(
+    assessment.state,
   );
 
-  const hasExtendedOverview = Boolean(
-    data.briefing.observation || data.briefing.implication,
-  );
-  const showIntegrationAction = Boolean(
-    integrationStatus.needsAction ||
-      limitedCategoryCount > 0 ||
-      data.business_state.stale,
-  );
+  // A connected store is not the same as fully verified evidence. The brief
+  // still has to say so in plain words once the technical coverage panel is
+  // gone, otherwise "no major issue established" reads as an all-clear.
+  const verifiedSources = context.categories.filter((c) => c.tone === "positive").length;
+  const totalSources = context.categories.length;
+  const gapsInEvidence =
+    assessment.dataQuality === "partial" ||
+    (totalSources > 0 && verifiedSources < totalSources);
+  // Say what is actually true. Every source verified but the store still
+  // reporting partial coverage means a non-source restriction (unproven
+  // webhook delivery, say) — that must never be described as "couldn't be
+  // read", because the merchant would go looking for a problem that isn't one.
+  let partialNote: string | null = null;
+  if (!unreadable && gapsInEvidence) {
+    if (totalSources > 0 && verifiedSources < totalSources) {
+      partialNote = `Based on ${verifiedSources} of ${totalSources} sources. Part of your store couldn't be read, so this picture may be incomplete.`;
+    } else if (totalSources > 0) {
+      partialNote = `Covering all ${totalSources} sources. Some store capabilities are still unconfirmed, so this picture may be incomplete.`;
+    } else {
+      partialNote = "Part of your store couldn't be read, so this picture may be incomplete.";
+    }
+  }
+
+
+  const summaryParagraph = unreadable
+    ? assessment.noFindingsNote ?? assessment.summary
+    : assessment.summary;
 
   return (
-    <section
-      aria-labelledby="operational-briefing-heading"
-      data-briefing-layout="rail"
-      className="min-w-0 flex flex-col gap-4"
-    >
-      {/* LEFT: Editorial Briefing Centrepiece (A. Business overview, B. Recent developments, C. Areas worth investigating) */}
-      <div className={cn(cc.surface, "overflow-hidden")}>
-        {/* Panel header: icon + title + posture, matching the briefing digest card. */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dc-surface-high px-4 py-3.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2">
-            <Sparkles className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
-            <span className="text-[13px] font-semibold text-dc-on-surface">
-              Operational briefing
-            </span>
-            <span className="sr-only">Business overview · {context.reportingPeriodLabel}</span>
-            <span aria-hidden="true" className="hidden font-mono text-[10.5px] text-dc-on-surface-variant xl:inline">
-              · {context.reportingPeriodLabel}
-            </span>
+    <section aria-labelledby="today-brief-heading" className="min-w-0">
+      <div className={cn(cc.surface, "min-w-0 overflow-hidden")}>
+        {/* ── Heading ─────────────────────────────────────────────── */}
+        <div className="flex flex-wrap items-end justify-between gap-2 px-4 pb-3 pt-4 sm:px-5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
+              <h2
+                id="today-brief-heading"
+                className="text-[15px] font-semibold tracking-[-0.01em] text-dc-on-surface"
+              >
+                Today's brief
+              </h2>
+            </div>
+            <p className="mt-1 text-[11.5px] text-dc-on-surface-variant">{dateLabel}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-            <span className="inline-flex items-center gap-1.5 font-medium text-dc-on-surface-variant">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-dc-on-surface-variant">
               <span
                 aria-hidden="true"
-                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[assessment.tone])}
+                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_RULE[assessment.tone])}
               />
-              <span>{assessment.label}</span>
+              {assessment.label}
             </span>
-            <StateBadge state={coverageAppState} label={assessment.dataQualityLabel} />
-            <span className="tabular-nums text-dc-on-surface-variant">{timestamp.label}</span>
+            {assessment.dataQuality !== "verified" &&
+              assessment.dataQualityLabel !== assessment.label && (
+              <span
+                className="inline-flex items-center rounded-full border border-line bg-workspace px-1.5 py-px text-[10px] font-medium text-ink-steel"
+                title={partialNote ?? undefined}
+              >
+                {assessment.dataQualityLabel}
+              </span>
+            )}
             {onRefresh && (
               <div className="inline-flex items-center gap-2">
                 {refreshFeedback === "succeeded" && (
@@ -274,7 +271,7 @@ export function OperationalBriefingSection({
                 )}
                 {refreshFeedback === "failed" && (
                   <span role="status" className="text-[11px] font-medium text-danger">
-                    Update failed
+                    Couldn&rsquo;t update
                   </span>
                 )}
                 <button
@@ -282,12 +279,10 @@ export function OperationalBriefingSection({
                   onClick={handleRefresh}
                   disabled={refreshing}
                   aria-busy={refreshing}
-                  aria-label={
-                    refreshing ? "Updating operational briefing…" : "Update operational briefing"
-                  }
+                  aria-label={refreshing ? "Updating today's brief…" : "Update today's brief"}
                   className={cn(
                     "inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-dc-on-surface-variant transition-colors hover:bg-dc-surface-low hover:text-dc-on-surface disabled:cursor-not-allowed disabled:opacity-55",
-                    dc.focus,
+                    cc.focus,
                   )}
                 >
                   <RefreshCw
@@ -304,85 +299,131 @@ export function OperationalBriefingSection({
           </div>
         </div>
 
-        {/* A. Business Overview Narrative */}
-        <div className="px-4 py-4 sm:px-5">
-          <div className="min-w-0">
-            <h2
-              id="operational-briefing-heading"
-              className="text-balance text-[14px] font-semibold leading-[1.4] tracking-[-0.01em] text-dc-on-surface"
+        {/* ── Quick Summary — its own card, inside the brief card ──── */}
+        <div className="px-4 pb-4 sm:px-5">
+          <div
+            aria-labelledby="quick-summary-heading"
+            className="min-w-0 rounded-lg border border-dc-surface-high bg-dc-surface-low px-3.5 py-3"
+          >
+            <h3
+              id="quick-summary-heading"
+              className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-dc-on-surface-variant"
             >
+              Quick summary
+            </h3>
+            <p className="mt-1.5 text-[13px] font-semibold leading-[1.5] text-dc-on-surface">
               {assessment.headline}
-            </h2>
-            <p className="mt-1.5 text-[12.5px] leading-5 text-dc-on-surface-variant">
-              {assessment.summary}
             </p>
-            {assessment.noFindingsNote && (
-              <p className="mt-1.5 text-[11px] leading-4 text-dc-on-surface-variant/85">
-                {assessment.noFindingsNote}
+            <p className="mt-1 text-[12.5px] leading-[1.6] text-dc-on-surface-variant">
+              {summaryParagraph}
+            </p>
+
+            {partialNote && (
+              <p className="mt-2 text-[11px] leading-[1.5] text-dc-on-surface-variant">
+                {partialNote}
               </p>
             )}
 
-            {hasExtendedOverview && (
-              <div className="mt-3">
-                <button
-                  type="button"
-                  aria-expanded={expandedOverview}
-                  onClick={() => setExpandedOverview((open) => !open)}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-brand transition-colors hover:text-brand-strong",
-                    cc.focus,
-                  )}
-                >
-                  <ChevronDown
-                    className={cn(
-                      "h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none",
-                      expandedOverview && "rotate-180",
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {expandedOverview ? "Hide briefing notes" : "Read full briefing notes"}
-                  </span>
-                </button>
-                {expandedOverview && (
-                  <div className={cn("mt-3 space-y-2 p-3.5 text-xs leading-5 text-ink-soft", cc.surfaceSubtle)}>
-                    {data.briefing.observation && (
-                      <p>
-                        <span className="font-semibold text-ink">Observed evidence: </span>
-                        {data.briefing.observation}
-                      </p>
-                    )}
-                    {data.briefing.implication && (
-                      <p>
-                        <span className="font-semibold text-ink">Operational context: </span>
-                        {data.briefing.implication}
-                      </p>
-                    )}
+            {model.metrics.length > 0 && (
+              <dl className="mt-3 flex flex-wrap items-stretch gap-x-5 gap-y-2 border-t border-dc-surface-high pt-2.5">
+                {model.metrics.map((metric) => (
+                  <div key={metric.id} className="min-w-0">
+                    <dt className="text-[10.5px] text-dc-on-surface-variant">{metric.label}</dt>
+                    <dd className="text-[14px] font-semibold tabular-nums leading-tight text-dc-on-surface">
+                      {metric.value}
+                    </dd>
                   </div>
-                )}
-              </div>
+                ))}
+              </dl>
             )}
           </div>
+        </div>
+
+        {/* ── What happened — below the summary, never inside it ───── */}
+        <div className="border-t border-dc-surface-high px-4 py-3.5 sm:px-5">
+          <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-dc-on-surface-variant">
+            What happened
+          </h3>
+
+          {model.quiet ? (
+            <p className="mt-2 text-[12.5px] leading-[1.55] text-dc-on-surface-variant">
+              {unreadable
+                ? "Nothing to report until the store's data can be read again."
+                : "Nothing meaningful has changed yet today. We'll say so here when it does."}
+            </p>
+          ) : (
+            <>
+              <ul className="mt-1 divide-y divide-dc-surface-high">
+                {model.visible.map((development) => (
+                  <DevelopmentRow
+                    key={development.id}
+                    development={development}
+                    onOpen={openRoute}
+                  />
+                ))}
+              </ul>
+
+              {model.rest.length > 0 && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    aria-expanded={expanded}
+                    aria-controls="brief-full-list"
+                    onClick={() => setExpanded((open) => !open)}
+                    className={cn(
+                      "inline-flex min-h-8 cursor-pointer items-center gap-1.5 text-[11.5px] font-semibold text-brand transition-colors hover:text-brand-strong",
+                      cc.focus,
+                    )}
+                  >
+                    <ChevronDown
+                      className={cn(
+                        "h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                        expanded && "rotate-180",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {expanded ? "Show fewer" : `View full brief (${model.hiddenCount} more)`}
+                    </span>
+                  </button>
+                  {expanded && (
+                    <ul
+                      id="brief-full-list"
+                      className="mt-1 divide-y divide-dc-surface-high"
+                    >
+                      {model.rest.map((development) => (
+                        <DevelopmentRow
+                          key={development.id}
+                          development={development}
+                          onOpen={openRoute}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </>
+          )}
 
           {assessment.primaryAction && (
-            <div className="mt-3">
+            <div className="mt-3 border-t border-dc-surface-high pt-2.5">
               {assessment.primaryAction.isAnchor ? (
                 <a
                   href={assessment.primaryAction.href}
                   className={cn(
-                    "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md text-xs font-semibold text-brand transition-colors hover:text-brand-strong",
+                    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md text-[11.5px] font-semibold text-brand transition-colors hover:text-brand-strong",
                     cc.focus,
                   )}
                 >
                   <span>{assessment.primaryAction.label}</span>
-                  <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               ) : (
                 <button
                   type="button"
                   onClick={() => openRoute(assessment.primaryAction!.href)}
                   className={cn(
-                    "inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-md text-xs font-semibold text-brand transition-colors hover:text-brand-strong",
+                    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md text-[11.5px] font-semibold text-brand transition-colors hover:text-brand-strong",
                     cc.focus,
                   )}
                 >
@@ -393,520 +434,6 @@ export function OperationalBriefingSection({
             </div>
           )}
         </div>
-
-        {/* B. Recent Developments — compact editorial timeline */}
-        <div
-          aria-labelledby="briefing-developments-heading"
-          className="border-t border-dc-surface-high px-4 py-4 sm:px-5"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h3
-                id="briefing-developments-heading"
-                className="text-[12.5px] font-semibold text-dc-on-surface"
-              >
-                Recent developments
-              </h3>
-              <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
-                Meaningful changes across your business.
-              </p>
-            </div>
-            {context.comparisonPeriodLabel && (
-              <span className="font-mono text-[10.5px] text-dc-on-surface-variant">
-                vs. {context.comparisonPeriodLabel.toLowerCase()}
-              </span>
-            )}
-          </div>
-
-          {developments.items.length > 0 ? (
-            <ol className="mt-3 space-y-3 border-l border-dc-outline-variant pl-4">
-              {developments.items.map((entry) => (
-                <li key={entry.id} className="relative">
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "absolute -left-[21px] top-1.5 h-2 w-2 rounded-full ring-4 ring-dc-surface-lowest",
-                      LIFECYCLE_DOT[entry.lifecycle],
-                    )}
-                  />
-                  <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                    <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <p className="text-[12.5px] font-medium text-dc-on-surface">{entry.title}</p>
-                      <span
-                        className={cn(
-                          "inline-flex items-center rounded-full border px-2 py-px text-[11px] font-medium",
-                          LIFECYCLE_BADGE[entry.lifecycle],
-                        )}
-                      >
-                        {entry.lifecycleLabel}
-                      </span>
-                    </div>
-                    <span
-                      title={entry.exactTimeTitle ?? undefined}
-                      className="shrink-0 text-[10.5px] text-dc-on-surface-variant tabular-nums"
-                    >
-                      {entry.timeLabel}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11.5px] leading-[1.55] text-dc-on-surface-variant">
-                    {entry.explanation}
-                  </p>
-                  {entry.route && entry.actionLabel && (
-                    <button
-                      type="button"
-                      onClick={() => openRoute(entry.route!)}
-                      className={cn(
-                        "mt-1.5 inline-flex cursor-pointer min-h-8 items-center gap-1 rounded-md text-xs font-medium text-brand transition-colors hover:text-brand-strong",
-                        cc.focus,
-                      )}
-                    >
-                      <span>{entry.actionLabel}</span>
-                      <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <div className="mt-3 rounded-lg border border-dc-outline-variant bg-dc-surface-low px-3.5 py-3">
-              <p className="text-[12px] font-medium text-dc-on-surface">
-                {developments.emptyHeadline}
-              </p>
-              {developments.emptyExplanation && (
-                <p className="mt-1 text-xs leading-5 text-ink-muted">
-                  {developments.emptyExplanation}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* C. Areas Worth Investigating — "A closer look" (always rendered, never silently hidden) */}
-        <div
-          aria-labelledby="briefing-featured-heading"
-          className="border-t border-dc-surface-high px-4 py-4 sm:px-5"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h3
-                id="briefing-featured-heading"
-                className="text-[12.5px] font-semibold text-dc-on-surface"
-              >
-                Areas worth investigating
-              </h3>
-              <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
-                Signals and hypotheses, separated from established causes.
-              </p>
-            </div>
-          </div>
-
-          {featured.status === "qualified" && featured.item ? (
-            <article className="mt-3 rounded-lg border border-dc-outline-variant border-l-[3px] border-l-brand bg-dc-surface-low p-3.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
-                    featured.item.verification_status === "verified"
-                      ? "border-success-line bg-success-soft text-success"
-                      : "border-warning-line bg-warning-soft text-warning",
-                  )}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      "h-1.5 w-1.5 rounded-full",
-                      featured.item.verification_status === "verified"
-                        ? "bg-success-bright"
-                        : "bg-warning-strong",
-                    )}
-                  />
-                  {featured.item.verification_status === "verified"
-                    ? "Verified finding"
-                    : "Hypothesis"}
-                </span>
-                <span className="text-[11px] font-medium text-ink-muted">
-                  {featured.item.is_new ? "New discovery" : "Ongoing discovery"}
-                </span>
-              </div>
-
-              <h4 className="mt-2.5 text-[13px] font-semibold leading-snug tracking-[-0.01em] text-dc-on-surface">
-                {featured.item.title}
-              </h4>
-
-              <p className="mt-1 text-[12px] leading-[1.55] text-dc-on-surface-variant">
-                {featured.item.explanation}
-              </p>
-
-              {featured.item.why_it_matters && (
-                <p className="mt-1.5 text-[11px] leading-[1.55] text-dc-on-surface-variant">
-                  <span className="font-semibold text-dc-on-surface">Why it matters: </span>
-                  {featured.item.why_it_matters}
-                </p>
-              )}
-
-              <div className="mt-3 flex flex-col gap-2 border-t border-dc-outline-variant pt-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-[11px] leading-[1.5] text-dc-on-surface-variant">
-                  <span className="font-semibold text-dc-on-surface">Supporting evidence: </span>
-                  {featured.item.evidence_summary}
-                </p>
-
-                <button
-                  type="button"
-                  onClick={() => openRoute(featured.item!.action_route)}
-                  className={cn(dc.quiet, "shrink-0 self-start sm:self-auto")}
-                >
-                  <span>{featured.item.action_label}</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </article>
-          ) : featured.empty ? (
-            <div
-              data-featured-empty-state={featured.empty.state}
-              className="mt-3.5 rounded-xl border border-line bg-subtle p-4 sm:p-5"
-            >
-              <div className="flex items-start gap-3">
-                <span
-                  aria-hidden="true"
-                  className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white text-ink-muted ring-1 ring-line"
-                >
-                  {featured.empty.state === "no_new_findings" ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 text-ink-steel" />
-                  ) : featured.empty.state === "investigation_running" ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-brand motion-reduce:animate-none" />
-                  ) : featured.empty.state === "generation_failed" ? (
-                    <AlertCircle className="h-3.5 w-3.5 text-danger" />
-                  ) : (
-                    <Info className="h-3.5 w-3.5 text-ink-steel" />
-                  )}
-                </span>
-
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-ink-muted">
-                    {featured.empty.statusLabel}
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-ink">
-                    {featured.empty.headline}
-                  </p>
-                  <p className="mt-1 max-w-2xl text-xs leading-5 text-ink-soft">
-                    {featured.empty.explanation}
-                  </p>
-                  {featured.empty.clarification && (
-                    <p className="mt-1.5 max-w-2xl text-xs leading-5 text-ink-muted">
-                      {featured.empty.clarification}
-                    </p>
-                  )}
-
-                  {featured.empty.canRetry && onRefresh && (
-                    <button
-                      type="button"
-                      onClick={handleRefresh}
-                      disabled={refreshing}
-                      className={cn(
-                        "mt-3 inline-flex cursor-pointer min-h-9 items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3 text-xs font-semibold text-ink transition-colors hover:bg-workspace disabled:opacity-55",
-                        cc.focus,
-                      )}
-                    >
-                      <RefreshCw
-                        className={cn(
-                          "h-3.5 w-3.5",
-                          refreshing && "animate-spin motion-reduce:animate-none",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span>Try again</span>
-                    </button>
-                  )}
-
-                  {featured.empty.actionHref && featured.empty.actionLabel && (
-                    <button
-                      type="button"
-                      onClick={() => openRoute(featured.empty!.actionHref!)}
-                      className={cn(
-                        "mt-2.5 inline-flex cursor-pointer min-h-8 items-center gap-1.5 rounded-md text-xs font-semibold text-brand transition-colors hover:text-brand-strong",
-                        cc.focus,
-                      )}
-                    >
-                      <span>{featured.empty.actionLabel}</span>
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Supporting intelligence panels (evidence coverage, operational data health). */}
-      <div aria-label="Briefing evidence and operational data health" className="min-w-0 flex flex-col gap-4">
-        {/* D. Evidence and Data Coverage */}
-        <section
-          id="evidence-heading-panel"
-          aria-labelledby="evidence-coverage-heading"
-          className="min-w-0 rounded-xl border border-dc-outline-variant bg-dc-surface-lowest"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
-            <div className="flex min-w-0 items-center gap-2">
-              <Database className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
-              <div className="min-w-0">
-                <h3 id="evidence-coverage-heading" className="text-[13px] font-semibold text-dc-on-surface">
-                  Evidence &amp; data coverage
-                </h3>
-                <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">{context.summaryPreview}</p>
-              </div>
-            </div>
-            <StateBadge state={evidencePanelAppState} label={evidencePanelLabel} />
-          </div>
-
-          <div className="space-y-3.5 border-t border-dc-surface-high px-4 py-3.5 text-xs sm:px-5">
-            {/* Available data categories & per-source freshness */}
-            <div>
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-dc-on-surface-variant">
-                Evidence categories examined
-              </p>
-              {visibleCategories.length > 0 ? (
-                <>
-                  <ul className="mt-1.5 divide-y divide-dc-surface-high">
-                    {visibleCategories.map((cat) => (
-                      <li key={cat.id} className="py-2.5 first:pt-0 last:pb-0">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[12px] font-medium text-dc-on-surface">{cat.name}</span>
-                          <span
-                            className={cn(
-                              "inline-flex items-center gap-1.5 font-medium",
-                              TONE_TEXT[cat.tone],
-                            )}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={cn("h-1.5 w-1.5 rounded-full", TONE_DOT[cat.tone])}
-                            />
-                            {cat.statusLabel}
-                          </span>
-                        </div>
-                        <p className="mt-0.5 text-[10.5px] text-dc-on-surface-variant tabular-nums">
-                          {cat.freshnessDetail}
-                          {cat.coverageDetail ? ` · ${cat.coverageDetail}` : ""}
-                        </p>
-                        {cat.merchantNote && (
-                          <p className="mt-1 text-[10.5px] leading-4 text-dc-on-surface-variant">
-                            {cat.merchantNote}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {hasCollapsibleEvidence && (
-                    <button
-                      type="button"
-                      onClick={() => setShowAllEvidenceCategories((prev) => !prev)}
-                      aria-expanded={showAllEvidenceCategories}
-                      className={cn(
-                        "mt-3 inline-flex cursor-pointer items-center gap-1 rounded-md text-xs font-semibold text-brand transition-colors hover:text-brand-strong",
-                        cc.focus,
-                      )}
-                    >
-                      <ChevronDown
-                        className={cn(
-                          "h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
-                          showAllEvidenceCategories && "rotate-180",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span>
-                        {showAllEvidenceCategories
-                          ? "Show fewer sources"
-                          : `Show all ${orderedCategories.length} sources (+${hiddenVerifiedCount} verified)`}
-                      </span>
-                    </button>
-                  )}
-                </>
-              ) : (
-                <p className="mt-2 text-ink-muted">
-                  No verified store evidence sources are recorded for this briefing yet.
-                </p>
-              )}
-            </div>
-
-            {/* Limitations & Missing Evidence */}
-            {context.merchantLimitations.length > 0 && (
-              <div className="border-t border-dc-surface-high pt-3">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-dc-on-surface-variant">
-                  Limitations and missing evidence
-                </p>
-                <ul className="mt-1.5 space-y-1.5 text-[11px] leading-[1.5] text-dc-on-surface-variant">
-                  {context.merchantLimitations.map((note) => (
-                    <li key={note} className="flex gap-2">
-                      <span aria-hidden="true" className="text-dc-outline">
-                        •
-                      </span>
-                      <span>{note}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Expandable Preparation Scope & Technical References */}
-            <div className="border-t border-dc-surface-high pt-3">
-              <details className="group">
-                <summary
-                  className={cn(
-                    "inline-flex cursor-pointer list-none items-center gap-1.5 rounded-md py-0.5 text-xs font-semibold text-brand transition-colors hover:text-brand-strong [&::-webkit-details-marker]:hidden",
-                    cc.focus,
-                  )}
-                >
-                  <ChevronDown
-                    className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
-                    aria-hidden="true"
-                  />
-                  How this briefing was prepared
-                </summary>
-
-                <div className="mt-3 space-y-3.5 text-xs">
-                  <dl className="space-y-1.5 text-ink-soft">
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <dt className="text-ink-muted">Reporting period</dt>
-                      <dd className="font-medium text-ink">
-                        {context.reportingPeriodLabel}
-                      </dd>
-                    </div>
-                    {context.comparisonPeriodLabel && (
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <dt className="text-ink-muted">Comparison period</dt>
-                        <dd className="font-medium text-ink">
-                          {context.comparisonPeriodLabel}
-                        </dd>
-                      </div>
-                    )}
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <dt className="text-ink-muted">Store timezone</dt>
-                      <dd className="font-medium text-ink">{context.timezone}</dd>
-                    </div>
-                    {timestamp.exactTitle && (
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <dt className="text-ink-muted">Briefing generated</dt>
-                        <dd className="font-medium text-ink tabular-nums">
-                          {timestamp.exactTitle.replace(/^Briefing generated\s+/i, "")}
-                        </dd>
-                      </div>
-                    )}
-                    {timestamp.previousLabel && (
-                      <div className="flex flex-wrap justify-between gap-2">
-                        <dt className="text-ink-muted">Previous briefing</dt>
-                        <dd className="font-medium text-ink tabular-nums">
-                          {timestamp.previousLabel}
-                        </dd>
-                      </div>
-                    )}
-                  </dl>
-
-                  <p className="text-[11px] leading-5 text-ink-muted">
-                    {context.unknownSemantics}
-                  </p>
-
-                  {context.technicalReferences.length > 0 && (
-                    <details className="pt-1">
-                      <summary
-                        className={cn(
-                          "cursor-pointer text-[11px] font-medium text-ink-muted transition-colors hover:text-ink",
-                          cc.focus,
-                        )}
-                      >
-                        Technical references
-                      </summary>
-                      <dl className="mt-2 space-y-1 font-mono text-[11px] text-ink-muted">
-                        {context.technicalReferences.map((ref) => (
-                          <div key={ref.label} className="flex flex-wrap gap-x-2">
-                            <dt className="text-ink-soft">{ref.label}:</dt>
-                            <dd className="break-all">{ref.value}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </details>
-                  )}
-                </div>
-              </details>
-            </div>
-          </div>
-        </section>
-
-        {/* E. Operational Data Health */}
-        <section
-          aria-labelledby="operational-data-health-heading"
-          className="min-w-0 rounded-xl border border-dc-outline-variant bg-dc-surface-lowest"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
-            <div className="flex min-w-0 items-center gap-2">
-              <PlugZap className="h-4 w-4 shrink-0 text-dc-on-surface-variant" aria-hidden="true" />
-              <div className="min-w-0">
-                <h3
-                  id="operational-data-health-heading"
-                  className="text-[13px] font-semibold text-dc-on-surface"
-                >
-                  Operational data health
-                </h3>
-                <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
-                  Synchronization and integration readiness
-                </p>
-              </div>
-            </div>
-            <StateBadge state={integrationAppState} label={integrationStatus.label} />
-          </div>
-
-          <div className="space-y-2.5 border-t border-dc-surface-high px-4 py-3.5 text-xs sm:px-5">
-            <p className="text-[11.5px] leading-[1.55] text-dc-on-surface-variant">
-              {data.integration?.status_explanation || integrationStatus.description}
-            </p>
-
-            {showWebhookNote && rawWebhookNote && (
-              <p
-                role={webhookNoteIsWarning ? "status" : undefined}
-                className={
-                  webhookNoteIsWarning
-                    ? "rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs leading-5 text-warning"
-                    : "text-[11px] leading-5 text-ink-muted"
-                }
-              >
-                {rawWebhookNote}
-              </p>
-            )}
-
-            {data.business_state.stale && (
-              <p
-                role="status"
-                className="rounded-lg border border-warning-line bg-warning-soft px-3 py-2 text-xs leading-5 text-warning"
-              >
-                Stale snapshot. Historical evidence remains available; it is not current
-                performance.
-              </p>
-            )}
-
-            {data.integration?.authorization.verified && (
-              <p className="inline-flex items-center gap-1.5 text-[11px] text-dc-on-surface-variant">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
-                <span>Authorization verified by successful synchronization.</span>
-              </p>
-            )}
-
-            {showIntegrationAction && (
-              <div className="border-t border-dc-surface-high pt-2.5">
-                <button
-                  type="button"
-                  onClick={() => openRoute("/dashboard/integrations")}
-                  className={cn(
-                    "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md text-xs font-semibold text-brand transition-colors hover:text-brand-strong",
-                    cc.focus,
-                  )}
-                >
-                  <span>Review integration settings</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
       </div>
     </section>
   );

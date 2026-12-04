@@ -96,7 +96,7 @@ describe("Operational overview composition (Stage 6)", () => {
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
     const briefing = screen.getByRole("heading", {
-      name: "Your latest synchronized business picture",
+      name: "Today's brief",
       level: 2,
     });
     const supporting = screen.getByRole("heading", { name: "Supporting intelligence" });
@@ -110,10 +110,10 @@ describe("Operational overview composition (Stage 6)", () => {
       screen.getByRole("button", { name: /^Briefing & evidence/ }),
     ).toHaveAttribute("aria-expanded", "true");
 
-    // Deep-link anchors survive the recomposition.
-    expect(container.querySelector("#operational-briefing-heading")).toBeTruthy();
+    // Deep-link anchors survive the recomposition. The brief's own heading
+    // moved when it was retitled, so the anchor contract follows it.
+    expect(container.querySelector("#today-brief-heading")).toBeTruthy();
     expect(container.querySelector("#operational-activity-heading")).toBeTruthy();
-    expect(container.querySelector("#evidence-heading")).toBeTruthy();
     expect(container.querySelector("#business-health-heading")).toBeTruthy();
   });
 

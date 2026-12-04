@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import axe from "axe-core";
 import { OperationalBriefingSection } from "./OperationalBriefingSection";
-import { translateLimitationToMerchantCopy } from "@/lib/operationalBriefing";
-import { ccFixture, ccFinding, ccResource } from "@/test/commandCenterFixtures";
+import { ccFixture, ccMetric } from "@/test/commandCenterFixtures";
 import type { CommandCenterData } from "./types";
 
 const navigate = vi.hoisted(() => vi.fn());
@@ -55,40 +54,11 @@ function baseBriefingData(overrides: Partial<CommandCenterData> = {}): CommandCe
       presentation_status: "current",
       computation_status: "complete",
     },
-    integration: {
-      contract_version: "rev-integration-state-v1",
-      organization_id: "merchant-a",
-      integration_id: "int-1",
-      store: {
-        id: "store-1",
-        shop_domain: "acme-apparel.myshopify.com",
-        provider: "shopify",
-        installed_at: "2026-01-01T00:00:00Z",
-        last_synced_at: "2026-11-08T10:00:00Z",
-      },
-      overall_status: "connected",
-      status_reason: "verified",
-      status_explanation: "Store connected and verified.",
-      merchant_action_required: false,
-      recommended_next_step: null,
-      authorization: {
-        verification: "verified",
-        valid: true,
-        verified: true,
-        last_verified_at: "2026-11-08T10:00:00Z",
-        missing_app_scopes: [],
-      },
-      synchronization: {
-        state: "succeeded",
-        running_domains: [],
-        failed_domains: [],
-        partial_domains: [],
-        last_succeeded_at: "2026-11-08T10:00:00Z",
-      },
-      evaluated_at: "2026-11-08T12:00:00Z",
-    },
     briefing: {
       ...base.briefing,
+      headline: "Sales held steady while checkout traffic drifted.",
+      summary:
+        "You made $2,140 across 18 orders today. Traffic was healthy but fewer visitors than usual finished a purchase.",
       generated_at: "2026-11-08T11:55:00Z",
       previous_generated_at: "2026-11-08T06:00:00Z",
       has_previous_briefing: true,
@@ -108,12 +78,36 @@ function baseBriefingData(overrides: Partial<CommandCenterData> = {}): CommandCe
         items: [],
       },
     },
-    evidence: {
-      ...base.evidence,
-      snapshot_generated_at: "2026-11-08T11:55:00Z",
-      last_successful_sync_at: "2026-11-08T10:00:00Z",
-    },
     ...overrides,
+  };
+}
+
+function withDevelopments(
+  items: Array<Record<string, unknown>>,
+  overrides: Partial<CommandCenterData> = {},
+): CommandCenterData {
+  const data = baseBriefingData(overrides);
+  return {
+    ...data,
+    briefing: {
+      ...data.briefing,
+      recent_developments: { empty_state: null, items },
+    } as CommandCenterData["briefing"],
+  };
+}
+
+function development(extra: Record<string, unknown> = {}) {
+  return {
+    id: "dev-1",
+    category: "sales",
+    lifecycle: "new",
+    title: "Sales reached $2,000 today",
+    explanation: "Orders placed today totalled more than $2,000 for the first time this week.",
+    occurred_at: "2026-11-08T10:00:00Z",
+    finding_id: null,
+    route: null,
+    action_label: null,
+    ...extra,
   };
 }
 
@@ -128,405 +122,346 @@ function renderBriefing(
   );
 }
 
-describe("Operational Briefing Rebuild", () => {
-  it("1. renders all hybrid editorial and supporting panels with authoritative briefing generation timestamp distinct from sync time", () => {
-    const { container } = renderBriefing(baseBriefingData());
+describe("Today's brief", () => {
+  it("is titled Today's brief and dated, not titled after a briefing run", () => {
+    renderBriefing(baseBriefingData());
 
-    // Drive reference: the briefing is the right-rail digest, not a second
-    // two-column canvas.
-    expect(container.querySelector('[data-briefing-layout="rail"]')).toBeTruthy();
-    expect(screen.getByText("Operational briefing")).toBeInTheDocument();
-    expect(screen.getByText(/Business overview · Last 7 days/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
-      "Your latest synchronized business picture",
-    );
-    // Uses briefing generated_at (5 minutes ago), NOT last_successful_sync_at (2 hours ago)
-    expect(screen.getByText("Briefing updated 5 minutes ago")).toBeInTheDocument();
-    expect(screen.getByText("No major issue established")).toBeInTheDocument();
-    expect(screen.getByText("Evidence verified")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Recent developments", level: 3 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Areas worth investigating", level: 3 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Evidence & data coverage", level: 3 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Operational data health", level: 3 }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("How this briefing was prepared")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today's brief", level: 2 })).toBeInTheDocument();
+    // Date uses the store's timezone (America/New_York), not the runner's.
+    expect(screen.getByText("Sunday 8 November")).toBeInTheDocument();
   });
 
-  it("2. highlights one qualifying featured discovery without duplicating Top Priority and navigates to Rev Intelligence", () => {
-    const topPriority = ccFinding({ id: "priority-1", title: "Top priority revenue shift" });
+  it("puts the Quick summary in its own card nested inside the brief card", () => {
+    const { container } = renderBriefing(baseBriefingData());
+
+    const quickSummary = screen.getByRole("heading", { name: "Quick summary", level: 3 });
+    const block = quickSummary.closest("div[aria-labelledby='quick-summary-heading']");
+    expect(block).toBeTruthy();
+
+    // It is a genuine card: its own surface, border and radius.
+    expect(block!.className).toMatch(/\bborder\b/);
+    expect(block!.className).toMatch(/\brounded-lg\b/);
+
+    // And it is nested inside the brief's outer card rather than being a sibling panel.
+    const briefCard = screen
+      .getByRole("heading", { name: "Today's brief", level: 2 })
+      .closest("div.rounded-2xl");
+    expect(briefCard).toBeTruthy();
+    expect(briefCard!.contains(block)).toBe(true);
+    expect(container.querySelectorAll(".rounded-2xl")).toHaveLength(1);
+  });
+
+  it("keeps the developments list below the summary card, never inside it", () => {
+    renderBriefing(
+      withDevelopments([
+        development({ id: "d1", title: "Sales reached $2,000 today" }),
+        development({ id: "d2", title: "Most visitors stopped at checkout", lifecycle: "ongoing" }),
+      ]),
+    );
+
+    const block = screen
+      .getByRole("heading", { name: "Quick summary", level: 3 })
+      .closest("div[aria-labelledby='quick-summary-heading']")!;
+
+    const developmentTitle = screen.getByText("Sales reached $2,000 today");
+    expect(block.contains(developmentTitle)).toBe(false);
+    expect(
+      within(block).queryByRole("heading", { name: "What happened" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "What happened", level: 3 })).toBeInTheDocument();
+
+    // The list follows the summary in document order.
+    expect(
+      block.compareDocumentPosition(developmentTitle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("shows at most three developments and puts the rest behind View full brief", () => {
+    renderBriefing(
+      withDevelopments([
+        development({ id: "d1", title: "Development one" }),
+        development({ id: "d2", title: "Development two" }),
+        development({ id: "d3", title: "Development three" }),
+        development({ id: "d4", title: "Development four" }),
+        development({ id: "d5", title: "Development five" }),
+      ]),
+    );
+
+    expect(screen.getByText("Development one")).toBeInTheDocument();
+    expect(screen.getByText("Development three")).toBeInTheDocument();
+    expect(screen.queryByText("Development four")).not.toBeInTheDocument();
+    expect(screen.queryByText("Development five")).not.toBeInTheDocument();
+
+    const disclosure = screen.getByRole("button", { name: "View full brief (2 more)" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(disclosure);
+    expect(screen.getByText("Development four")).toBeInTheDocument();
+    expect(screen.getByText("Development five")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("orders new developments ahead of ongoing and resolved ones", () => {
+    const { container } = renderBriefing(
+      withDevelopments([
+        development({ id: "r1", title: "Resolved thing", lifecycle: "resolved" }),
+        development({ id: "o1", title: "Ongoing thing", lifecycle: "ongoing" }),
+        development({ id: "n1", title: "New thing", lifecycle: "new" }),
+      ]),
+    );
+
+    const rows = Array.from(container.querySelectorAll("li")).map((n) => n.textContent ?? "");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain("New thing");
+    expect(rows[1]).toContain("Ongoing thing");
+    expect(rows[2]).toContain("Resolved thing");
+  });
+
+  it("labels each development with its own kind so not every entry reads as a problem", () => {
+    renderBriefing(
+      withDevelopments([
+        development({ id: "n1", title: "New thing", lifecycle: "new" }),
+        development({ id: "o1", title: "Ongoing thing", lifecycle: "ongoing" }),
+        development({ id: "r1", title: "Resolved thing", lifecycle: "resolved" }),
+      ]),
+    );
+
+    expect(screen.getByText("New")).toBeInTheDocument();
+    expect(screen.getByText("Ongoing")).toBeInTheDocument();
+    expect(screen.getByText("Resolved")).toBeInTheDocument();
+  });
+
+  it("marks New as recency rather than danger, so a calm day does not look alarming", () => {
+    renderBriefing(
+      withDevelopments([
+        development({ id: "n1", title: "Sales reached $2,000 today", lifecycle: "new" }),
+        development({ id: "n2", title: "Three refunds came through", lifecycle: "new" }),
+      ]),
+    );
+
+    for (const badge of screen.getAllByText("New")) {
+      // Violet (brand), never the amber/warning family.
+      expect(badge.className).toMatch(/brand/);
+      expect(badge.className).not.toMatch(/warning|danger|amber/);
+    }
+  });
+
+  it("does not repeat today's date under every development", () => {
+    renderBriefing(
+      withDevelopments([
+        development({ id: "today", occurred_at: "2026-11-08T10:00:00Z" }),
+      ]),
+    );
+
+    // The card is already headed with the date; a same-day row adds nothing.
+    expect(screen.queryByText(/^Nov 8$/)).not.toBeInTheDocument();
+  });
+
+  it("never renders system plumbing or backend vocabulary", () => {
+    renderBriefing(
+      withDevelopments([
+        development({ id: "s1", title: "Shopify store synced" }),
+        development({ id: "s2", title: "Webhook delivery backfilled" }),
+        development({ id: "b1", title: "Sales reached $2,000 today" }),
+      ]),
+    );
+
+    expect(screen.queryByText(/synced/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/webhook/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/backfill/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Sales reached $2,000 today")).toBeInTheDocument();
+
+    // None of the old technical panels survive anywhere in the card.
+    for (const banned of [
+      "Evidence & data coverage",
+      "Operational data health",
+      "How this briefing was prepared",
+      "Store ID",
+      "Source keys",
+    ]) {
+      expect(screen.queryByText(banned)).not.toBeInTheDocument();
+    }
+  });
+
+  it("shows revenue, orders and units without inventing a comparison", () => {
     const data = baseBriefingData({
-      priority_finding: topPriority,
-      findings: [topPriority],
-      briefing: {
-        ...baseBriefingData().briefing,
-        assessment: {
-          state: "important_development",
-          label: "Development detected",
-          data_quality: "verified",
-          data_quality_label: "Evidence verified",
-        },
-        featured_intelligence: {
-          status: "qualified",
-          empty_state: null,
-          item: {
-            id: "featured:finding-2",
-            finding_id: "finding-2",
-            title: "Refund value increased across recent orders",
-            explanation: "Recorded refund totals increased compared with the prior 7-day window.",
-            why_it_matters: "Rising refund value can indicate product or fulfillment friction early.",
-            evidence_summary: "Recorded refund transactions and order adjustment history.",
-            verification_status: "verified",
-            confidence: "high",
-            severity: "medium",
-            category: "business_performance",
-            detected_at: "2026-11-08T09:30:00Z",
-            last_verified_at: "2026-11-08T11:30:00Z",
-            is_new: true,
-            action_label: "Examine supporting evidence",
-            action_route: "/dashboard/rev-intell?finding=finding-2",
-            references: [],
-          },
-        },
-      },
+      metrics: [
+        ccMetric({ id: "net_sales_today", label: "Net sales today", value: 2140, unit: "money", currency: "USD" }),
+        ccMetric({ id: "orders_today", label: "Orders today", value: 18, unit: "count" }),
+        ccMetric({ id: "units_sold_today", label: "Units sold today", value: 26, unit: "count" }),
+      ],
     });
+    renderBriefing(data);
+
+    const summary = screen
+      .getByRole("heading", { name: "Quick summary", level: 3 })
+      .closest("div[aria-labelledby='quick-summary-heading']")!;
+
+    // The human assessment still leads the summary; it is not replaced by data.
+    expect(within(summary).getByText("Sales held steady while checkout traffic drifted.")).toBeInTheDocument();
+    expect(within(summary).getByText("$2,140")).toBeInTheDocument();
+    expect(within(summary).getByText("18")).toBeInTheDocument();
+    expect(within(summary).getByText("26")).toBeInTheDocument();
+    expect(within(summary).getByText("Revenue")).toBeInTheDocument();
+    expect(within(summary).getByText("Orders")).toBeInTheDocument();
+    expect(within(summary).getByText("Units sold")).toBeInTheDocument();
+    // Never a computed percentage change.
+    expect(within(summary).queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it("omits figures it cannot verify, and never shows an unverified zero", () => {
+    const data = baseBriefingData({
+      metrics: [
+        ccMetric({ id: "net_sales_today", value: 0, zero_semantics: "unverified_zero_withheld" }),
+        ccMetric({ id: "orders_today", value: null, availability: "unavailable", availability_reason: "not connected" }),
+        ccMetric({ id: "units_sold_today", value: 12, unit: "count" }),
+      ],
+    });
+    renderBriefing(data);
+
+    const summary = screen
+      .getByRole("heading", { name: "Quick summary", level: 3 })
+      .closest("div[aria-labelledby='quick-summary-heading']")!;
+
+    expect(within(summary).getByText("12")).toBeInTheDocument();
+    expect(within(summary).queryByText("Revenue")).not.toBeInTheDocument();
+    expect(within(summary).queryByText("Orders")).not.toBeInTheDocument();
+    expect(within(summary).queryByText("$0")).not.toBeInTheDocument();
+  });
+
+  it("says nothing meaningful changed rather than filling the card", () => {
+    renderBriefing(baseBriefingData());
+
+    expect(
+      screen.getByText("Nothing meaningful has changed yet today. We'll say so here when it does."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /View full brief/ })).not.toBeInTheDocument();
+  });
+
+  it("does not claim a quiet day when the data simply could not be read", () => {
+    const data = baseBriefingData();
+    data.briefing = {
+      ...data.briefing,
+      assessment: {
+        state: "insufficient_evidence",
+        label: "Insufficient evidence",
+        data_quality: "insufficient",
+        data_quality_label: "Insufficient evidence",
+      },
+      no_findings_note: "We could not read enough of your store's data to brief you today.",
+    };
 
     renderBriefing(data);
 
-    // Top priority is linked, never duplicated as featured intelligence
+    expect(
+      screen.getByText("We could not read enough of your store's data to brief you today."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing meaningful has changed/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Nothing to report until the store's data can be read again."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the review-priority link without repeating the priority finding's title", () => {
+    const priority = {
+      id: "priority-1",
+      title: "Top priority revenue shift",
+      category: "sales_revenue",
+      severity: "high",
+      priority: { score: 90, rank: 1, tie: null },
+    };
+    const data = baseBriefingData({
+      priority_finding: priority,
+      findings: [priority],
+    } as unknown as Partial<CommandCenterData>);
+
+    renderBriefing(data);
+
     expect(screen.getByRole("link", { name: /Review priority/ })).toHaveAttribute(
       "href",
       "#priority-finding",
     );
     expect(screen.queryByText("Top priority revenue shift")).not.toBeInTheDocument();
+  });
 
-    // Featured intelligence details
-    expect(screen.getByText("Verified finding")).toBeInTheDocument();
-    expect(screen.getByText("New discovery")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Refund value increased across recent orders", level: 4 }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Recorded refund transactions and order adjustment history/),
-    ).toBeInTheDocument();
+  it("navigates to Rev Intelligence from a development that has a route", () => {
+    renderBriefing(
+      withDevelopments([
+        development({
+          id: "d1",
+          title: "Refund value increased",
+          route: "/dashboard/rev-intell?finding=01234567-89ab-cdef-0123-456789abcdef",
+          action_label: "Take a closer look",
+        }),
+      ]),
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: /Examine supporting evidence/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Refund value increased/ }));
     expect(navigate).toHaveBeenCalledWith(
-      expect.stringContaining("/dashboard/rev-intell?finding=finding-2"),
+      expect.stringContaining("finding=01234567-89ab-cdef-0123-456789abcdef"),
     );
   });
 
-  it("3. preserves the mandatory Featured Intelligence empty state when no new qualifying discovery exists", () => {
-    const { container } = renderBriefing(baseBriefingData());
-
-    expect(
-      screen.getByRole("heading", { name: "Areas worth investigating", level: 3 }),
-    ).toBeInTheDocument();
-    expect(container.querySelector('[data-featured-empty-state="no_new_findings"]')).toBeTruthy();
-    expect(screen.getByText("No new findings")).toBeInTheDocument();
-    expect(
-      screen.getByText("Nothing new requires highlighting right now."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/This doesn't necessarily mean there are no issues in your business/),
-    ).toBeInTheDocument();
-  });
-
-  it("4. distinguishes insufficient evidence, ongoing investigation, generation failure, and no previous briefing states", () => {
-    // Insufficient evidence
-    const insufficient = baseBriefingData({
-      briefing: {
-        ...baseBriefingData().briefing,
-        assessment: {
-          state: "insufficient_evidence",
-          label: "Insufficient evidence",
-          data_quality: "insufficient",
-          data_quality_label: "Insufficient evidence",
-        },
-        featured_intelligence: {
-          status: "empty",
-          empty_state: "insufficient_evidence",
-          item: null,
-        },
-      },
-    });
-    const { unmount: u1 } = renderBriefing(insufficient);
-    expect(
-      screen.getByText(
-        "We don't yet have enough evidence to highlight a reliable business finding.",
-      ),
-    ).toBeInTheDocument();
-    u1();
-
-    // Investigation running
-    const running = baseBriefingData({
-      briefing: {
-        ...baseBriefingData().briefing,
-        featured_intelligence: {
-          status: "empty",
-          empty_state: "investigation_running",
-          item: null,
-        },
-      },
-    });
-    const { unmount: u2 } = renderBriefing(running);
-    expect(
-      screen.getByText("Revluma is examining the available business evidence."),
-    ).toBeInTheDocument();
-    u2();
-
-    // Briefing generation failed + retry action
-    const onRefresh = vi.fn();
-    const failed = baseBriefingData({
-      business_state: {
-        ...baseBriefingData().business_state,
-        presentation_status: "failed",
-        computation_status: "failed",
-      },
-      briefing: {
-        ...baseBriefingData().briefing,
-        featured_intelligence: {
-          status: "empty",
-          empty_state: "generation_failed",
-          item: null,
-        },
-      },
-    });
-    const { unmount: u3 } = renderBriefing(failed, { onRefresh });
-    expect(
-      screen.getByText("We couldn't prepare your intelligence briefing. Please try again."),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-    u3();
-
-    // No previous briefing
-    const first = baseBriefingData({
-      briefing: {
-        ...baseBriefingData().briefing,
-        has_previous_briefing: false,
-        previous_generated_at: null,
-        featured_intelligence: {
-          status: "empty",
-          empty_state: "no_previous_briefing",
-          item: null,
-        },
-        recent_developments: {
-          empty_state: "no_previous_briefing",
-          items: [],
-        },
-      },
-    });
-    renderBriefing(first);
-    expect(
-      screen.getByText("Your first intelligence briefing is being established."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("No previous briefing is on record yet.")).toBeInTheDocument();
-  });
-
-  it("5. renders Recent Developments timeline distinguishing New, Ongoing, and Resolved items with navigation", () => {
-    const data = baseBriefingData({
-      briefing: {
-        ...baseBriefingData().briefing,
-        recent_developments: {
-          empty_state: null,
-          items: [
-            {
-              id: "dev-1",
-              category: "finding",
-              lifecycle: "new",
-              title: "Order volume shifted in the latest window",
-              explanation: "Completed order volume changed relative to the prior period.",
-              occurred_at: "2026-11-08T10:30:00Z",
-              finding_id: "finding-3",
-              route: "/dashboard/rev-intell?finding=finding-3",
-              action_label: "Examine finding",
-            },
-            {
-              id: "dev-2",
-              category: "finding",
-              lifecycle: "ongoing",
-              title: "Returning buyer share remains below baseline",
-              explanation: "Repeat-buyer share has not returned to the earlier comparison window.",
-              occurred_at: "2026-11-07T15:00:00Z",
-              finding_id: "finding-4",
-              route: "/dashboard/rev-intell?finding=finding-4",
-              action_label: "Examine finding",
-            },
-            {
-              id: "dev-3",
-              category: "resolved_finding",
-              lifecycle: "resolved",
-              title: "Checkout anomaly resolved",
-              explanation: "A previously identified finding is no longer active.",
-              occurred_at: "2026-11-08T08:00:00Z",
-              finding_id: "finding-5",
-              route: "/dashboard/rev-intell?finding=finding-5",
-              action_label: "Review finding",
-            },
-          ],
-        },
-      },
-    });
-
-    renderBriefing(data);
-
-    expect(screen.getByText("Order volume shifted in the latest window")).toBeInTheDocument();
-    expect(screen.getByText("New")).toBeInTheDocument();
-    expect(screen.getByText("Ongoing")).toBeInTheDocument();
-    expect(screen.getByText("Resolved")).toBeInTheDocument();
-    expect(screen.getByText("Yesterday")).toBeInTheDocument();
-
-    fireEvent.click(screen.getAllByRole("button", { name: /Examine finding/ })[0]);
-    expect(navigate).toHaveBeenCalledWith(
-      expect.stringContaining("/dashboard/rev-intell?finding=finding-3"),
-    );
-  });
-
-  it("6. renders an explicit empty timeline message when nothing significant changed", () => {
-    renderBriefing(baseBriefingData());
-    expect(
-      screen.getByText("Nothing significant has changed since your last briefing."),
-    ).toBeInTheDocument();
-  });
-
-  it("7. translates technical permissions into merchant-friendly copy inside the expandable evidence drawer", () => {
-    expect(translateLimitationToMerchantCopy("read_legal_policies permission missing.")).toBe(
-      "We cannot currently review your store policies because the required access has not been granted.",
-    );
-
-    const data = baseBriefingData({
-      briefing: {
-        ...baseBriefingData().briefing,
-        limitations: ["read_legal_policies permission missing."],
-      },
-      evidence: {
-        ...baseBriefingData().evidence,
-        resources: [
-          ccResource({ resource: "orders", label: "orders", availability: "available" }),
-          ccResource({
-            resource: "inventory.levels",
-            label: "inventory.levels",
-            availability: "unauthorized",
-          }),
-        ],
-      },
-    });
-
-    renderBriefing(data);
-    const summary = screen.getByText("How this briefing was prepared");
-    expect(summary.closest("summary")).toBeTruthy();
-    fireEvent.click(summary);
-
-    expect(screen.getByText("Last 7 days")).toBeInTheDocument();
-    expect(screen.getByText("America/New_York")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "We cannot currently review your store policies because the required access has not been granted.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "We cannot currently review your inventory because the required Shopify access has not been granted.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Technical references")).toBeInTheDocument();
-  });
-
-  it("8. never promotes a hypothesis to a verified finding", () => {
-    const data = baseBriefingData({
-      briefing: {
-        ...baseBriefingData().briefing,
-        featured_intelligence: {
-          status: "qualified",
-          empty_state: null,
-          item: {
-            id: "featured:hyp-1",
-            finding_id: "hyp-1",
-            title: "Product availability may be inconsistent",
-            explanation: "Catalog and inventory records show differing availability states.",
-            why_it_matters: "Conflicting availability can confuse shoppers attempting checkout.",
-            evidence_summary: "Product availability records and inventory information.",
-            verification_status: "hypothesis",
-            confidence: "low",
-            severity: "medium",
-            category: "business_performance",
-            detected_at: "2026-11-08T11:00:00Z",
-            last_verified_at: null,
-            is_new: true,
-            action_label: "Examine supporting evidence",
-            action_route: "/dashboard/rev-intell?finding=hyp-1",
-            references: [],
-          },
-        },
-      },
-    });
-
-    renderBriefing(data);
-    expect(screen.getByText("Hypothesis")).toBeInTheDocument();
-    expect(screen.queryByText("Verified finding")).not.toBeInTheDocument();
-  });
-
-  it("9. guards duplicate refresh clicks and confirms update only after backend settles", () => {
+  it("refreshes only after the backend settles, and never on a duplicate click", () => {
     const onRefresh = vi.fn();
     const data = baseBriefingData();
-    const { rerender } = render(
-      <MemoryRouter initialEntries={["/dashboard/overview"]}>
-        <OperationalBriefingSection
-          data={data}
-          refreshing={false}
-          failure={null}
-          nowOverride={NOW}
-          onRefresh={onRefresh}
-        />
-      </MemoryRouter>,
-    );
+    const { rerender } = renderBriefing(data, { onRefresh, refreshing: true });
 
-    fireEvent.click(screen.getByRole("button", { name: "Update operational briefing" }));
-    expect(onRefresh).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Updated")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Updating today's brief…" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Updating today's brief…" }));
+    expect(onRefresh).not.toHaveBeenCalled();
 
     rerender(
       <MemoryRouter initialEntries={["/dashboard/overview"]}>
         <OperationalBriefingSection
           data={data}
-          refreshing={true}
-          failure={null}
           nowOverride={NOW}
           onRefresh={onRefresh}
+          refreshing={false}
         />
       </MemoryRouter>,
     );
-    const pendingBtn = screen.getByRole("button", { name: "Updating operational briefing…" });
-    expect(pendingBtn).toBeDisabled();
-    fireEvent.click(pendingBtn);
+
+    fireEvent.click(screen.getByRole("button", { name: "Update today's brief" }));
     expect(onRefresh).toHaveBeenCalledTimes(1);
 
     rerender(
       <MemoryRouter initialEntries={["/dashboard/overview"]}>
         <OperationalBriefingSection
           data={data}
-          refreshing={false}
-          failure={null}
           nowOverride={NOW}
           onRefresh={onRefresh}
+          refreshing
+        />
+      </MemoryRouter>,
+    );
+    rerender(
+      <MemoryRouter initialEntries={["/dashboard/overview"]}>
+        <OperationalBriefingSection
+          data={data}
+          nowOverride={NOW}
+          onRefresh={onRefresh}
+          refreshing={false}
         />
       </MemoryRouter>,
     );
     expect(screen.getByText("Updated")).toBeInTheDocument();
   });
 
-  it("10. passes automated axe-core structural accessibility checks", async () => {
-    const { container } = renderBriefing(baseBriefingData());
-    const result = await axe.run(container, {
-      rules: { "color-contrast": { enabled: false }, region: { enabled: false } },
+  it("passes automated axe-core structural accessibility checks", async () => {
+    const { container } = renderBriefing(
+      withDevelopments([
+        development({ id: "d1" }),
+        development({ id: "d2", title: "Most visitors stopped at checkout", lifecycle: "ongoing" }),
+      ]),
+    );
+
+    const results = await axe.run(container, {
+      rules: { "color-contrast": { enabled: false } },
     });
-    expect(result.violations).toEqual([]);
+    expect(results.violations).toEqual([]);
   });
 });
