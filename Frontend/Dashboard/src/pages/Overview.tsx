@@ -275,7 +275,7 @@ export default function Overview() {
                   data.context?.store?.shop_domain ??
                   "No store connected"}
               </p>
-              <h1 className="mt-1 font-display text-[25px] font-semibold leading-8 tracking-[-0.03em] text-dc-on-surface sm:text-[27px]">
+              <h1 className="mt-1 font-display text-[24px] font-semibold leading-7 tracking-[-0.025em] text-dc-on-surface sm:text-[26px]">
                 Operational overview
               </h1>
             </div>
@@ -317,7 +317,7 @@ export default function Overview() {
               The queue is the work surface, so it takes the wide column and is
               the only panel with any elevation. The rail answers "where are
               these concentrated?" without repeating the queue's rows. */}
-          <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+          <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
             <PriorityQueueCard
               data={data}
               title="Today's Priorities"
@@ -327,7 +327,7 @@ export default function Overview() {
               className={cn(pulse.raised, "border-dc-outline-variant lg:col-span-8")}
             />
 
-            <div className="flex min-w-0 flex-col gap-4 lg:col-span-4">
+            <div className="flex min-w-0 flex-col gap-3 lg:col-span-4">
               <PulsePanel
                 metric={metric}
                 metricLabel={
@@ -389,7 +389,7 @@ export default function Overview() {
                   : "No signal run recorded"
               }
             >
-              <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+              <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
                 <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5 lg:col-span-7")}>
                   <OperationalBriefing
                     data={data}
@@ -441,7 +441,7 @@ export default function Overview() {
                   : "Evaluation unavailable"}
               </span>
             </div>
-            <div className="grid min-w-0 gap-4 lg:grid-cols-12">
+            <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
               <div className="min-w-0 lg:col-span-7">
                 <SignalsTable data={data} />
               </div>

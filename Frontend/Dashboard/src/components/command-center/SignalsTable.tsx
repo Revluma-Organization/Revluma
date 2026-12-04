@@ -292,8 +292,11 @@ export function SignalsTable({ data }: SignalsTableProps) {
         </div>
       ) : (
         <>
-          <div className="border-t border-line-soft">
-            <table className="w-full border-collapse text-left">
+          {/* The table's fixed-ish columns exceed a 528px content well at
+              tablet widths. Contain it here so the page never widens; the
+              table itself scrolls inside its own card. */}
+          <div className="relative min-w-0 overflow-x-auto border-t border-line-soft">
+            <table className="w-full min-w-[640px] border-collapse text-left">
               <caption className="sr-only">
                 Detected signals with severity, category, verification, evidence freshness, and
                 detection time
