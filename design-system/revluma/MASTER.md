@@ -614,6 +614,11 @@ reduced-motion behaviour, and the raw-hex ban outside `tokens.ts`.
 
 ## Stage 7 Addendum — Operational Overview (2026-12-04)
 
+**Reference screenshots:** `docs/design/operational-overview-1.png` (header,
+health & pulse, leak breakdown, queue header), `-2.png` (queue rows), `-3.png`
+(evidence coverage, sync telemetry). These are the source of truth for this
+stage's visuals.
+
 **Direction (user feedback):** build the page to the supplied screenshots —
 "use the UI UX pro max skill… make it look like the design I've showed you,
 but don't make any changes to the sidebar, else there's something you're
