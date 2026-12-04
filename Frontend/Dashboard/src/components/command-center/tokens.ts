@@ -145,6 +145,30 @@ export const palette = {
     stale: "#DC6803",
     failed: "#D92D20",
   },
+  /**
+   * Composition-ring arcs, one fixed colour per severity.
+   *
+   * The merchant pinned this mapping and it is a product decision, not a
+   * theme choice:
+   *   High   → red
+   *   Medium → grey
+   *   Low    → "our blue" (the brand violet-blue, #2A14B4)
+   *
+   * Critical rides a deeper red than High — same family, strictly worse — and
+   * never borrows the blue reserved for Low. Colour is assigned per *category*
+   * and never re-assigned by rank: a slice that changed colour as it overtook
+   * another would be unreadable across renders.
+   *
+   * These sit here rather than in the component because raw hex outside this
+   * file is forbidden (tokens.test.ts asserts it), and correctly so.
+   */
+  arc: {
+    critical: "#93000A",
+    high: "#BA1A1A",
+    medium: "#8C8C93",
+    low: "#2A14B4",
+    fallback: "#8C8C93",
+  },
   surface: {
     workspace: "#F4F5F8",
     subtle: "#F8F9FB",

@@ -1038,3 +1038,70 @@ above it.
 Greeting present and correct at every period (`04:00` is still "evening", since
 the morning boundary is 05:00). Zero overflow at 320 / 375 / 390 / 430 / 768 /
 1024 / 1280 / 1512. 2038 tests pass; build clean; lint unchanged.
+
+---
+
+# Stage 8f — "Open issues by severity" as a composition ring
+
+Reported: the stacked-bar card was "too lame". The reference supplied
+(`image-8.png`) is a donut with the figure in the hub, and the encoding rule
+was stated explicitly:
+
+> "it should be 100% every time, the colour with the highest number gets the
+> most space"
+
+plus a fixed colour map: **High → red, Medium → grey, Low → "our blue"**.
+
+## The encoding
+
+The ring is a **composition**, not a gauge. Every arc sums to the full
+circumference, so it is always "100%", and slices are sorted descending before
+drawing so the largest count starts at 12 o'clock and owns the largest arc.
+That is also the chart guidance's rule: *"Largest slice at 12 o'clock."*
+
+Two things the reference does that were **not** copied:
+
+- **No percentage in the hub.** The reference shows `36%` over `3.6GB/10GB`,
+  but that only means something because the ring has a *target*. Ours has no
+  target, so a percentage would be a tautology (it is always 100%). The hub
+  carries the raw count and the word "issues".
+- **No rank-coloured slices.** Colour is bound to *severity*, never assigned
+  by rank. A category that changed colour as it overtook another would be
+  unreadable across renders.
+
+## Accessibility — the part a donut normally fails
+
+The skill grades a donut `risk:high`: *"unlabeled color-only slices are
+inaccessible. Use direct labels and patterns, with a non-pie fallback."* Three
+things satisfy that:
+
+1. **Direct labels** — the legend names every slice with count and share.
+2. **Non-pie fallback** — the legend *is* the fallback; the data survives with
+   the ring hidden.
+3. **A screen-reader table** — the SVG is `aria-hidden`; a visually-hidden list
+   carries "High: 2 of 4 (50%)" for every slice.
+
+## The animation — and the bug it caused
+
+Each arc sweeps into place clockwise, staggered 110ms, over 550ms on
+`cubic-bezier(0.4, 0, 0.2, 1)`.
+
+The first implementation animated `stroke-dasharray` from `0 999` to `inherit`.
+`inherit` is not a valid interpolation target, so the browser **dropped the
+animation and the computed dash became `none`** — which rendered the entire
+ring as one flat grey track. Caught only by rendering it: the DOM attributes
+looked correct while `getComputedStyle().strokeDasharray` returned `none`.
+
+Fixed by animating `stroke-dashoffset` instead (from one full circumference),
+leaving the per-slice dash geometry untouched. Verified by sampling the
+computed offset during load: `320px → 299 → 200 → 78 → 6`.
+
+`prefers-reduced-motion: reduce` disables the sweep entirely and keeps the
+final geometry intact — verified in a reduced-motion browser context
+(`animation-name: none`, dash array intact).
+
+## Verified
+
+Rendered in Chromium at 320 / 390 / 768 / 1024 / 1512 — zero overflow. Arc
+geometry read back from the live DOM: 5/2/1 counts produce 63% / 25% / 13%,
+in grey / red / blue. 2052 tests pass; build clean; lint unchanged.
