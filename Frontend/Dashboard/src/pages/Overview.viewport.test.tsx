@@ -81,12 +81,18 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
   it.each(WIDTHS)("%ipx: the full Command Center content is present (no information removed for the viewport)", (width) => {
     window.innerWidth = width;
     renderShell();
+    // Design composition is width-independent: every section renders at every
+    // viewport (the responsive work is purely CSS, verified separately).
+    expect(screen.getByRole("heading", { name: "Operational overview" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Store health & order pulse" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Leak & risk breakdown" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Evidence coverage" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Sync telemetry" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Your latest synchronized business picture" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Evidence & data coverage" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Operational data health" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
-    expect(screen.getByText("revluma-test-store-v1.myshopify.com")).toBeInTheDocument();
+    // The store identity lives in the page header at every width.
+    expect(screen.getAllByText("revluma-test-store-v1.myshopify.com").length).toBeGreaterThan(0);
   });
 
   it.each(WIDTHS)("%ipx: the 768px breakpoint drives the navigation mode", (width) => {

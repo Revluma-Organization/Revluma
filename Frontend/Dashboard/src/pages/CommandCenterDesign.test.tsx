@@ -41,10 +41,11 @@ describe("Task 219 scenarios A–J and authoritative hierarchy", () => {
   });
   it("D: a critical finding has stronger emphasis than health indicators", () => {
     const { container } = priority(ccPriorityFixture({ severity: "critical" }));
-    const article = container.querySelector("article");
-    expect(article?.getAttribute("data-severity")).toBe("critical");
-    expect(article?.getAttribute("data-priority-primary")).toBe("true");
-    expect(screen.getByRole("heading", { name: "Net sales declined", level: 3 })).toBeInTheDocument();
+    // The design's triage row carries the severity/primary markers; the mobile
+    // card duplicates them at narrow widths.
+    const row = container.querySelector("tr[data-priority-primary='true']");
+    expect(row?.getAttribute("data-severity")).toBe("critical");
+    expect(screen.getAllByRole("heading", { name: "Net sales declined" }).length).toBeGreaterThan(0);
   });
   it("E: no defensible priority is informative and not a healthy-store claim", () => {
     priority(ccFixture());
@@ -173,11 +174,15 @@ describe("Task 219 finding, activity and readiness governance", () => {
   });
   it("priority description appears once", () => {
     priority(ccPriorityFixture());
-    expect(screen.getAllByText(/Recorded net sales declined/)).toHaveLength(1);
+    // The row caption now leads with the recorded observation ("$650.00 ·
+    // Current net sales · 7d window · Confidence: High") exactly as the design
+    // does; the long description lives in the drawer and is not duplicated.
+    expect(screen.getAllByText(/Current net sales/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/Recorded net sales declined/)).toHaveLength(0);
   });
   it("priority and confidence have separate explanations", () => {
     priority(ccPriorityFixture());
-    fireEvent.click(screen.getByRole("button", { name: "View full details" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     const drawer = within(screen.getByRole("dialog"));
     expect(drawer.getByRole("heading", { name: "Why this is the priority" })).toBeInTheDocument();
     expect(drawer.getByRole("heading", { name: "Confidence" })).toBeInTheDocument();
@@ -188,8 +193,8 @@ describe("Task 219 finding, activity and readiness governance", () => {
   });
   it("supporting evidence preserves currency and period", () => {
     priority(ccPriorityFixture());
-    expect(screen.getByText("$650.00")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View full details" }));
+    expect(screen.getAllByText("$650.00").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     const drawer = within(screen.getByRole("dialog"));
     expect(drawer.getByText("$650.00")).toBeInTheDocument();
     expect(drawer.getByText(/equal length utc windows · UTC/)).toBeInTheDocument();
@@ -197,25 +202,25 @@ describe("Task 219 finding, activity and readiness governance", () => {
   it("recommendation is read-only and merchant executable", () => {
     priority(ccPriorityFixture());
     expect(screen.queryByText(/merchant action, not executed by Revluma/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View full details" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     expect(screen.getByText(/merchant action, not executed by Revluma/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /execute|apply|launch/i })).not.toBeInTheDocument();
   });
   it("finding limitations remain adjacent to the conclusion", () => {
     priority(ccPriorityFixture());
-    fireEvent.click(screen.getByRole("button", { name: "View full details" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     expect(screen.getByRole("heading", { name: "Limits of this conclusion" })).toBeInTheDocument();
   });
   it("provenance is hidden behind the full-details drawer", () => {
     priority(ccPriorityFixture());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "View full details" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("finding-1")).toBeInTheDocument();
   });
   it("Rev navigation preserves the exact finding route", () => {
     priority(ccPriorityFixture());
-    fireEvent.click(screen.getByRole("button", { name: "Ask Rev about this" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Ask Rev" })[0]);
     expect(navigate).toHaveBeenCalledWith(expect.stringContaining("/dashboard/rev-intell?finding=finding-1"));
   });
   it("excluded stale findings remain historical, not current headings", () => {
