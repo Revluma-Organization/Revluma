@@ -29,3 +29,39 @@ Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
   writable: true,
   value: () => null,
 });
+
+// jsdom has no IntersectionObserver, which scroll-reveal components use via
+// framer-motion's `whileInView`. Without it those components throw during
+// render. This stub reports every observed element as immediately intersecting,
+// so tests exercise the settled state — which is also what a merchant with
+// `prefers-reduced-motion` sees.
+class IntersectionObserverStub {
+  readonly root = null;
+  readonly rootMargin = "";
+  readonly thresholds: readonly number[] = [];
+  private readonly callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+  }
+  observe(target: Element) {
+    this.callback(
+      [{ isIntersecting: true, target, intersectionRatio: 1 } as IntersectionObserverEntry],
+      this as unknown as IntersectionObserver,
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+Object.defineProperty(window, "IntersectionObserver", {
+  configurable: true,
+  writable: true,
+  value: IntersectionObserverStub,
+});
+Object.defineProperty(globalThis, "IntersectionObserver", {
+  configurable: true,
+  writable: true,
+  value: IntersectionObserverStub,
+});

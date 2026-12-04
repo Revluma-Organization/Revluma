@@ -51,7 +51,7 @@ async function renderBrief(data: CommandCenterData) {
       <TodaysBrief />
     </MemoryRouter>,
   );
-  await screen.findByRole("heading", { name: "Today\u2019s Brief", level: 1 });
+  await screen.findByRole("heading", { name: "Operational Brief", level: 1 });
   return view;
 }
 
@@ -265,19 +265,22 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     );
 
     // Every examined source verified: the brief must not hedge about its own
-    // coverage just because webhook delivery is unproven.
-    const brief = document.getElementById("today-brief-heading")!.closest("section");
-    expect(brief).toBeTruthy();
-    expect(brief?.textContent).toContain("Covering all 2 sources");
-    expect(brief?.textContent).not.toContain("couldn't be read");
+    // coverage just because webhook delivery is unproven. The rebuild states
+    // coverage as a computed percentage in the masthead rather than the old
+    // "Covering all N sources" sentence — same guarantee, one place.
+    const masthead = screen
+      .getByRole("heading", { name: "Operational Brief", level: 1 })
+      .closest("header");
+    expect(masthead).toBeTruthy();
+    expect(masthead?.textContent).toContain("100% Telemetry Verified");
     expect(document.getElementById("evidence-heading-panel")).toBeNull();
 
     // Webhook vocabulary is banned from the merchant brief, so the note must not
     // appear anywhere inside it. (Scoped to the brief: the evidence card on the
     // Command Center prints the backend's own status explanation verbatim, which
     // is pre-existing and out of scope here.)
-    expect(brief?.textContent).not.toMatch(/webhook/i);
-    expect(brief?.textContent).not.toContain(webhookNote);
+    expect(document.body.textContent).not.toContain(webhookNote);
+    expect(masthead?.textContent).not.toMatch(/webhook/i);
   });
 
   it("enforces the Premium Hybrid V1 palette, typography, and layout tokens", () => {

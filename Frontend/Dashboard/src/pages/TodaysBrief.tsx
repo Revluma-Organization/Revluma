@@ -1,33 +1,27 @@
-import { useMemo } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCommandCenter } from "@/hooks/useCommandCenter";
-import { OperationalBriefingSection } from "@/components/command-center/OperationalBriefingSection";
 import {
   BackgroundFailureNotice,
   CommandCenterPageGate,
 } from "@/components/command-center/CommandCenterPageGate";
-import {
-  PageStatusControls,
-  StoreEyebrow,
-} from "@/components/command-center/PageStatusControls";
-import { resolveOperationalBriefing } from "@/lib/operationalBriefing";
+import { PageStatusControls } from "@/components/command-center/PageStatusControls";
+import { OperationalBriefDocument } from "@/components/command-center/brief/OperationalBriefDocument";
+import { resolveOperationalBrief } from "@/lib/operationalBriefModel";
 import { pulse } from "@/components/command-center/tokens";
-import { cn } from "@/lib/utils";
 
 /**
- * Today's Brief — its own screen.
+ * Today's Brief — the Operational Brief document.
  *
- * This was Band 2 of the Command Center. It moved out because it answers a
- * question the Command Center does not: *what happened today, and what does it
- * mean?* The Command Center answers *is anything broken, and what do I do
- * first?* Keeping both on one page meant a merchant read two narratives stacked
- * on top of each other.
+ * Laid out as a written brief rather than a dashboard: a masthead that names
+ * the window, an executive summary, the numbers behind it, what changed, the
+ * evidence for each claim, the ranked work, and the continuity log. The reading
+ * order is the design.
  *
- * Nothing about the brief itself changed in the move. The same
- * `OperationalBriefingSection` renders the same `rev-command-center-v1` payload,
- * so the brief cannot drift from the evidence it cites. The page supplies the
- * frame a standalone screen needs — heading level, store context, refresh — and
- * a way onward to the next action.
+ * Everything on the page comes from one `rev-command-center-v1` payload. The
+ * document is a pure render over `resolveOperationalBrief`, which is where the
+ * mapping from payload to sections lives — so what the page can and cannot say
+ * is decided in one testable place, not scattered through JSX.
  */
 export default function TodaysBrief() {
   return (
@@ -52,62 +46,56 @@ function BriefScreen({
 }) {
   const { failure } = useCommandCenter();
   const navigate = useNavigate();
+  const [copied, setCopied] = useState(false);
 
-  /*
-   * The next action is the brief's own recommendation, resolved by the same
-   * function the brief uses — not a second guess made here. It is `null` when
-   * the backend declined to name one, and that renders as nothing rather than a
-   * button pointing at nowhere.
+  const model = resolveOperationalBrief(data);
+
+  /**
+   * Share copies a link to this brief.
+   *
+   * It deliberately does not render a PDF or an image: the brief is live data,
+   * and a frozen snapshot would be read later as if it were current. A link
+   * always resolves to the newest payload.
    */
-  const next = useMemo(
-    () => resolveOperationalBriefing(data, { failure: null }).assessment.primaryAction,
-    [data],
-  );
+  const share = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2400);
+    } catch {
+      // Clipboard permission is not always granted; the button then does
+      // nothing rather than claiming a share that did not happen.
+      setCopied(false);
+    }
+  };
 
   return (
     <>
-      {/*
-        The store identity and the refresh control sit above the brief's own
-        card. On the Command Center the page header carried these; a standalone
-        screen has none, and a brief that does not say which store it describes
-        is not a brief.
-      */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <StoreEyebrow data={data} className={pulse.eyebrow} />
-        <PageStatusControls
-          data={data}
-          refreshing={refreshing}
-          onRefresh={() => void refetch(true)}
-        />
+        <p className={pulse.eyebrow}>
+          {data.context?.store?.name ?? data.context?.store?.shop_domain ?? "No store connected"}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {copied ? (
+            <span role="status" className="text-[11.5px] font-medium text-dc-success">
+              Link copied
+            </span>
+          ) : null}
+          <PageStatusControls
+            data={data}
+            refreshing={refreshing}
+            onRefresh={() => void refetch(true)}
+          />
+        </div>
       </div>
 
       <BackgroundFailureNotice failure={failure} onRetry={() => void refetch(true)} />
 
-      <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
-        <OperationalBriefingSection
-          data={data}
-          level={1}
-          refreshing={refreshing}
-          failure={failure}
-          onRefresh={() => void refetch(true)}
-        />
-      </div>
-
-      {next && (
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-dc-surface-high pt-3">
-          <p className="min-w-0 text-[12px] leading-5 text-dc-on-surface-variant">
-            <span className="font-semibold text-dc-on-surface">Next: </span>
-            {next.label}
-          </p>
-          <button
-            type="button"
-            onClick={() => navigate(next.href)}
-            className="inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-md border border-dc-outline-variant bg-dc-surface-lowest px-3 text-[12px] font-semibold text-dc-on-surface transition-colors hover:bg-dc-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dc-primary focus-visible:ring-offset-2"
-          >
-            {next.kind === "review_priority" ? "Review the priority" : "Investigate with Rev"}
-          </button>
-        </div>
-      )}
+      <OperationalBriefDocument
+        model={model}
+        onShare={() => void share()}
+        onOpenRoute={(route) => navigate(route)}
+      />
     </>
   );
 }

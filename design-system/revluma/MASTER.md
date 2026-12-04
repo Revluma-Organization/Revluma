@@ -1614,3 +1614,73 @@ disagree with the polling.
 unchanged. Lint 41 (3 errors, 38 warnings) — unchanged, none in changed files.
 Nineteen tests that pinned the removed header were retargeted to assert its
 *absence*, so a partial removal that leaves a pill behind fails the suite.
+
+---
+
+## Stage 14 Addendum — Operational Brief reborn as a document (2026-12-04)
+
+Today's Brief is rebuilt to the supplied reference: a masthead that states the
+window, then six lettered sections read in order — **A** executive briefing,
+**B** performance overview, **C** critical developments, **D** intelligence
+findings, **E** recommended priorities, **F** monitoring & history.
+
+The reading order is the design. A → B answers *what happened and what are the
+numbers*; the C/E split answers *what to do* (wide column) against *what changed*
+(narrow column); D is the evidence layer that keeps claims honest; F is continuity.
+
+### Where the mapping lives
+
+`src/lib/operationalBriefModel.ts` resolves the payload into plain objects with
+`null` for anything the data cannot support. The renderer
+(`OperationalBriefDocument`) reads only that model. Consequences:
+
+- A section with no data is **absent**, not rendered empty with placeholder copy.
+- The same rules are unit-testable without a browser (`operationalBriefModel.test.ts`, 19 cases).
+
+### The reference is a mockup, not a data source
+
+The supplied HTML carried demo figures — `$42,180.00`, `94% Telemetry Verified`,
+`142 express-wallet sessions`, `-11.4%`. **None is hardcoded.** Each maps to a
+real field:
+
+| Reference element | Real source |
+|---|---|
+| `94% Telemetry Verified` | computed from `evidence.resources` availability; withheld entirely when no resource is reported, because a percentage of nothing is not 100% |
+| Metric value + change chip | `metrics[].value` + `business_health.indicators[].change_pct`; a chip appears only when the backend computed one |
+| `F-01/F-02/F-03` tabs | position in the ranked findings that actually carry observations |
+| `142 sessions` quantum | the finding's own `evidence.observations` count |
+| Verified evidence / Possible factors | `evidence.observations` vs `confidence.rationale` — never merged |
+| Window line | `context.reporting_period` + `comparison_period` |
+
+### Disclosures that had to survive
+
+The rebuild initially **lost the stale disclosure** — caught by a test, not by
+review. Restored as two things: an always-visible evidence-quality chip (shown
+even when the news is good, so its absence can never be read as "verified") and,
+when stale, an explicit sentence: *"These figures describe the last successful
+synchronization, not current trading."*
+
+### Motion
+
+Per the ui-ux-pro-max guidelines (animate 1–2 key elements, honour reduced
+motion): sections rise 10px as they enter the viewport **once**; summary cards,
+metrics, priorities and development rows stagger 40–60ms on mount; the findings
+panel cross-fades on tab change; the priority arrow nudges 2px on hover. Every
+one is gated on `useReducedMotion()` and every transform class pairs with
+`motion-reduce:`. `IntersectionObserver` is stubbed in `src/test/setup.ts` so
+jsdom exercises the settled state.
+
+### One bug worth recording
+
+`Reveal` accepted `aria-labelledby` and silently dropped it, leaving five
+`<section>` elements as unnamed non-landmarks — a screen reader could not navigate
+to "Critical developments" at all. It is now a declared prop, and
+`TodaysBrief.test.tsx` asserts every section is a named landmark with no skipped
+heading level.
+
+## Measured
+
+2208 tests across 116 files (baseline 2185/115). Build clean. `tsc` 124 — the
+pre-existing baseline. Lint unchanged at 41 (3 errors, 38 warnings).
+Dev harness at `/dashboard/__preview/brief-document` (DEV-only) for the four
+states: `rich`, `sparse`, `partial`, `stale`.

@@ -11,6 +11,7 @@ import { DashboardLayout } from './components/layout/DashboardLayout';
 import Overview from './pages/Overview';
 import { InvestigationPreview } from "@/components/rev/InvestigationPreview";
 import { BriefPreview } from "@/components/command-center/BriefPreview";
+import { BriefDocumentPreview } from "@/components/command-center/BriefDocumentPreview";
 import { PerformancePreview } from "@/components/command-center/PerformancePreview";
 import LoginRedirect, { ForgotPasswordRedirect } from './pages/LoginRedirect';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -145,6 +146,13 @@ function App() {
                 <Route
                   path="/dashboard/__preview/performance"
                   element={<PerformancePreview />}
+                />
+              )}
+              {/* Harness for the rebuilt Operational Brief document. */}
+              {import.meta.env.DEV && (
+                <Route
+                  path="/dashboard/__preview/brief-document"
+                  element={<BriefDocumentPreview />}
                 />
               )}
               </>
