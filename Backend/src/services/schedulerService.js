@@ -23,6 +23,8 @@ const { prisma } = require('../configs/database');
 const { raiseAlert, resolveAlert } = require('../utils/engineeringAlert');
 const coordination = require('./coordination');
 const pythonPresence = require('./pythonPresence');
+const businessStateDemand = require('./businessStateDemand');
+const { selectBusinessStateOrganization } = require('./businessStateSelection');
 
 const {
     rebuildBusinessState,
@@ -304,45 +306,22 @@ async function runBusinessStateRebuild() {
 
         const now = new Date();
 
-        // The production baseline table is not populated. The canonical
-        // schedule is the current snapshot's valid_until, written atomically
-        // with each successful Business State build.
-        let dueStates = await prisma.business_states.findMany({
-            where: {
-                is_current: true,
-                OR: [
-                    { valid_until: { lte: now } },
-                    { valid_until: null },
-                ],
-            },
-            select: {
-                organization_id: true,
-                valid_until: true,
-            },
-            orderBy: [
-                { valid_until: 'asc' },
-            ],
-            take: 1,
-        });
-
-        let organizations = dueStates.map((state) => ({
-            id: state.organization_id,
-        }));
-
-        // New organizations have no current snapshot yet; initialize one
-        // without scanning/rebuilding every organization on every minute tick.
-        if (organizations.length === 0) {
-            organizations = await prisma.organizations.findMany({
-                where: {
-                    business_states: {
-                        none: { is_current: true },
-                    },
-                },
-                select: { id: true },
-                orderBy: { created_at: 'asc' },
-                take: 1,
-            });
+        // In on demand mode the pass may open before Python has finished its
+        // cold start (the dashboard asks for a rebuild and wakes it at the same
+        // moment). A build sent to a sleeping service times out and would put
+        // the organization on cooldown, so wait for the wake-up to land.
+        if (pythonPresence.isOnDemand() && !pythonPresence.isKnownAwake()) {
+            logger.info('scheduler_business_state_waiting_for_wake');
+            return;
         }
+
+        // One organization per tick, chosen by businessStateSelection:
+        // merchant-requested first, then a newly connected store's first
+        // snapshot, then expired snapshots. Store-less organizations are never
+        // chosen and every attempt starts a retry cooldown, so nothing can
+        // starve a new store or block the queue.
+        const selected = await selectBusinessStateOrganization({ prisma, now });
+        const organizations = selected ? [selected] : [];
 
         if (organizations.length === 0) {
             logger.info('scheduler_business_state_no_due_organizations');
@@ -354,6 +333,13 @@ async function runBusinessStateRebuild() {
         for (const organization of organizations) {
             const correlationId =
                 `scheduler-business-state-${organization.id}-${Date.now()}`;
+
+            businessStateDemand.noteAttempt(organization.id);
+            logger.info('scheduler_business_state_org_selected', {
+                organization_id: organization.id,
+                reason: organization.reason,
+                correlation_id: correlationId,
+            });
 
             try {
                 const result = await rebuildBusinessState({
