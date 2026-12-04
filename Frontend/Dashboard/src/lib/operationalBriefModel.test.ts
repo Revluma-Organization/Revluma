@@ -206,3 +206,50 @@ describe("resolveOperationalBrief — type surface", () => {
 
 // Keep the imported type meaningfully referenced for the compiler.
 export type _BriefTestData = CommandCenterData;
+
+describe("resolveOperationalBrief — confidence is never fabricated", () => {
+  it("carries a null score when the backend recorded no numerical_score", () => {
+    const model = resolveOperationalBrief(ccPriorityFixture());
+    const priority = model.signals.find((s) => s.isPriority);
+    expect(priority).toBeTruthy();
+    // The contract declares numerical_score as always null today. The point of
+    // this assertion is that the model does not paper over that with a stand-in.
+    expect(priority!.confidence!.score).toBeNull();
+    expect(priority!.confidence!.band).toBe("High");
+  });
+
+  it("never prints a percentage in the recommended-priority label without a score", () => {
+    const model = resolveOperationalBrief(ccPriorityFixture());
+    const priority = model.priorities[0];
+    expect(priority).toBeTruthy();
+    // Regression guard: this label used to read "High · 90% conf." for a
+    // finding whose payload contained no score at all.
+    expect(priority.confidence.label).not.toMatch(/%/);
+    expect(priority.confidence.label).toBe("High");
+  });
+
+  it("uses the backend's score when one is genuinely present", () => {
+    const data = ccPriorityFixture();
+    data.findings = data.findings.map((f) => ({
+      ...f,
+      confidence: { ...f.confidence, numerical_score: 0.42 },
+    })) as CommandCenterData["findings"];
+    data.priority_finding = data.findings[0];
+
+    const model = resolveOperationalBrief(data);
+    expect(model.signals.find((s) => s.isPriority)!.confidence!.score).toBeCloseTo(42, 5);
+    expect(model.priorities[0].confidence.label).toBe("High \u00b7 42%");
+  });
+
+  it("clamps an out-of-range score rather than drawing past the ring", () => {
+    const data = ccPriorityFixture();
+    data.findings = data.findings.map((f) => ({
+      ...f,
+      confidence: { ...f.confidence, numerical_score: 140 },
+    })) as CommandCenterData["findings"];
+    data.priority_finding = data.findings[0];
+
+    const model = resolveOperationalBrief(data);
+    expect(model.signals.find((s) => s.isPriority)!.confidence!.score).toBe(100);
+  });
+});

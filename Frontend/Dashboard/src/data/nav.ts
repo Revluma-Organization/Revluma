@@ -1,5 +1,5 @@
 import {
-  LayoutGrid, Activity, Sparkles, ShoppingCart, Mail, Users,
+  LayoutGrid, Sparkles, ShoppingCart, Mail, Users,
   BarChart3, Plug, Layers, FileText, TrendingUp, type LucideIcon,
 } from "lucide-react";
 
@@ -22,10 +22,6 @@ export const NAV: NavItem[] = [
     description: "Your store's live performance at a glance",
     keywords: ["home", "dashboard", "summary", "kpis"],
   },
-  // Signals is a view of the single Command Center dataset, so it is an
-  // overview deep link (anchor) rather than a separate route — the
-  // single-endpoint data contract stays intact. The sidebar and breadcrumb
-  // treat its `?section=` value as owned navigation state.
   {
     group: "Core", label: "Today's Brief", to: "/dashboard/brief", icon: FileText,
     description: "What happened today, and what it means",
@@ -35,11 +31,6 @@ export const NAV: NavItem[] = [
     group: "Core", label: "Store Performance", to: "/dashboard/performance", icon: TrendingUp,
     description: "Revenue, orders and what is driving the change",
     keywords: ["performance", "revenue", "sales", "orders", "conversion", "aov", "trend"],
-  },
-  {
-    group: "Core", label: "Signals", to: "/dashboard/overview?section=signals", icon: Activity,
-    description: "Signal evaluation coverage and recent activity",
-    keywords: ["signals", "activity", "events", "feed", "coverage", "evaluation"],
   },
   {
     group: "Intelligence", label: "Rev Intell", to: "/dashboard/rev-intell", icon: Sparkles,
@@ -87,7 +78,6 @@ const MVP_ROUTES = new Set([
   "/dashboard/overview",
   "/dashboard/brief",
   "/dashboard/performance",
-  "/dashboard/overview?section=signals",
   "/dashboard/rev-intell",
   "/dashboard/integrations",
 ]);
@@ -96,7 +86,6 @@ const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/overview": "Store health, priority findings, and next steps",
   "/dashboard/brief": "What happened today, and what it means",
   "/dashboard/performance": "Revenue, orders and what is driving the change",
-  "/dashboard/overview?section=signals": "Signal evaluation coverage and recent activity",
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",
   "/dashboard/integrations": "Manage Shopify connection and synchronization",
 };

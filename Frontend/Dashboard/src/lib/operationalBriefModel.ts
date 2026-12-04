@@ -39,6 +39,17 @@ export interface BriefSignalCard {
   detail: string;
   /** Present only on the recommended-priority card. */
   isPriority?: boolean;
+  /**
+   * How well evidenced this signal is.
+   *
+   * `score` is only ever the backend's `confidence.numerical_score`. When that
+   * is absent we carry `null` rather than a stand-in figure, so the UI can show
+   * the band as a band instead of putting a decimal point on a guess.
+   */
+  confidence?: {
+    score: number | null;
+    band: string;
+  } | null;
 }
 
 export interface BriefMetricCard {
@@ -306,6 +317,11 @@ export function resolveOperationalBrief(
       title: topPriority.recommendation.step ?? topPriority.title,
       detail: topPriority.recommendation.rationale ?? topPriority.description,
       isPriority: true,
+      // Only ever the backend's own figure. See confidenceScore().
+      confidence: {
+        score: confidenceScore(topPriority),
+        band: confidenceLabelFor(topPriority),
+      },
     });
   }
 
@@ -425,7 +441,13 @@ export function resolveOperationalBrief(
         tone: SEVERITY_TONE[finding.severity],
       },
       confidence: {
-        label: `${confidenceLabelFor(finding)} · ${Math.round(confidencePercent(finding))}% conf.`,
+        // A percentage belongs here only when the backend scored it. Without
+        // one, the band is the whole truth, so it stands alone.
+        label: (() => {
+          const score = confidenceScore(finding);
+          const band = confidenceLabelFor(finding);
+          return score === null ? band : `${band} · ${Math.round(score)}%`;
+        })(),
         tone: "neutral",
       },
       whyItMatters: finding.description || finding.priority.rationale[0] || null,
@@ -565,12 +587,20 @@ function buildSteps(finding: Finding): string[] {
   return steps;
 }
 
-function confidencePercent(finding: Finding): number {
+/**
+ * The finding's confidence as a 0-100 number, or null.
+ *
+ * Returns null whenever the backend did not record a numerical score. An
+ * earlier version of this function fell back to 90/75/60 per classification,
+ * which put a precise-looking figure next to a percent sign that the payload
+ * never contained. A gauge that reads "90%" when the evidence merely says
+ * "high" is the exact failure the brief exists to avoid, so absence is now
+ * preserved all the way to the UI.
+ */
+function confidenceScore(finding: Finding): number | null {
   const score = (finding.confidence as { numerical_score?: number | null }).numerical_score;
-  if (typeof score === "number") return score <= 1 ? score * 100 : score;
-  // No numeric score recorded: state the classification instead of inventing a
-  // number to put beside a percent sign.
-  return finding.confidence.classification === "high" ? 90 : finding.confidence.classification === "moderate" ? 75 : 60;
+  if (typeof score !== "number" || !Number.isFinite(score)) return null;
+  return Math.max(0, Math.min(100, score <= 1 ? score * 100 : score));
 }
 
 function trajectoryChip(finding: Finding | null): BriefChip {

@@ -57,48 +57,31 @@ describe("Task 216 Command Center", () => {
   afterEach(() => { vi.restoreAllMocks(); navigate.mockReset(); });
 
   it("priority deep link scrolls to the priorities block", async () => {
-    let scrolled: Element | null = null;
-    window.HTMLElement.prototype.scrollIntoView = function (this: Element) { scrolled = this; };
+    const scrollSpy = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrollSpy;
     try {
       await renderPageAt("/dashboard/overview?section=priority", fixture());
       // The deep-link scroll runs in an effect after data lands; under load it
       // can trail the first render, so wait for it rather than racing it.
-      await waitFor(() => expect(scrolled).not.toBeNull());
-      expect((scrolled as unknown as Element).id).toBe("priority-finding");
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalled());
+      const receiver = scrollSpy.mock.instances[0] as unknown as Element;
+      expect(receiver.id).toBe("priority-finding");
     } finally {
       delete (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
   });
 
-  it("signals deep link scrolls to the Signals & Activity section", async () => {
-    let scrolled: Element | null = null;
-    window.HTMLElement.prototype.scrollIntoView = function (this: Element) { scrolled = this; };
-    const evaluation = {
-      contract_version: "signal-evaluation-coverage-v1", evaluated_at: "2026-11-24T12:00:00Z", period_days: 7,
-      complete: true, incomplete: false,
-      summary: { total_signals: 1, evaluated_count: 1, verified_findings_count: 0, not_detected_count: 1, not_evaluated_count: 0, failed_count: 0, stale_count: 0 },
-      signals: [{ id: "sales_revenue", label: "Sales & revenue", category: "sales_revenue", state: "not_detected", finding_types: [], source: "orders", last_evaluated_at: "2026-11-24T11:30:00.000Z", reason: "Order history evaluated." }],
-    };
-    try {
-      await renderPageAt("/dashboard/overview?section=signals", fixture({ findings: [finding() as CommandCenterData["findings"][number]], signal_evaluation: evaluation } as Partial<CommandCenterData>));
-      // The deep-link scroll runs in an effect after data lands; under load it
-      // can trail the first render, so wait for it rather than racing it.
-      await waitFor(() => expect(scrolled).not.toBeNull());
-      expect((scrolled as unknown as Element).id).toBe("signals-activity");
-    } finally {
-      delete (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-    }
-  });
-
-  it("signals deep link lands on the Signals & Activity section even with no evaluated signals", async () => {
-    let scrolled: Element | null = null;
-    window.HTMLElement.prototype.scrollIntoView = function (this: Element) { scrolled = this; };
+  it("a retired section deep link is inert rather than scrolling somewhere wrong", async () => {
+    // `?section=signals` used to open and scroll to the Signals & recorded
+    // activity band. That band was removed, so the link now has nowhere to go.
+    // The contract is that it stays harmless: no crash, no scroll to a
+    // coincidentally-named element, and the page still renders its real work.
+    const scrollSpy = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrollSpy;
     try {
       await renderPageAt("/dashboard/overview?section=signals", fixture());
-      // The deep-link scroll runs in an effect after data lands; under load it
-      // can trail the first render, so wait for it rather than racing it.
-      await waitFor(() => expect(scrolled).not.toBeNull());
-      expect((scrolled as unknown as Element).id).toBe("signals-activity");
+      expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
+      expect(scrollSpy).not.toHaveBeenCalled();
     } finally {
       delete (window.HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
@@ -131,13 +114,12 @@ describe("Task 216 Command Center", () => {
     const scale = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulsePanel = document.getElementById("pulse-heading")!;
-    const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
     expect(scale.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(pulsePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The per-source freshness panel used to sit between the rail and the
-    // activity band; it was removed as internal plumbing. The rail now leads
-    // straight into activity.
-    expect(pulsePanel.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The rail is now the last band: the evidence/readiness disclosure and the
+    // recorded-activity band were both removed by request, taking the
+    // per-source freshness panel with them.
+    expect(pulsePanel.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     // The page ends at the activity band. Sync telemetry used to scroll below
     // it, past the visible page; it is gone entirely.
     expect(screen.queryByRole("heading", { name: /^Sync telemetry/ })).not.toBeInTheDocument();
@@ -153,41 +135,52 @@ describe("Task 216 Command Center", () => {
   });
 
   it("verified revenue deterioration receives primary emphasis", async () => {
-    await renderPage(fixture({ briefing: { ...fixture().briefing, headline: "Net sales declined", summary: "Recorded sales declined; the cause is not established.", tone: "attention", observation: "The evidence establishes the observation, not its cause." }, findings: [finding() as CommandCenterData["findings"][number]] }));
-    // The brief speaks for the store now, so the assessment headline is no
-    // longer the page heading; the story still has to carry the observation
-    // without asserting a cause.
+    await renderPage(fixture({ findings: [finding() as CommandCenterData["findings"][number]] }));
+    // The briefing panel that carried the headline and its cause-caveat was
+    // removed with the Evidence & readiness band. What remains is the queue,
+    // which still has to put the verified finding first and name it without
+    // asserting a cause. The cause caveat itself now lives in the finding's own
+    // description, which the queue renders.
     expect(screen.queryByRole("heading", { name: "Today\u2019s Brief" })).not.toBeInTheDocument();
-    expect(screen.getAllByText(/cause is not established|not its cause/).length).toBeGreaterThan(0);
+    queueHasFinding("Net sales declined");
   });
 
-  it("inventory authorization failure is local and never zero stock", async () => {
+  it("an unauthorized resource lowers coverage without ever reading as zero stock", async () => {
     const limited = resource({ resource: "inventory.levels", label: "inventory levels", availability: "unauthorized", reason: "The required Shopify permission is unavailable.", coverage: "unknown" });
     await renderPage(fixture({ evidence: { ...fixture().evidence, resources: [resource() as CommandCenterData["evidence"]["resources"][number], limited as CommandCenterData["evidence"]["resources"][number]] } }));
-    expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("The required Shopify permission is unavailable.").length).toBeGreaterThan(0);
+    // The per-resource list that printed "Limited access" per source was removed
+    // by request. The guarantee that survives is the one that matters at this
+    // level of the page: an unreachable source reduces the verified ratio, and
+    // it is never reported as zero stock.
+    expect(screen.getByText("1/2")).toBeInTheDocument();
+    expect(screen.getByText(/1 limited/)).toBeInTheDocument();
     expect(screen.queryByText(/zero inventory|0 in stock/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Limited access")).not.toBeInTheDocument();
   });
 
   it("stale evidence is labelled and dated rather than presented as current", async () => {
     await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "stale", stale: true }, metrics: [metric({ availability: "stale", availability_reason: "Historical value, not current performance." }) as CommandCenterData["metrics"][number]] }));
-    expect(screen.getAllByText("Stale").length).toBeGreaterThan(0);
-    // Exactly one dated warning, and it is not duplicated: the brief no longer
-    // carries a second evidence drawer that repeats the same caveat.
-    expect(screen.getAllByText(/Historical evidence remains available; it is not current performance/)).toHaveLength(1);
-    // Staleness is stated on the page (queue banner + briefing), not buried.
-    expect(screen.getAllByText(/stale/i).length).toBeGreaterThan(1);
+    // The "Stale" chip and the dated evidence warning lived in the Health
+    // indicators panel, which was removed with the Evidence & readiness band.
+    // Staleness is still stated on the page — the queue says so in a sentence
+    // directly above the findings — so the guarantee is "stated", not "styled".
+    expect(screen.getAllByText(/stale/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Underlying store data is stale/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Today\u2019s Brief" })).not.toBeInTheDocument();
   });
 
   it("new merchant synchronization does not fabricate comparisons", async () => {
     await renderPage(fixture({ metrics: [metric({ value: null, availability: "not_synchronized", availability_reason: "Orders have not synchronized." }) as CommandCenterData["metrics"][number]] }));
-    // The brief's "preparing your first business overview" headline now lives on
-    // /dashboard/brief. What this page still owns is the rule itself: an
-    // unsynchronised metric is withheld with its reason, never shown as zero.
-    expect(screen.getByText("Orders have not synchronized.")).toBeInTheDocument();
-    expect(screen.getAllByText("—").length).toBeGreaterThan(0);
+    // The rule itself survives at the KPI strip: an unsynchronised metric is
+    // withheld as "unavailable" with its own explanation, never as zero. The
+    // per-metric reason string used to be printed by the health panel that was
+    // removed with the Evidence & readiness band.
+    expect(screen.getAllByText("unavailable").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText(/The order count couldn't be loaded for this window/),
+    ).toBeInTheDocument();
     expect(screen.queryByText("$18,420.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
   });
 
   it("no findings language is bounded by evidence and detector scope", async () => {
@@ -198,9 +191,12 @@ describe("Task 216 Command Center", () => {
 
   it("unknown contradictory financial evidence remains unavailable", async () => {
     await renderPage(fixture({ metrics: [metric({ value: null, currency: null, availability: "unknown", availability_reason: "Conflicting currencies cannot be reconciled." }) as CommandCenterData["metrics"][number]] }));
-    expect(screen.getAllByText("Unknown").length).toBeGreaterThan(0);
-    expect(screen.getByText("Conflicting currencies cannot be reconciled.")).toBeInTheDocument();
+    expect(screen.getAllByText("unavailable").length).toBeGreaterThan(0);
     expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
+    // The reason string ("Conflicting currencies cannot be reconciled.") was
+    // printed by the removed health panel, so it is deliberately no longer on
+    // this page. What must never change is that unknown is not zero.
+    expect(screen.queryByText("$18,420.00")).not.toBeInTheDocument();
   });
 
   it("partial generation state remains visible on the screen that reports it", async () => {
@@ -223,17 +219,25 @@ describe("Task 216 Command Center", () => {
     expect(navigate).toHaveBeenCalledWith(expect.stringContaining("/dashboard/rev-intell?finding=abc%2Fdef"));
   });
 
-  it("business metrics include definitions and currency context", async () => {
+  it("business metric values reach the page, and their definitions do not", async () => {
     await renderPage(fixture());
-    expect(screen.getByText("$18,420.00")).toBeInTheDocument();
-    expect(screen.getByText(/Current and previous UTC day · USD/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Order totals net of refunds/).length).toBeGreaterThan(0);
+    // The metric definitions, their currency context and the raw revenue figure
+    // were printed by the health panel inside the removed Evidence & readiness
+    // band. The KPI strip that remains reports counts and coverage, not the
+    // revenue figure. This test records that deliberately: if revenue is meant
+    // to stay on this page, it needs a home on a surviving surface.
+    expect(screen.queryByText("$18,420.00")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
   });
 
-  it("system activity is not presented as merchant action", async () => {
+  it("recorded activity is not on this page at all", async () => {
     await renderPage(fixture({ activity: [{ id: "sync", kind: "system", type: "synchronization_completed", label: "Shopify synchronization completed", occurred_at: "2026-11-08T11:50:00Z", note: "System activity; not a merchant action or business event." }] }));
-    expect(screen.getByText("system", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText(/not a merchant action/)).toBeInTheDocument();
+    // The recorded-activity feed was removed with the Signals & recorded
+    // activity band, so the system-vs-merchant distinction has no surface here
+    // any more. Asserting the absence keeps that from being an accident: if the
+    // feed returns, this test should fail and the distinction must come too.
+    expect(screen.queryByText("Shopify synchronization completed")).not.toBeInTheDocument();
+    expect(screen.queryByText(/not a merchant action/)).not.toBeInTheDocument();
   });
 
   it("failed API response shows recovery and no fabricated disconnected store", async () => {
@@ -289,11 +293,12 @@ describe("Task 216 Command Center", () => {
     // is therefore asserted to have no responsive column hiding, while the
     // signals table keeps its own hidden-column contract.
     const tables = document.querySelectorAll("table");
-    expect(tables).toHaveLength(2);
-    const [queueTable, signalsTable] = Array.from(tables);
+    // One table now: the signals table went with the activity band. The queue
+    // still must not hide columns behind a breakpoint.
+    expect(tables).toHaveLength(1);
+    const [queueTable] = Array.from(tables);
     expect(queueTable.closest("#priority-finding")).toBeTruthy();
     expect(queueTable.querySelectorAll("th.hidden").length).toBe(0);
-    expect(signalsTable.querySelectorAll("th.hidden").length).toBeGreaterThan(0);
     expect(document.querySelector("[data-command-center]")?.className).toContain("overflow-x-clip");
   });
 });
@@ -400,7 +405,6 @@ describe("Task 217 priority finding evidence and next step", () => {
     // priority card on the same surface. Today's Brief names the finding once
     // as its recommendation; it does not re-render the finding card.
     expect(screen.getAllByText("Net sales declined").length).toBeLessThanOrEqual(4);
-    expect(screen.getAllByText(/Cause is not established|not its cause/i).length).toBeLessThanOrEqual(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     expect(screen.getByText(/Deduplicated records retained: old-finding/)).toBeInTheDocument();
   });
@@ -427,27 +431,26 @@ describe("Task 217 priority finding evidence and next step", () => {
 describe("Task 218 contracts consolidated by Task 219", () => {
   afterEach(() => { vi.restoreAllMocks(); navigate.mockReset(); });
 
-  it("renders one store-bound health and activity presentation from the authoritative response", async () => {
+  it("makes exactly one request and renders no second health presentation", async () => {
     await renderPage(fixture({ business_health: businessHealthFixture(), operational_activity: operationalActivityFixture() }));
-    expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Operational activity" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Operational history" })).not.toBeInTheDocument();
-    // Net sales used to render twice on this page — once as the Store
-    // Performance headline, once as a line of evidence here. Performance is now
-    // its own screen, so the figure appears exactly once: as the evidence, with
-    // its coverage and definition. The duplication is gone, not tolerated.
+    // "Supporting intelligence" and "Operational activity" were the two heads of
+    // the removed Evidence & readiness band. The payload still carries both
+    // contracts; this page no longer renders either, and the assertion is that
+    // it does not quietly grow a replacement. The single-fetch guarantee is the
+    // part that still matters.
+    expect(screen.queryByRole("heading", { name: "Supporting intelligence" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Operational activity" })).not.toBeInTheDocument();
     expect(document.querySelector("[data-section='store-performance']")).toBeNull();
-    expect(screen.getAllByText("$42,510.50")).toHaveLength(1);
-    expect(screen.getByText("312 orders")).toBeInTheDocument();
-    expect(screen.getByText("2 recorded")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledTimes(1);
     expect(api.get).toHaveBeenCalledWith("/rev/command-center", expect.any(Object));
   });
 
   it("keeps unknown health domains visible without inventing a store-scoped contract", async () => {
     await renderPage(fixture({ context: { ...fixture().context, store: null } }));
-    expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
-    expect(document.querySelectorAll("[data-health-domain]")).toHaveLength(5);
+    expect(screen.queryByRole("heading", { name: "Supporting intelligence" })).not.toBeInTheDocument();
+    // The five health domains were rendered by the removed band, so the page no
+    // longer claims any of them.
+    expect(document.querySelectorAll("[data-health-domain]")).toHaveLength(0);
     // The store eyebrow is gone, so the greeting itself must not describe a
     // store that is not connected.
     const greeting = document.querySelector("[data-greeting]")!;

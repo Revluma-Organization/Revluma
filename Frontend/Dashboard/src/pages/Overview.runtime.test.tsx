@@ -116,7 +116,9 @@ describe("Command Center runtime states (Task 220)", () => {
     // The brief is its own screen now, so the siblings proven here are the ones
     // this page still owns.
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
+    // The supporting-intelligence panel was removed with the Evidence &
+    // readiness band; the queue is what stays readable during a failed refresh.
+    expect(screen.queryByRole("heading", { name: "Supporting intelligence" })).not.toBeInTheDocument();
     // The technical coverage panel is gone by design; the brief still speaks
     // for the store even while its own refresh has failed.
     expect(screen.queryByRole("heading", { name: "Evidence & data coverage" })).not.toBeInTheDocument();
@@ -150,7 +152,7 @@ describe("Command Center runtime states (Task 220)", () => {
     // there is no control to disable. The behaviour that mattered still holds:
     // a background refresh keeps the page readable and never re-mounts the
     // first-load skeleton over data the merchant is already reading.
-    expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: /loading operational briefing/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /refreshing/i })).toBeNull();
   });
@@ -179,16 +181,18 @@ describe("Command Center runtime states (Task 220)", () => {
     expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
   });
 
-  it("SC-RUN-14: the last successful synchronization is still surfaced, and is not rendered as current", () => {
+  it("SC-RUN-14: the last successful synchronization is no longer surfaced on this page", () => {
     hookState.data = commandCenterFixture();
     hookState.lastSuccessfulAt = "2026-11-08T12:00:00Z";
     const { container } = renderPage();
-    // The status banner that carried "Synced <date>" was removed with the
-    // rest of the title row. The fact still has to be on the page, so it is
-    // asserted where it now lives: Data readiness, whose Integration row
-    // reports the last sync relative to now — never as the current time.
+    // History, so this is not mistaken for an accident: the "Synced <date>"
+    // banner was removed with the title row, and the fact was moved into Data
+    // readiness. Data readiness has now been removed too, by request, so the
+    // last-synchronization timestamp has no surface on this page. Staleness is
+    // still stated by the queue in words when it applies.
     const evidence = container.querySelector("#evidence-card");
-    expect(evidence).toBeTruthy();
-    expect(evidence?.textContent).toMatch(/Last sync /);
+    expect(evidence).toBeNull();
+    expect(container.textContent).not.toMatch(/Last sync /);
+    expect(screen.queryByText(/Last synchronized/)).not.toBeInTheDocument();
   });
 });

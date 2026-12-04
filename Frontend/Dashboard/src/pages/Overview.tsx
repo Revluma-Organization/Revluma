@@ -1,16 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+
 import { useCommandCenter } from "@/hooks/useCommandCenter";
 import { FAILURE_MESSAGES, RETRYABLE_KINDS } from "@/lib/commandCenterError";
-import {
-  EvidenceFreshness,
-  HealthIndicators,
-} from "@/components/command-center/CommandCenterSections";
-import { RecentSignalsPanel } from "@/components/command-center/RecentSignalsPanel";
-import { SignalsTable } from "@/components/command-center/SignalsTable";
-import { OperationalActivity } from "@/components/command-center/CommandCenterSections";
-import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel";
 import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard";
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
 import { PulsePanel, resolvePulseRows } from "@/components/command-center/PulsePanel";
@@ -54,7 +46,6 @@ import { formatWelcomeGreeting } from "@/lib/commandCenterWelcome";
  * is never presented as "healthy" unless every signal category was evaluated.
  */
 
-type SectionId = "briefing" | "signals";
 
 function BriefingFailureBanner({
   failure,
@@ -118,64 +109,6 @@ function BriefingFailureBanner({
 }
 
 /** A page-level disclosure: a quiet summary line that opens a deep panel. */
-function Section({
-  id,
-  title,
-  summary,
-  defaultOpen = false,
-  forceOpen = false,
-  onToggle,
-  children,
-}: {
-  id: string;
-  title: string;
-  summary: string;
-  defaultOpen?: boolean;
-  forceOpen?: boolean;
-  /** Lets the page remember which band is open (deep links, tests). */
-  onToggle?: (open: boolean) => void;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const expanded = open || forceOpen;
-  return (
-    <section id={id} className="min-w-0 border-t border-dc-surface-high pt-1">
-      <h2 className="min-w-0">
-        <button
-          type="button"
-          onClick={() => {
-            setOpen((value) => {
-              onToggle?.(!value);
-              return !value;
-            });
-          }}
-          aria-expanded={expanded}
-          aria-controls={`${id}-body`}
-          className="group flex w-full cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md px-0.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dc-primary focus-visible:ring-offset-2"
-        >
-          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <span className="text-[13.5px] font-semibold text-dc-on-surface">{title}</span>
-            <span className="text-[12px] text-dc-on-surface-variant">{summary}</span>
-          </span>
-          <ChevronDown
-            className={cn(
-              "h-4 w-4 shrink-0 text-dc-on-surface-variant transition-transform group-hover:text-dc-on-surface",
-              expanded && "rotate-180",
-            )}
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </button>
-      </h2>
-      {expanded && (
-        <div id={`${id}-body`} className="space-y-4 pb-6 pt-1">
-          {children}
-        </div>
-      )}
-    </section>
-  );
-}
-
 export default function Overview() {
   const {
     data,
@@ -191,18 +124,6 @@ export default function Overview() {
   const selectedSection = searchParams.get("section");
 
   const [metric, setMetric] = useState<PulseMetric>("signals");
-  const [openSection, setOpenSection] = useState<SectionId | null>(null);
-
-  // After a deep link expands its band, scroll on the next frame so the target
-  // element exists in the DOM before `scrollIntoView` runs.
-  useEffect(() => {
-    if (!openSection) return;
-    const timer = window.setTimeout(() => {
-      const target = openSection === "signals" ? "signals-activity" : openSection === "briefing" ? "operational-digest" : null;
-      if (target) document.getElementById(target)?.scrollIntoView({ block: "start" });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [openSection]);
 
   const health = useMemo(() => (data ? resolveStoreHealth(data) : null), [data]);
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
@@ -237,24 +158,15 @@ export default function Overview() {
       document.getElementById("priority-finding")?.scrollIntoView({ block: "start" });
       return;
     }
-    // Sidebar deep links use `?section=`; map each onto the band that owns it.
-    // `openSection` expands a disclosure first — a scroll to an element inside a
-    // collapsed <Section> would land on nothing.
-    const sections: Record<string, { target: string; open?: SectionId }> = {
-      priority: { target: "priority-finding" },
-      signals: { target: "signals-activity", open: "signals" },
-      activity: { target: "signals-activity", open: "signals" },
-      briefing: { target: "operational-digest", open: "briefing" },
-      evidence: { target: "evidence-card", open: "briefing" },
-      health: { target: "evidence-card", open: "briefing" },
-    };
-    const entry = selectedSection ? sections[selectedSection] : undefined;
-    if (!entry) return;
-    if (entry.open) {
-      setOpenSection(entry.open);
-      return; // the expansion effect scrolls once the band exists
+    // Sidebar deep links use `?section=`. Only the priority queue remains a
+    // target on this page: the evidence and activity bands were removed, so
+    // their old anchors (`signals`, `activity`, `briefing`, `evidence`,
+    // `health`) deliberately resolve to nothing rather than scrolling to a
+    // stale element id. The page keeps working when a bookmark carries one;
+    // it simply has nowhere to go.
+    if (selectedSection === "priority") {
+      document.getElementById("priority-finding")?.scrollIntoView({ block: "start" });
     }
-    document.getElementById(entry.target)?.scrollIntoView({ block: "start" });
   }, [selectedFinding, selectedSection, data]);
 
   return (
@@ -378,89 +290,6 @@ export default function Overview() {
               />
             </div>
           </div>
-
-          {/* ── Band 5: depth behind disclosure ────────────────────────────
-              Everything below is supporting evidence. Collapsing it is the
-              point: the skill's smell list calls out "a sentence under every
-              KPI" and "cards stretched half-empty"; printing nine panels was
-              exactly that. Each summary line carries the one fact worth
-              reading without expanding. */}
-          <div className="min-w-0 space-y-1 pt-2">
-            {/* Open by default: the briefing carries the honest state labels
-                (stale / partial / unknown) and the editorial headline, and a
-                merchant should not have to click to learn their data is
-                incomplete. The two sections below it are depth, so they start
-                closed. */}
-            <Section
-              id="operational-digest"
-              title="Evidence & readiness"
-              defaultOpen
-              forceOpen={openSection === "briefing"}
-              onToggle={(next) => setOpenSection(next ? "briefing" : null)}
-              summary={
-                evaluation
-                  ? `${evaluation.summary.evaluated_count}/${evaluation.summary.total_signals} signals · ${evaluation.period_days}d window`
-                  : "No signal run recorded"
-              }
-            >
-              <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
-                <div className="min-w-0 space-y-4 lg:col-span-7">
-                  <section
-                    id="evidence-card"
-                    aria-label="Evidence and data readiness"
-                    className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}
-                  >
-                    <HealthIndicators data={data} layout="stacked" embedded />
-                  </section>
-                  <EvidenceFreshness data={data} embedded />
-                </div>
-              </div>
-              {evaluation && evaluation.signals.length > 0 && (
-                <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
-                  <RecentSignalsPanel evaluation={evaluation} layout="list" embedded />
-                </div>
-              )}
-            </Section>
-
-          </div>
-
-          {/* ── Band 6: recorded activity ─────────────────────────────────
-              Always visible, because it is where "system" activity is
-              distinguished from merchant actions. That distinction is an
-              honesty guarantee, not supporting depth, so it must not sit
-              behind a disclosure the merchant has to find. */}
-          <section
-            id="signals-activity"
-            aria-labelledby="signals-activity-heading"
-            className="min-w-0 border-t border-dc-surface-high pt-4"
-          >
-            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pb-3">
-              <h2
-                id="signals-activity-heading"
-                className="text-[13.5px] font-semibold text-dc-on-surface"
-              >
-                Signals &amp; recorded activity
-              </h2>
-              <span className="text-[12px] tabular-nums text-dc-on-surface-variant">
-                {evaluation
-                  ? `${evaluation.summary.verified_findings_count} verified · ${evaluation.summary.not_detected_count} clear`
-                  : "Evaluation unavailable"}
-              </span>
-            </div>
-            <div className="grid min-w-0 gap-4 lg:grid-cols-12 lg:items-start">
-              <div className="min-w-0 lg:col-span-7">
-                <SignalsTable data={data} />
-              </div>
-              <div className="min-w-0 space-y-4 lg:col-span-5">
-                <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
-                  <OperationalActivity data={data} />
-                </div>
-                <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
-                  <SyncActivityPanel data={data} />
-                </div>
-              </div>
-            </div>
-          </section>
 
           {/* No page-level "Ask Rev" action: the queue already owns the
               hand-off per finding, and a second entry point competing with it
