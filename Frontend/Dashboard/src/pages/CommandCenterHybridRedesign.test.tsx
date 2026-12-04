@@ -56,9 +56,15 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
 
     // Stage 8 rebuild: the page follows the dashboard-design skill's Status
     // board layout (questions answered in order: broken? → how much? → what
-    // first? → what happened?). The user's queue decisions are unchanged:
-    // the design's table with #, Finding, Category, Severity, Detected,
-    // Actions is still the work surface.
+    // first? → what happened?). The queue is still the work surface.
+    //
+    // Stage 8d: the queue collapsed from six columns to three. Severity,
+    // category and detected time moved onto a metadata line inside the finding
+    // cell. They were fixed-width columns (104+132+92+196 = 524px of fixed
+    // track) but the queue only ever occupies col-span-8 of the page, so at a
+    // 1280px viewport the Finding column was left with 67px, titles wrapped to
+    // eight lines and rows grew to 208px. The columns were keyed to the
+    // viewport while the table is sized by its card.
     const welcome = screen.getByRole("heading", { name: "Operational overview", level: 1 });
     const status = document.getElementById("store-status-label") as HTMLElement;
     const kpis = screen.getByRole("region", { name: "Key store indicators" });
@@ -73,11 +79,14 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(priorities.compareDocumentPosition(pulse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(pulse.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // The queue is still the design's table, with its four-column contract.
+    // The queue is still a real table, and severity is still present on every
+    // row — it is now a labelled pill in the finding cell rather than a
+    // separate column, so it is never hidden behind a breakpoint.
     const table = container.querySelector("#priority-finding table");
     expect(table).toBeTruthy();
-    expect(within(table as HTMLElement).getByRole("columnheader", { name: "Severity" })).toBeInTheDocument();
     expect(within(table as HTMLElement).getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+    expect(within(table as HTMLElement).getByRole("columnheader", { name: "Finding" })).toBeInTheDocument();
+    expect(within(table as HTMLElement).getAllByText(/^(Critical|High|Medium|Low)$/).length).toBeGreaterThan(0);
   });
 
   it("renders the overview header with merchant name, store identity, sync time, and working Refresh", async () => {
