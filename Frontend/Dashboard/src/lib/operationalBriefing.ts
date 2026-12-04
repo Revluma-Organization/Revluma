@@ -530,10 +530,13 @@ function resolveRecentDevelopments(
   let emptyState: "no_changes" | "no_previous_briefing" | null = null;
 
   if (backendDevs) {
+    // Only de-duplicate against a finding that actually exists. Comparing
+    // against a null priority ID would drop every development that has no
+    // finding attached (a quiet store with one sales milestone, say).
     rawItems = backendDevs.items.filter(
       (item) =>
-        item.finding_id !== priorityId &&
-        item.finding_id !== featuredFindingId,
+        (!priorityId || item.finding_id !== priorityId) &&
+        (!featuredFindingId || item.finding_id !== featuredFindingId),
     );
     emptyState = rawItems.length === 0 ? (backendDevs.empty_state ?? "no_changes") : null;
   } else {

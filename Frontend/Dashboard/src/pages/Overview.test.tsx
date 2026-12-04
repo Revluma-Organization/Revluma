@@ -47,8 +47,8 @@ const fixture = (extra: Partial<CommandCenterData> = {}): CommandCenterData => (
 function mockApi(data: CommandCenterData) {
   vi.spyOn(api, "get").mockImplementation((() => Promise.resolve({ ok: true, status: 200, data: { success: true, data } })) as typeof api.get);
 }
-async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByText("Operational briefing"); }
-async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByText("Operational briefing"); }
+async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByText("Today's brief"); }
+async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByText("Today's brief"); }
 /** The queue renders a table on desktop and cards below lg; both carry the title. */
 const queueHasFinding = (title: string) =>
   expect(screen.getAllByText(title).length).toBeGreaterThanOrEqual(1);
@@ -148,14 +148,17 @@ describe("Task 216 Command Center", () => {
 
   it("healthy sufficient evidence stays calm and has no promotional cards", async () => {
     await renderPage(fixture());
-    expect(screen.getByRole("heading", { name: "Your latest synchronized business picture" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
     expect(screen.queryByText(/Execution intelligence/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Evidence-backed intelligence/i)).not.toBeInTheDocument();
   });
 
   it("verified revenue deterioration receives primary emphasis", async () => {
     await renderPage(fixture({ briefing: { ...fixture().briefing, headline: "Net sales declined", summary: "Recorded sales declined; the cause is not established.", tone: "attention", observation: "The evidence establishes the observation, not its cause." }, findings: [finding() as CommandCenterData["findings"][number]] }));
-    expect(screen.getByRole("heading", { name: "Net sales declined", level: 2 })).toBeInTheDocument();
+    // The brief speaks for the store now, so the assessment headline is no
+    // longer the page heading; the story still has to carry the observation
+    // without asserting a cause.
+    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
     expect(screen.getAllByText(/cause is not established|not its cause/).length).toBeGreaterThan(0);
   });
 
@@ -170,16 +173,19 @@ describe("Task 216 Command Center", () => {
   it("stale evidence is labelled and dated rather than presented as current", async () => {
     await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "stale", stale: true }, metrics: [metric({ availability: "stale", availability_reason: "Historical value, not current performance." }) as CommandCenterData["metrics"][number]] }));
     expect(screen.getAllByText("Stale").length).toBeGreaterThan(0);
-    // Both the rail coverage matrix and the briefing label the stale snapshot.
-    expect(screen.getAllByText(/Historical evidence remains available; it is not current performance/)).toHaveLength(2);
+    // Exactly one dated warning, and it is not duplicated: the brief no longer
+    // carries a second evidence drawer that repeats the same caveat.
+    expect(screen.getAllByText(/Historical evidence remains available; it is not current performance/)).toHaveLength(1);
     // Staleness is stated on the page (queue banner + briefing), not buried.
     expect(screen.getAllByText(/stale/i).length).toBeGreaterThan(1);
-    expect(screen.getByRole("heading", { name: "Your latest synchronized business picture" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
   });
 
   it("new merchant synchronization does not fabricate comparisons", async () => {
     await renderPage(fixture({ briefing: { ...fixture().briefing, headline: "Revluma is preparing your first business overview", summary: "Comparisons remain limited until the required history is available." }, metrics: [metric({ value: null, availability: "not_synchronized", availability_reason: "Orders have not synchronized." }) as CommandCenterData["metrics"][number]] }));
-    expect(screen.getByRole("heading", { name: "Revluma is preparing your first business overview" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Revluma is preparing your first business overview"),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
     expect(screen.queryByText("$18,420.00")).not.toBeInTheDocument();
   });
@@ -200,7 +206,9 @@ describe("Task 216 Command Center", () => {
   it("partial and failed generation states remain visible", async () => {
     await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "partial", computation_status: "partial" }, briefing: { ...fixture().briefing, headline: "A partial operational picture is available" } }));
     expect(screen.getByText("Evidence partial")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "A partial operational picture is available" })).toBeInTheDocument();
+    expect(
+      screen.getByText("A partial operational picture is available"),
+    ).toBeInTheDocument();
   });
 
   it("finding navigation preserves the selected finding id", async () => {
@@ -246,12 +254,21 @@ describe("Task 216 Command Center", () => {
     expect(api.get).toHaveBeenLastCalledWith("/rev/command-center", { signal: expect.any(AbortSignal) });
   });
 
-  it("resource evidence is accessible through a keyboard-native disclosure", async () => {
+  it("keeps the technical reference out of the merchant brief entirely", async () => {
     await renderPage(fixture());
-    const disclosure = screen.getByText("How this briefing was prepared");
-    expect(disclosure.tagName).toBe("SUMMARY");
-    fireEvent.click(disclosure);
-    expect(screen.getByText("Briefing generated")).toBeInTheDocument();
+
+    // The brief is a briefing, not a diagnostics panel. Provenance lives with
+    // the product's support tooling, not in front of a merchant.
+    for (const removed of [
+      "How this briefing was prepared",
+      "Briefing generated",
+      "Store ID",
+      "Source keys",
+      "Evidence & data coverage",
+      "Operational data health",
+    ]) {
+      expect(screen.queryByText(removed)).not.toBeInTheDocument();
+    }
   });
 
   it("keeps each table responsive and inside the clipped canvas", async () => {

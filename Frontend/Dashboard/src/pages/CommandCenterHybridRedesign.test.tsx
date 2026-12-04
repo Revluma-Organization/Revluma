@@ -195,16 +195,19 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       }),
     );
 
-    // Store connection can be Connected while Evidence & data coverage explicitly surfaces Partial coverage + Limited access
+    // A connected store must never read as an all-clear. The brief says how
+    // much of the store it could actually read, in words rather than codes.
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByText("Partial coverage")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Part of your store couldn't be read, so this picture may be incomplete/),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
     expect(
       screen.getAllByText("The required Shopify inventory permission is not granted.").length,
     ).toBeGreaterThan(0);
   });
 
-  it("shows All sources verified (not Partial coverage) on the evidence card when every source is verified, and explains quiet/unverified webhooks in Operational data health", async () => {
+  it("shows All sources verified (not Partial coverage) on the evidence card when every source is verified, without descending into webhook diagnostics", async () => {
     const webhookNote =
       "Webhooks are registered but no event was observed in the last seven days; this can mean either a quiet store or that events are not arriving.";
     await renderOverview(
@@ -230,15 +233,18 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       }),
     );
 
-    const evidencePanel = document.getElementById("evidence-heading-panel");
-    expect(evidencePanel).toBeTruthy();
-    expect(evidencePanel?.textContent).toContain("2 of 2 sources verified");
-    expect(evidencePanel?.textContent).toContain("All sources verified");
-    expect(evidencePanel?.textContent).not.toContain("Partial coverage");
+    // Every examined source verified: the brief must not hedge about its own
+    // coverage just because webhook delivery is unproven.
+    const brief = document.getElementById("today-brief-heading")!.closest("section");
+    expect(brief).toBeTruthy();
+    expect(brief?.textContent).toContain("Covering all 2 sources");
+    expect(brief?.textContent).not.toContain("couldn't be read");
+    expect(document.getElementById("evidence-heading-panel")).toBeNull();
 
-    // Operational data health still honestly shows Limited access and the webhook explanation
-    expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
-    expect(screen.getByText(webhookNote)).toBeInTheDocument();
+    // Webhook vocabulary is banned from the merchant brief, so the note must
+    // not appear anywhere the merchant can read it.
+    expect(brief?.textContent).not.toMatch(/webhook/i);
+    expect(brief?.textContent).not.toContain(webhookNote);
   });
 
   it("enforces the Premium Hybrid V1 palette, typography, and layout tokens", () => {

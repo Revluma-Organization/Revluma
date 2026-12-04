@@ -113,9 +113,11 @@ describe("Command Center runtime states (Task 220)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The briefing service had a problem");
     // ...but every unaffected section remains accessible.
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Your latest synchronized business picture" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Evidence & data coverage" })).toBeInTheDocument();
+    // The technical coverage panel is gone by design; the brief still speaks
+    // for the store even while its own refresh has failed.
+    expect(screen.queryByRole("heading", { name: "Evidence & data coverage" })).not.toBeInTheDocument();
   });
 
   it("SC-RUN-08: a background refresh outcome is announced once in a polite live region", () => {
