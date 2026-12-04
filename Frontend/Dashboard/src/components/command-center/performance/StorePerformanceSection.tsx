@@ -35,6 +35,7 @@ export function StorePerformanceSection({
   onRefresh,
   refreshing,
   lastUpdated,
+  level = 2,
 }: {
   model: StorePerformanceModel;
   periodKey: ReportingPeriodKey;
@@ -44,6 +45,12 @@ export function StorePerformanceSection({
   onRefresh?: () => void;
   refreshing?: boolean;
   lastUpdated?: string | null;
+  /**
+   * `1` when this section is the whole page (its title is the page title),
+   * `2` when it is a band under a page heading. Same visual weight either way;
+   * this only keeps the document outline honest.
+   */
+  level?: 1 | 2;
 }) {
   const tone = statusTone(model.status);
 
@@ -74,13 +81,27 @@ export function StorePerformanceSection({
       {/* A. Header — one line of identity, one line of context, controls right. */}
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h2
-            id="store-performance-heading"
-            className="text-[15px] font-semibold leading-6 tracking-[-0.01em] text-dc-on-surface"
+          {level === 1 ? (
+            <h1
+              id="store-performance-heading"
+              className="font-display text-[24px] font-semibold leading-7 tracking-[-0.025em] text-dc-on-surface sm:text-[26px]"
+            >
+              Store Performance
+            </h1>
+          ) : (
+            <h2
+              id="store-performance-heading"
+              className="text-[15px] font-semibold leading-6 tracking-[-0.01em] text-dc-on-surface"
+            >
+              Store Performance
+            </h2>
+          )}
+          <p
+            className={cn(
+              "mt-0.5 max-w-[62ch] leading-[1.55] text-dc-on-surface-variant",
+              level === 1 ? "text-[12.5px]" : "text-[11.5px]",
+            )}
           >
-            Store Performance
-          </h2>
-          <p className="mt-0.5 max-w-[52ch] text-[11.5px] leading-[1.55] text-dc-on-surface-variant">
             How your store is performing, and what is changing.
           </p>
           {/*

@@ -1,6 +1,8 @@
 import { Route, Routes, Navigate } from "react-router-dom";
 import { DashboardLayout } from "../components/layout/DashboardLayout";
 import Overview from "../pages/Overview";
+import TodaysBrief from "../pages/TodaysBrief";
+import StorePerformance from "../pages/StorePerformance";
 import RevIntell from "../pages/RevIntell";
 import Integrations from "../pages/Integrations";
 import CartRecovery from "../pages/CartRecovery";
@@ -33,6 +35,13 @@ export function DashboardRoutes() {
       <Route element={<DashboardLayout />}>
         <Route index element={<Navigate to="/dashboard/overview" replace />} />
         <Route path="overview"      element={<Overview />} />
+        {/* Brief and performance were bands inside the Command Center; they are
+            now their own screens. Their own routes rather than `?section=`
+            deep links: each is a destination a merchant navigates *to*, not a
+            view of the overview, and a real route gives it a title, a
+            bookmarkable URL and its own place in the sidebar. */}
+        <Route path="brief"         element={<TodaysBrief />} />
+        <Route path="performance"   element={<StorePerformance />} />
         <Route path="rev-intell"     element={<RevIntell />} />
         <Route path="rev-intell/:conversationId" element={<RevIntell />} />
         <Route path="integrations"  element={<Integrations />} />

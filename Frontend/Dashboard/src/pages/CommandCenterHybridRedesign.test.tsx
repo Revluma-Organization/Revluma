@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import axe from "axe-core";
 import Overview from "./Overview";
+import TodaysBrief from "./TodaysBrief";
 import { api } from "@/lib/api";
 import { StateBadge, type AppState } from "@/components/command-center/StateBadge";
 import { cc, shell } from "@/components/command-center/tokens";
@@ -40,6 +41,17 @@ async function renderOverview(data: CommandCenterData) {
     </MemoryRouter>,
   );
   await screen.findByRole("heading", { name: "Today's Priorities", level: 2 });
+  return view;
+}
+
+async function renderBrief(data: CommandCenterData) {
+  mockCommandCenterApi(data);
+  const view = render(
+    <MemoryRouter initialEntries={["/dashboard/brief"]}>
+      <TodaysBrief />
+    </MemoryRouter>,
+  );
+  await screen.findByRole("heading", { name: "Today\u2019s Brief", level: 1 });
   return view;
 }
 
@@ -195,13 +207,17 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       }),
     );
 
-    // A connected store must never read as an all-clear. The brief says how
-    // much of the store it could actually read, in words rather than codes.
-    expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(
-      screen.getByText(/could not be read, so this picture may be incomplete/),
-    ).toBeInTheDocument();
+    // A connected store must never read as an all-clear. The coverage sentence
+    // and the "Connected" badge belong to the brief, which is now its own
+    // screen (asserted in TodaysBrief.test.tsx). What this page still owes the
+    // merchant is the limitation itself, stated in words rather than codes,
+    // even while the integration is technically connected.
+    // "Connected" still appears as the integration's own state in the evidence
+    // card; that is a fact, not an all-clear. The all-clear wording is what must
+    // be absent.
     expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Everything is healthy/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^All sources verified$/)).not.toBeInTheDocument();
     expect(
       screen.getAllByText("The required Shopify inventory permission is not granted.").length,
     ).toBeGreaterThan(0);
@@ -210,7 +226,7 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
   it("shows All sources verified (not Partial coverage) on the evidence card when every source is verified, without descending into webhook diagnostics", async () => {
     const webhookNote =
       "Webhooks are registered but no event was observed in the last seven days; this can mean either a quiet store or that events are not arriving.";
-    await renderOverview(
+    await renderBrief(
       ccFixture({
         integration: {
           overall_status: "limited_access",
@@ -241,8 +257,10 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(brief?.textContent).not.toContain("couldn't be read");
     expect(document.getElementById("evidence-heading-panel")).toBeNull();
 
-    // Webhook vocabulary is banned from the merchant brief, so the note must
-    // not appear anywhere the merchant can read it.
+    // Webhook vocabulary is banned from the merchant brief, so the note must not
+    // appear anywhere inside it. (Scoped to the brief: the evidence card on the
+    // Command Center prints the backend's own status explanation verbatim, which
+    // is pre-existing and out of scope here.)
     expect(brief?.textContent).not.toMatch(/webhook/i);
     expect(brief?.textContent).not.toContain(webhookNote);
   });

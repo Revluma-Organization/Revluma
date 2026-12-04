@@ -6,7 +6,6 @@ import { FAILURE_MESSAGES, RETRYABLE_KINDS } from "@/lib/commandCenterError";
 import {
   EvidenceFreshness,
   HealthIndicators,
-  OperationalBriefing,
 } from "@/components/command-center/CommandCenterSections";
 import { RecentSignalsPanel } from "@/components/command-center/RecentSignalsPanel";
 import { SignalsTable } from "@/components/command-center/SignalsTable";
@@ -14,8 +13,6 @@ import { OperationalActivity } from "@/components/command-center/CommandCenterSe
 import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel";
 import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard";
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
-import { buildStorePerformanceModel, figuresUpdatedAt } from "@/lib/storePerformance";
-import { StorePerformanceSection } from "@/components/command-center/performance/StorePerformanceSection";
 import { PulsePanel, resolvePulseRows } from "@/components/command-center/PulsePanel";
 import { StatusBanner } from "@/components/command-center/StatusBanner";
 import { resolvePulseStatus, syncedLabel } from "@/components/command-center/statusBoard";
@@ -47,6 +44,13 @@ import { formatWelcomeGreeting } from "@/lib/commandCenterWelcome";
  *   3. Pulse       — where are the open issues concentrated?
  *   4. Queue       — what do I do first? (list) + pulse/concentration (detail)
  *   5. Disclosures — the evidence behind all of the above, on demand.
+ *
+ * Today's Brief and Store Performance used to be bands here. They are now their
+ * own screens (`/dashboard/brief`, `/dashboard/performance`) because they answer
+ * questions this page does not: *what happened today?* and *what is the money
+ * doing?* The Command Center answers one question — *is anything broken, and
+ * what do I do first?* — and keeping three narratives on one screen meant none
+ * of them landed.
  *
  * Honesty contract (unchanged, and non-negotiable): no value is invented, no
  * trend is implied without a previous period in the payload, and "no findings"
@@ -183,8 +187,6 @@ export default function Overview() {
     failure,
     announcement,
     refetch,
-    selectedPeriod,
-    selectPeriod,
   } = useCommandCenter();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -210,12 +212,6 @@ export default function Overview() {
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
   const ordersKpi = useMemo(() => (data ? resolveOrdersKpi(data) : null), [data]);
 
-  // Store Performance reads the same payload and the same period state as the
-  // rest of the page. The model is pure and memoised on those two inputs only.
-  const performance = useMemo(
-    () => (data ? buildStorePerformanceModel(data, { periodKey: selectedPeriod }) : null),
-    [data, selectedPeriod],
-  );
   const authUser = useAuthStore((state) => state.user);
 
   // A greeting computed once at mount goes stale: leave the tab open past noon
@@ -370,54 +366,10 @@ export default function Overview() {
             onReview={status.attentionFindingId ? reviewWorst : undefined}
           />
 
-          {/* ── Band 2: today's brief ──────────────────────────────────────
-              The brief leads. It is the one thing a merchant should read
-              first, so it sits above the KPI strip and the work queue rather
-              than behind a disclosure at the bottom of the page. It keeps the
-              wide column to itself: the summary, the figures and the
-              developments all need a readable measure, and squeezing them into
-              a rail next to the evidence panels was what made the old card
-              feel like a widget instead of a briefing. */}
-          <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
-            <OperationalBriefing
-              data={data}
-              refreshing={refreshing}
-              failure={failure}
-              onRefresh={() => void refetch(true)}
-            />
-          </div>
-
-          {/* ── Band 3: performance ────────────────────────────────────────
-              The financial read: what the store earned, whether that moved,
-              and what Revluma has verified about why. It sits directly under
-              the brief because it is the question the brief raises ("trading
-              above / below the previous period") and the KPI strip below it
-              answers a different one — the *operational* state of the store
-              (open issues, live orders, evidence coverage, signal evaluation,
-              health). Those two grids never show the same figure. */}
-          {performance && (
-            <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
-              <StorePerformanceSection
-                model={performance}
-                periodKey={selectedPeriod}
-                onSelectPeriod={selectPeriod}
-                periodPending={false}
-                onOpenRoute={(route) => navigate(route)}
-                onRefresh={() => void refetch(true)}
-                refreshing={refreshing}
-                lastUpdated={
-                  data.business_state?.presentation_status === "stale"
-                    ? null
-                    : figuresUpdatedAt(data, performance.timezone)
-                }
-              />
-            </div>
-          )}
-
-          {/* ── Band 3: scale ────────────────────────────────────────────── */}
+          {/* ── Band 2: scale ────────────────────────────────────────────── */}
           <KpiStrip data={data} health={health} selected={metric} onSelect={setMetric} />
 
-          {/* ── Band 3 + 4: list and detail ────────────────────────────────
+          {/* ── Bands 3–4: list and detail ──────────────────────────────────
               The queue is the work surface, so it takes the wide column and is
               the only panel with any elevation. The rail answers "where are
               these concentrated?" without repeating the queue's rows. */}

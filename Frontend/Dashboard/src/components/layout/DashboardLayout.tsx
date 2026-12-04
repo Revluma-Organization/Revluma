@@ -16,6 +16,8 @@ import { resolveSettingsCrumbs } from "@/data/settingsNav";
 
 const SECTION_TITLES: Record<string, string> = {
   "/dashboard/overview": "Overview",
+  "/dashboard/brief": "Today's Brief",
+  "/dashboard/performance": "Store Performance",
   "/dashboard/rev-intell": "Rev Intelligence",
   "/dashboard/settings": "Settings",
   "/dashboard/intelligence": "Intelligence",

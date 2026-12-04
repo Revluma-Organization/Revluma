@@ -36,6 +36,29 @@ describe("Landing-language sidebar and responsive navigation", () => {
     expect(current).toContain("bg-[#2B13CF]");
     expect(current).not.toMatch(/(^|\s)(dark:)?bg-(white|\[#0C0A1D\]|black)(\s|$)/);
   });
+  it("gives Today's Brief and Store Performance their own sidebar destinations", () => {
+    renderSidebar();
+    // They were bands inside the Command Center and now stand alone, so they
+    // have to be reachable without going through the overview first.
+    expect(screen.getByRole("link", { name: "Today's Brief" })).toHaveAttribute(
+      "href",
+      "/dashboard/brief",
+    );
+    expect(screen.getByRole("link", { name: "Store Performance" })).toHaveAttribute(
+      "href",
+      "/dashboard/performance",
+    );
+  });
+  it("lights a moved screen's own entry, not Command Center, when you are on it", () => {
+    renderSidebar("/dashboard/brief");
+    expect(isActive(screen.getByRole("link", { name: "Today's Brief" }))).toBe(true);
+    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(false);
+
+    cleanup();
+    renderSidebar("/dashboard/performance");
+    expect(isActive(screen.getByRole("link", { name: "Store Performance" }))).toBe(true);
+    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(false);
+  });
   it("preserves all MVP navigation destinations", () => {
     renderSidebar();
     expect(screen.getByRole("link", { name: "Command Center" })).toHaveAttribute("href", "/dashboard/overview");

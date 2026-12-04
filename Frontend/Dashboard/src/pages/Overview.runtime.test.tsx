@@ -113,7 +113,9 @@ describe("Command Center runtime states (Task 220)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The briefing service had a problem");
     // ...but every unaffected section remains accessible.
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    // The brief is its own screen now, so the siblings proven here are the ones
+    // this page still owns.
+    expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     // The technical coverage panel is gone by design; the brief still speaks
     // for the store even while its own refresh has failed.

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, RefreshCw, Sparkles } from "lucide-react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import type { CommandCenterFailure } from "@/lib/commandCenterError";
@@ -27,6 +27,27 @@ export interface OperationalBriefingSectionProps {
   failure?: CommandCenterFailure | null;
   nowOverride?: Date;
   onRefresh?: () => void | Promise<void>;
+  level?: 1 | 2;
+}
+
+/** Renders the brief's title at the level its context calls for. */
+function Heading({
+  id,
+  className,
+  level,
+  children,
+}: {
+  id: string;
+  className: string;
+  level: 1 | 2;
+  children: ReactNode;
+}) {
+  const Tag = (level === 1 ? "h1" : "h2") as "h1" | "h2";
+  return (
+    <Tag id={id} className={className}>
+      {children}
+    </Tag>
+  );
 }
 
 const TONE_DOT: Record<OperationalBriefingTone, string> = {
@@ -90,6 +111,16 @@ export function OperationalBriefingSection({
   failure = null,
   nowOverride,
   onRefresh,
+  /**
+   * The heading level for the brief's title.
+   *
+   * This component was written as a band inside the Command Center, where `h2`
+   * was correct under the page's `h1`. Now that it is also a page of its own,
+   * the same title is the page heading and must be `h1` — otherwise the document
+   * has no `h1` at all and screen-reader navigation starts one level down.
+   * The visual treatment is identical either way; only the outline changes.
+   */
+  level = 2,
 }: OperationalBriefingSectionProps) {
   const openRoute = useBriefingNavigation();
 
@@ -150,12 +181,17 @@ export function OperationalBriefingSection({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
-              <h2
+              <Heading
                 id="today-brief-heading"
-                className="text-[15px] font-semibold tracking-[-0.01em] text-dc-on-surface"
+                level={level}
+                className={
+                  level === 1
+                    ? "font-display text-[24px] font-semibold leading-7 tracking-[-0.025em] text-dc-on-surface sm:text-[26px]"
+                    : "text-[15px] font-semibold tracking-[-0.01em] text-dc-on-surface"
+                }
               >
                 Today&rsquo;s Brief
-              </h2>
+              </Heading>
             </div>
             <p className="mt-1 text-[11.5px] leading-4 text-dc-on-surface-variant">
               Your store&rsquo;s most important developments.

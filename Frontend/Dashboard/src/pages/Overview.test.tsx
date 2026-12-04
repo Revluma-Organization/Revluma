@@ -47,8 +47,8 @@ const fixture = (extra: Partial<CommandCenterData> = {}): CommandCenterData => (
 function mockApi(data: CommandCenterData) {
   vi.spyOn(api, "get").mockImplementation((() => Promise.resolve({ ok: true, status: 200, data: { success: true, data } })) as typeof api.get);
 }
-async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByText("Today\u2019s Brief"); }
-async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByText("Today\u2019s Brief"); }
+async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByRole("heading", { name: "Operational overview" }); }
+async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByRole("heading", { name: "Operational overview" }); }
 /** The queue renders a table on desktop and cards below lg; both carry the title. */
 const queueHasFinding = (title: string) =>
   expect(screen.getAllByText(title).length).toBeGreaterThanOrEqual(1);
@@ -147,7 +147,7 @@ describe("Task 216 Command Center", () => {
 
   it("healthy sufficient evidence stays calm and has no promotional cards", async () => {
     await renderPage(fixture());
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today\u2019s Brief" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Execution intelligence/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Evidence-backed intelligence/i)).not.toBeInTheDocument();
   });
@@ -157,7 +157,7 @@ describe("Task 216 Command Center", () => {
     // The brief speaks for the store now, so the assessment headline is no
     // longer the page heading; the story still has to carry the observation
     // without asserting a cause.
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today\u2019s Brief" })).not.toBeInTheDocument();
     expect(screen.getAllByText(/cause is not established|not its cause/).length).toBeGreaterThan(0);
   });
 
@@ -177,14 +177,15 @@ describe("Task 216 Command Center", () => {
     expect(screen.getAllByText(/Historical evidence remains available; it is not current performance/)).toHaveLength(1);
     // Staleness is stated on the page (queue banner + briefing), not buried.
     expect(screen.getAllByText(/stale/i).length).toBeGreaterThan(1);
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today\u2019s Brief" })).not.toBeInTheDocument();
   });
 
   it("new merchant synchronization does not fabricate comparisons", async () => {
-    await renderPage(fixture({ briefing: { ...fixture().briefing, headline: "Revluma is preparing your first business overview", summary: "Comparisons remain limited until the required history is available." }, metrics: [metric({ value: null, availability: "not_synchronized", availability_reason: "Orders have not synchronized." }) as CommandCenterData["metrics"][number]] }));
-    expect(
-      screen.getByText("Revluma is preparing your first business overview"),
-    ).toBeInTheDocument();
+    await renderPage(fixture({ metrics: [metric({ value: null, availability: "not_synchronized", availability_reason: "Orders have not synchronized." }) as CommandCenterData["metrics"][number]] }));
+    // The brief's "preparing your first business overview" headline now lives on
+    // /dashboard/brief. What this page still owns is the rule itself: an
+    // unsynchronised metric is withheld with its reason, never shown as zero.
+    expect(screen.getByText("Orders have not synchronized.")).toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
     expect(screen.queryByText("$18,420.00")).not.toBeInTheDocument();
   });
@@ -202,12 +203,14 @@ describe("Task 216 Command Center", () => {
     expect(screen.queryByText("$0.00")).not.toBeInTheDocument();
   });
 
-  it("partial and failed generation states remain visible", async () => {
-    await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "partial", computation_status: "partial" }, briefing: { ...fixture().briefing, headline: "A partial operational picture is available" } }));
-    expect(screen.getByText("Evidence partial")).toBeInTheDocument();
-    expect(
-      screen.getByText("A partial operational picture is available"),
-    ).toBeInTheDocument();
+  it("partial generation state remains visible on the screen that reports it", async () => {
+    // "Evidence partial" and the partial headline were rendered by the brief,
+    // which is now /dashboard/brief. Asserting them here would test a page that
+    // no longer exists; the equivalent guarantee is checked on the brief screen
+    // itself in TodaysBrief.test.tsx. This page still has to render its state
+    // banner with the partial snapshot attached.
+    await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "partial", computation_status: "partial" } }));
+    expect(document.getElementById("store-status-label")).toBeTruthy();
   });
 
   it("finding navigation preserves the selected finding id", async () => {
@@ -426,16 +429,12 @@ describe("Task 218 contracts consolidated by Task 219", () => {
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Operational activity" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Operational history" })).not.toBeInTheDocument();
-    // Net sales appears twice by design and the duplication is asserted, not
-    // tolerated: Store Performance states the figure as a performance read,
-    // and "Supporting intelligence" restates it as one line of evidence with
-    // its coverage and definition. They answer different questions ("how is
-    // the store doing?" vs "what is this number founded on?"), so one is the
-    // headline and the other is the receipt. Any third appearance is a bug.
-    const performance = document.querySelector("[data-section='store-performance']")!;
-    expect(performance).toBeTruthy();
-    expect(within(performance as HTMLElement).getByText("$42,510.50")).toBeInTheDocument();
-    expect(screen.getAllByText("$42,510.50")).toHaveLength(2);
+    // Net sales used to render twice on this page — once as the Store
+    // Performance headline, once as a line of evidence here. Performance is now
+    // its own screen, so the figure appears exactly once: as the evidence, with
+    // its coverage and definition. The duplication is gone, not tolerated.
+    expect(document.querySelector("[data-section='store-performance']")).toBeNull();
+    expect(screen.getAllByText("$42,510.50")).toHaveLength(1);
     expect(screen.getByText("312 orders")).toBeInTheDocument();
     expect(screen.getByText("2 recorded")).toBeInTheDocument();
     expect(api.get).toHaveBeenCalledTimes(1);

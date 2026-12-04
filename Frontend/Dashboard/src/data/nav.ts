@@ -1,6 +1,6 @@
 import {
   LayoutGrid, ListOrdered, Activity, Sparkles, ShoppingCart, Mail, Users,
-  BarChart3, Plug, Layers, type LucideIcon,
+  BarChart3, Plug, Layers, FileText, TrendingUp, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -26,6 +26,16 @@ export const NAV: NavItem[] = [
   // so they are overview deep links (anchors), not separate routes — the
   // single-endpoint data contract stays intact. The sidebar and breadcrumb
   // treat their `?section=` values as owned navigation state.
+  {
+    group: "Core", label: "Today's Brief", to: "/dashboard/brief", icon: FileText,
+    description: "What happened today, and what it means",
+    keywords: ["brief", "today", "daily", "summary", "developments", "digest"],
+  },
+  {
+    group: "Core", label: "Store Performance", to: "/dashboard/performance", icon: TrendingUp,
+    description: "Revenue, orders and what is driving the change",
+    keywords: ["performance", "revenue", "sales", "orders", "conversion", "aov", "trend"],
+  },
   {
     group: "Core", label: "Priorities", to: "/dashboard/overview?section=priority", icon: ListOrdered,
     description: "Ranked findings that need action first",
@@ -80,6 +90,8 @@ export const NAV: NavItem[] = [
 // MVP visibility only. Legacy pages and routes remain preserved.
 const MVP_ROUTES = new Set([
   "/dashboard/overview",
+  "/dashboard/brief",
+  "/dashboard/performance",
   "/dashboard/overview?section=priority",
   "/dashboard/overview?section=signals",
   "/dashboard/rev-intell",
@@ -88,6 +100,8 @@ const MVP_ROUTES = new Set([
 
 const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/overview": "Store health, priority findings, and next steps",
+  "/dashboard/brief": "What happened today, and what it means",
+  "/dashboard/performance": "Revenue, orders and what is driving the change",
   "/dashboard/overview?section=priority": "Ranked findings that need action first",
   "/dashboard/overview?section=signals": "Signal evaluation coverage and recent activity",
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",

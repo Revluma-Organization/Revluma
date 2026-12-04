@@ -91,28 +91,30 @@ describe("Operational overview composition (Stage 6)", () => {
     expect(screen.queryByRole("heading", { name: "Source freshness" })).not.toBeInTheDocument();
   });
 
-  it("keeps the brief above the work queue, and supporting intelligence below it", async () => {
+  it("orders support below the work queue without re-hosting the moved bands", async () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
-    const briefing = screen.getByRole("heading", {
-      name: "Today\u2019s Brief",
-      level: 2,
-    });
     const supporting = screen.getByRole("heading", { name: "Supporting intelligence" });
     const activity = screen.getByRole("heading", { name: "Operational activity" });
+    const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
 
-    expect(follows(briefing, supporting)).toBe(true);
+    // Brief moved to /dashboard/brief, so the queue now leads straight into
+    // support. Ordering is asserted between what this page still renders.
+    expect(follows(priorities, supporting)).toBe(true);
     expect(follows(supporting, activity)).toBe(true);
+    expect(
+      screen.queryByRole("heading", { name: "Today\u2019s Brief", level: 2 }),
+    ).not.toBeInTheDocument();
     // The briefing disclosure is open by default: honest state labels must not
     // require a click. The telemetry disclosure below begins closed.
     expect(
       screen.getByRole("button", { name: /^Evidence & readiness/ }),
     ).toHaveAttribute("aria-expanded", "true");
 
-    // Deep-link anchors survive the recomposition. The brief's own heading
-    // moved when it was retitled, so the anchor contract follows it.
-    expect(container.querySelector("#today-brief-heading")).toBeTruthy();
+    // Deep-link anchors survive the recomposition. `#today-brief-heading` left
+    // with the brief; the anchors this page still owns must be present.
+    expect(container.querySelector("#today-brief-heading")).toBeNull();
     expect(container.querySelector("#operational-activity-heading")).toBeTruthy();
     expect(container.querySelector("#business-health-heading")).toBeTruthy();
   });
