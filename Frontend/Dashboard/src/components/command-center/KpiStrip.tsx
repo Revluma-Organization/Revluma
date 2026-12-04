@@ -86,14 +86,6 @@ export function resolvePulseKpis(
   const severitySpark = ["critical", "high", "medium", "low"].map(
     (severity) => queue.filter((finding) => finding.severity === severity).length,
   );
-  const evaluatedSpark = evaluation
-    ? [
-        evaluation.summary.verified_findings_count,
-        evaluation.summary.not_detected_count,
-        evaluation.summary.not_evaluated_count,
-        evaluation.summary.failed_count + evaluation.summary.stale_count,
-      ]
-    : undefined;
 
   return [
     {
@@ -156,7 +148,6 @@ export function resolvePulseKpis(
         : "No signal evaluation is recorded for this store yet.",
       selectable: Boolean(evaluation),
       tone: !evaluation ? "neutral" : evaluation.incomplete ? "attention" : "positive",
-      spark: evaluatedSpark,
     },
     {
       id: "health",
@@ -182,21 +173,36 @@ export function resolvePulseKpis(
   ].map((kpi) => ({ ...kpi, spark: kpi.id === "signals" ? severitySpark : kpi.spark })) as PulseKpi[];
 }
 
-/** Bare micro-bars: no axes, no labels — a glance only. */
-function MicroBars({ values, tone }: { values: number[]; tone: PulseKpi["tone"] }) {
-  const max = Math.max(1, ...values);
+/**
+ * One share bar, not four ticks.
+ *
+ * The first version drew each category as its own 3px column, so four tiers
+ * with one finding each became four identical stubs — which reads as a dotted
+ * rule ("....") rather than data. A single stacked bar encodes the total as
+ * length and the mix as segments, which is the encoding ladder's first two
+ * rungs and survives every combination of tiny counts.
+ */
+function ShareBar({ values, tone }: { values: number[]; tone: PulseKpi["tone"] }) {
+  const total = values.reduce((sum, value) => sum + value, 0);
+  if (total === 0) return null;
+  const palette =
+    tone === "attention"
+      ? ["bg-dc-error", "bg-dc-error/75", "bg-dc-warning/80", "bg-dc-warning/45"]
+      : ["bg-dc-on-surface-variant/45", "bg-dc-on-surface-variant/30"];
   return (
-    <span aria-hidden="true" className="flex items-end gap-[2px]" style={{ height: 16 }}>
-      {values.map((value, index) => (
-        <span
-          key={index}
-          className={cn(
-            "w-[3px] rounded-[1px]",
-            tone === "attention" ? "bg-dc-warning/70" : "bg-dc-on-surface-variant/30",
-          )}
-          style={{ height: Math.max(2, (value / max) * 16) }}
-        />
-      ))}
+    <span
+      aria-hidden="true"
+      className="mb-1.5 mt-1 flex h-1 w-full overflow-hidden rounded-full bg-dc-surface-high"
+    >
+      {values.map((value, index) =>
+        value === 0 ? null : (
+          <span
+            key={index}
+            className={cn("h-full", palette[Math.min(index, palette.length - 1)])}
+            style={{ width: `${(value / total) * 100}%` }}
+          />
+        ),
+      )}
     </span>
   );
 }
@@ -230,7 +236,7 @@ export function KpiStrip({ data, health = null, selected, onSelect, className }:
           rule-coloured ground, so any wrap pattern keeps exact hairlines. */}
       <ul
         role="list"
-        className="grid grid-cols-2 gap-px overflow-hidden rounded-[7px] bg-dc-surface-high sm:grid-cols-3 lg:grid-cols-5"
+        className="grid grid-cols-2 gap-px overflow-hidden rounded-[7px] bg-dc-surface-high lg:grid-cols-5"
       >
         {kpis.map((kpi, index) => {
           const Icon = TILE_ICON[kpi.id];
@@ -239,8 +245,17 @@ export function KpiStrip({ data, health = null, selected, onSelect, className }:
           return (
             <li
               key={kpi.id}
-              // Two up on phones, three on tablets, five across at lg.
-              className="min-w-0 bg-dc-surface-lowest"
+              // Two up on phones, five across at lg. At the 3-column step the
+              // last two tiles each take 1.5 columns so the row never ends in
+              // an empty cell painted with the hairline colour.
+              // Two up on phones with the fifth spanning the full row (no
+              // blank filler cell), five across from lg. The 3-column step is
+              // skipped: five never divides into three. `relative` anchors the
+              // sr-only tooltip below.
+              className={cn(
+                "relative min-w-0 bg-dc-surface-lowest",
+                index === 4 && "col-span-2 lg:col-span-1",
+              )}
             >
               <Inner
                 {...(kpi.selectable
@@ -285,17 +300,21 @@ export function KpiStrip({ data, health = null, selected, onSelect, className }:
                       {kpi.label}
                     </span>
                   </span>
-                  {kpi.spark && kpi.spark.length > 1 && (
-                    <MicroBars values={kpi.spark} tone={kpi.tone} />
-                  )}
                 </span>
+
+                {kpi.spark && kpi.spark.some((value) => value > 0) && (
+                  <span className="block w-full px-1.5">
+                    <ShareBar values={kpi.spark} tone={kpi.tone} />
+                  </span>
+                )}
 
                 <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-1.5">
                   <span
                     className={cn(
-                      pulse.stat,
-                      isActive ? "text-dc-on-surface" : "text-dc-on-surface",
-                      !kpi.selectable && "text-dc-on-surface-variant",
+                      kpi.value === "—"
+                        ? "text-[19px] font-medium leading-none text-dc-on-surface-variant/70"
+                        : pulse.stat,
+                      !kpi.selectable && kpi.value !== "—" && "text-dc-on-surface-variant",
                     )}
                   >
                     {kpi.value}

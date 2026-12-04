@@ -43,7 +43,9 @@ const BAR_TONE: Record<Finding["severity"], string> = {
   critical: "bg-dc-error",
   high: "bg-dc-error/80",
   medium: "bg-dc-warning/75",
-  low: "bg-dc-success/60",
+  // Low keeps the neutral ramp for the same reason as the severity pill:
+  // an open finding is not a success state.
+  low: "bg-dc-on-surface-variant/40",
 };
 
 /** Rows for the selected metric. Only categories the payload can support. */
@@ -133,53 +135,66 @@ export function PulsePanel({
 }: PulsePanelProps) {
   const max = Math.max(1, ...rows.map((row) => row.count));
 
+  const empty = rows.length === 0;
+
   return (
     <section
       aria-labelledby="pulse-heading"
       className={cn(pulse.flat, "min-w-0 overflow-hidden", className)}
     >
-      <div className={cn(pulse.head, "py-2.5")}>
+      <div className={cn(pulse.head, "relative", empty ? "py-2" : "py-2.5")}>
+        <span className="sr-only">{caption}</span>
         <div className="min-w-0">
           <h2 id="pulse-heading" className={pulse.eyebrow}>
             {metricLabel}
           </h2>
           <p className="mt-0.5 flex items-baseline gap-1.5">
-            <span className={pulse.numeral}>{rows.length > 0 || total > 0 ? headline : "—"}</span>
+            {rows.length > 0 ? (
+              <span className={pulse.numeral}>{headline}</span>
+            ) : (
+              <span className="text-[13px] font-medium text-dc-on-surface-variant">
+                No open findings
+              </span>
+            )}
             {total > 0 && <span className={pulse.baseline}>total</span>}
           </p>
         </div>
-        {rows.length > 0 && (
-          <span className="max-w-[52%] text-right text-[11px] leading-4 text-dc-on-surface-variant">
-            {caption}
-          </span>
-        )}
       </div>
 
       {rows.length > 0 ? (
-        <ul className="space-y-2.5 px-4 py-3.5 sm:px-5">
-          {rows.map((row) => (
-            <li key={row.id} className="grid grid-cols-[minmax(0,7rem)_1fr_2ch] items-center gap-3">
-              <span className="truncate text-[12.5px] font-medium text-dc-on-surface">
-                {row.label}
-              </span>
-              {/* Length encoding: the highest rung that fits a count comparison. */}
-              <span className="h-1.5 min-w-0 overflow-hidden rounded-full bg-dc-surface-high">
+        <div className="px-4 py-3 sm:px-5">
+          {/* One stacked bar: length = total, segments = mix. The previous
+              four-row bar chart repeated the severity pills already in the
+              queue and left 40% of the card empty. */}
+          <span
+            aria-hidden="true"
+            className="flex h-2 w-full overflow-hidden rounded-full bg-dc-surface-high"
+          >
+            {rows.map((row) => (
+              <span
+                key={row.id}
+                className={cn("h-full", row.severity ? BAR_TONE[row.severity] : "bg-dc-on-surface-variant/40")}
+                style={{ width: `${(row.count / Math.max(1, total)) * 100}%` }}
+              />
+            ))}
+          </span>
+          <ul className="mt-2.5 space-y-1">
+            {rows.map((row) => (
+              <li key={row.id} className="flex items-center gap-2 text-[12px] leading-4">
                 <span
-                  className={cn("block h-full rounded-full", row.severity ? BAR_TONE[row.severity] : "bg-dc-on-surface-variant/40")}
-                  style={{ width: `${(row.count / max) * 100}%` }}
+                  aria-hidden="true"
+                  className={cn(
+                    "h-1.5 w-1.5 shrink-0 rounded-full",
+                    row.severity ? BAR_TONE[row.severity] : "bg-dc-on-surface-variant/40",
+                  )}
                 />
-              </span>
-              <span className="text-right text-[12px] tabular-nums text-dc-on-surface-variant">
-                {row.count}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="px-4 py-6 text-[12.5px] leading-5 text-dc-on-surface-variant sm:px-5">
-          {caption}
-        </p>
-      )}
+                <span className="min-w-0 flex-1 truncate text-dc-on-surface">{row.label}</span>
+                <span className="shrink-0 tabular-nums text-dc-on-surface-variant">{row.count}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }

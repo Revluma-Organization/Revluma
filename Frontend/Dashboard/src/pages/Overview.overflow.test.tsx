@@ -53,6 +53,21 @@ describe("Command Center has no horizontal overflow precondition", () => {
     expect(page).toBeTruthy();
     expect(page.className).toContain("overflow-x-clip");
 
+    // `sr-only` is `position:absolute`. Without a positioned ancestor such a
+    // label resolves against the nearest scrolling box instead of its cell,
+    // which pushed a 1px box to the far edge of a 640px table and widened the
+    // document by 200px+ on phones. Any sr-only inside a scroll container
+    // must therefore have a positioned ancestor.
+    for (const label of Array.from(container.querySelectorAll(".sr-only"))) {
+      const scroller = label.closest(".overflow-x-auto, .overflow-auto, .overflow-scroll");
+      if (!scroller) continue;
+      const positioned = label.closest(".relative, .absolute, .fixed, .sticky");
+      expect(
+        positioned && scroller.contains(positioned),
+        "sr-only inside a scroll container needs a positioned ancestor",
+      ).toBe(true);
+    }
+
     for (const table of Array.from(container.querySelectorAll("table"))) {
       let element: HTMLElement | null = table.parentElement;
       let contained = false;

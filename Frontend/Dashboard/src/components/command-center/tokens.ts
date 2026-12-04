@@ -194,14 +194,14 @@ export const pulse = {
   head: "flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-dc-surface-high px-4 sm:px-5",
   /** The page's single largest type step (headline figure). */
   numeral:
-    "font-display text-[34px] font-semibold leading-none tracking-[-0.035em] tabular-nums text-dc-on-surface",
+    "font-display text-[30px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-dc-on-surface",
   /** Secondary figures (KPI tile values). */
-  stat: "font-display text-[21px] font-semibold leading-none tracking-[-0.025em] tabular-nums text-dc-on-surface",
+  stat: "font-display text-[20px] font-medium leading-none tracking-[-0.02em] tabular-nums text-dc-on-surface",
   /** One- or two-word baseline that sits beside a figure. */
   baseline: "text-[11.5px] leading-4 tabular-nums text-dc-on-surface-variant",
   /** Eyebrow / column label. */
   eyebrow:
-    "text-[10.5px] font-semibold uppercase leading-4 tracking-[0.08em] text-dc-on-surface-variant",
+    "text-[10px] font-medium uppercase leading-4 tracking-[0.09em] text-dc-on-surface-variant/80",
   /** Dense row cell copy (13px is accepted for dense tables per the skill). */
   cell: "text-[12.5px] leading-5 text-dc-on-surface",
   /** Secondary row copy. */

@@ -41,9 +41,13 @@ const SEVERITY_PILL: Record<Finding["severity"], { shell: string; dot: string; l
     dot: "bg-dc-warning",
     label: "Medium",
   },
+  // Low is a *finding*, not good news. Painting it in the success ramp said
+  // "healthy" about an open issue and put a green pill in every table, which
+  // is exactly the "colour only on problems" rule being broken in reverse.
+  // Low rides the neutral surface; severity is carried by the label.
   low: {
-    shell: "bg-dc-success-container/70 text-dc-on-success-container",
-    dot: "bg-dc-success",
+    shell: "bg-dc-surface-high text-dc-on-surface-variant",
+    dot: "bg-dc-on-surface-variant/60",
     label: "Low",
   },
 };
@@ -97,7 +101,7 @@ function QueueActions({
       >
         <button
           type="button"
-          className={cn(dc.secondary, "min-h-8 cursor-pointer px-3 text-[11.5px]")}
+          className={cn(dc.secondary, "min-h-8 shrink-0 cursor-pointer whitespace-nowrap px-3 text-[11.5px]")}
         >
           Inspect
         </button>
@@ -140,12 +144,11 @@ function FindingSummary({ finding }: { finding: Finding }) {
     : finding.description;
 
   return (
-    <p className="mt-1 text-[12px] leading-5 text-dc-on-surface-variant">
-      {amount ? <span className="font-medium text-dc-on-surface">{amount}</span> : null}
-      {amount ? <span aria-hidden="true" className="mx-1 text-dc-outline">·</span> : null}
-      <span>{scope}</span>
-      <span aria-hidden="true" className="mx-1 text-dc-outline">·</span>
-      <span className="whitespace-nowrap">Confidence: {confidenceLabelFor(finding)}</span>
+    <p className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0 text-[11.5px] leading-4 text-dc-on-surface-variant">
+      {amount ? <span className="font-medium tabular-nums text-dc-on-surface">{amount}</span> : null}
+      <span className="hidden min-w-0 truncate sm:inline">{scope}</span>
+      <span aria-hidden="true" className="text-dc-outline-variant">·</span>
+      <span className="whitespace-nowrap">{confidenceLabelFor(finding)} confidence</span>
       <span className="sr-only">{` Reporting period: ${periodLabelFor(finding)}.`}</span>
     </p>
   );
@@ -181,12 +184,12 @@ export function PriorityQueueTable({
           <thead>
             <tr className="border-y border-dc-surface-high bg-dc-surface-low/60 text-left">
               {[
-                { label: "#", className: "w-[52px]" },
+                { label: "#", className: "w-[44px]" },
                 { label: "Finding", className: "" },
-                { label: "Category", className: "hidden w-[188px] xl:table-cell" },
-                { label: "Severity", className: "w-[128px]" },
-                { label: "Detected", className: "hidden w-[112px] xl:table-cell" },
-                { label: "Actions", className: "w-[176px] text-right" },
+                { label: "Category", className: "hidden w-[132px] xl:table-cell" },
+                { label: "Severity", className: "w-[104px]" },
+                { label: "Detected", className: "hidden w-[92px] xl:table-cell" },
+                { label: "Actions", className: "hidden w-[196px] text-right sm:table-cell" },
               ].map((column) => (
                 <th
                   key={column.label}
@@ -210,12 +213,12 @@ export function PriorityQueueTable({
                 data-priority-primary={index === 0 ? "true" : "false"}
                 className="border-b border-dc-surface-high align-top transition-colors last:border-b-0 hover:bg-dc-surface-low/50"
               >
-                <td className="px-4 py-4 align-top">
+                <td className="py-4 pl-4 pr-2 align-top">
                   <span className={cn(dc.mono, "text-dc-on-surface-variant")}>
                     {RANK(index)}
                   </span>
                 </td>
-                <td className="min-w-0 px-4 py-4">
+                <td className="min-w-0 px-2 py-4">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="min-w-0 text-[13.5px] font-semibold leading-5 text-dc-on-surface">
                       {finding.title}
@@ -232,20 +235,20 @@ export function PriorityQueueTable({
                   </div>
                   <FindingSummary finding={finding} />
                 </td>
-                <td className="hidden px-4 py-4 xl:table-cell">
-                  <span className="inline-flex max-w-full truncate rounded border border-dc-outline-variant px-2 py-0.5 text-[11.5px] font-medium text-dc-on-surface-variant">
+                <td className="hidden px-2 py-4 xl:table-cell">
+                  <span className="inline-flex max-w-full truncate whitespace-nowrap rounded border border-dc-outline-variant px-2 py-0.5 text-[11.5px] font-medium text-dc-on-surface-variant">
                     {categoryLabelFor(finding)}
                   </span>
                 </td>
-                <td className="px-4 py-4">
+                <td className="px-2 py-4">
                   <SeverityPill severity={finding.severity} />
                 </td>
-                <td className="hidden px-4 py-4 xl:table-cell">
+                <td className="hidden px-2 py-4 xl:table-cell">
                   <span className={cn(dc.mono, "whitespace-nowrap text-dc-on-surface-variant")}>
                     {relativeTime(finding.detected_at)}
                   </span>
                 </td>
-                <td className="px-4 py-4">
+                <td className="py-4 pl-2 pr-4">
                   <QueueActions
                     finding={finding}
                     rank={index + 1}
@@ -287,7 +290,7 @@ export function PriorityQueueTable({
                 <FindingSummary finding={finding} />
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <SeverityPill severity={finding.severity} />
-                  <span className="inline-flex max-w-full truncate rounded border border-dc-outline-variant px-2 py-0.5 text-[11.5px] font-medium text-dc-on-surface-variant">
+                  <span className="inline-flex max-w-full truncate whitespace-nowrap rounded border border-dc-outline-variant px-2 py-0.5 text-[11.5px] font-medium text-dc-on-surface-variant">
                     {categoryLabelFor(finding)}
                   </span>
                   <span className={cn(dc.mono, "text-dc-on-surface-variant")}>

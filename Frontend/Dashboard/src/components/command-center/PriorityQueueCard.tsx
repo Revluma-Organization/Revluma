@@ -78,59 +78,56 @@ export function PriorityQueueCard({
   const exclusions = data.priority_selection?.exclusions ?? [];
 
   const emptyState = (
-    <div className="px-4 py-8 sm:px-5">
-      <div className="mx-auto max-w-[680px]">
-        <div className="flex flex-col items-center text-center">
-          <div
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-dc-outline-variant bg-dc-surface-low text-dc-primary"
-            aria-hidden="true"
-          >
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <p className="mt-3 text-[15px] font-semibold text-dc-on-surface">
+    <div className="px-4 py-5 sm:px-5">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <span
+          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-dc-outline-variant bg-dc-surface-low text-dc-primary"
+          aria-hidden="true"
+        >
+          <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold leading-5 text-dc-on-surface">
             {incomplete ? "Assessment incomplete" : "No verified priorities right now"}
           </p>
-          <p className="mx-auto mt-1.5 max-w-[540px] text-[12.5px] leading-5 text-dc-on-surface-variant">
+          <p className="mt-1 max-w-[62ch] text-[12.5px] leading-5 text-dc-on-surface-variant">
             {incomplete && evaluation
               ? `${evaluation.summary.evaluated_count} of ${evaluation.summary.total_signals} business signal categories were evaluated. Revluma cannot rule out issues in the categories it could not evaluate.`
               : "No findings currently meet the evidence threshold. This doesn't mean there are no business problems. Further investigation may uncover issues."}
           </p>
-        </div>
-
-        {/* What this means: the backend's recorded reason, never a reassurance. */}
-        <div className="mt-5 flex items-start gap-3 rounded-lg border border-dc-outline-variant bg-dc-info-container/40 p-3.5">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-dc-on-info-container" aria-hidden="true" />
-          <div className="min-w-0">
-            <p className="text-[11.5px] font-semibold text-dc-on-surface">What this means</p>
-            <p className="mt-0.5 text-[12px] leading-5 text-dc-on-surface-variant">
+          {/* The backend's recorded reason, not a reassurance. */}
+          <p className="mt-2 flex items-start gap-1.5 text-[11.5px] leading-4 text-dc-on-surface-variant/80">
+            <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>
+              <span className="font-medium text-dc-on-surface-variant">What this means: </span>
               {data.priority_selection?.reason ||
                 "Revluma has not established a sufficiently supported priority from the available evidence."}
-            </p>
-          </div>
+            </span>
+          </p>
         </div>
-
-        {/* Findings the backend excluded stay visible, and stay non-headings. */}
-        {exclusions.length > 0 && (
-          <div className="mt-3 rounded-lg border border-dc-outline-variant bg-dc-surface-low/60 p-3.5">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-dc-on-surface-variant">
-              Excluded from current priorities
-            </p>
-            <ul className="mt-2 space-y-1.5">
-              {exclusions.map((item) => (
-                <li
-                  key={item.finding_id}
-                  className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]"
-                >
-                  <span className="font-medium text-dc-on-surface">{item.title}</span>
-                  <span className="text-[11px] text-dc-on-surface-variant">
-                    not current: {item.reason.replaceAll("_", " ")}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
+
+      {/* Findings the backend excluded stay visible, and stay non-headings. */}
+      {exclusions.length > 0 && (
+        <div className="mt-3 border-t border-dc-surface-high pt-2.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-dc-on-surface-variant">
+            Excluded from current priorities
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {exclusions.map((item) => (
+              <li
+                key={item.finding_id}
+                className="flex flex-wrap items-baseline justify-between gap-2 text-[12px]"
+              >
+                <span className="font-medium text-dc-on-surface">{item.title}</span>
+                <span className="text-[11px] text-dc-on-surface-variant">
+                  not current: {item.reason.replaceAll("_", " ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 

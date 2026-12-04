@@ -786,3 +786,82 @@ Stage 6 eleven-panel composition now pin the Stage 8 bands: `Overview.test.tsx`,
 `Overview.runtime.test.tsx`, `CommandCenterHybridRedesign.test.tsx`. New
 behaviour is covered in `statusBoard.test.ts` (19 cases) and
 `Overview.overflow.test.tsx` (8 widths).
+
+---
+
+# Stage 8b — first real visual pass (UI UX Pro Max)
+
+The Stage 8 rebuild was verified by tests and DOM dumps because no browser could
+run in the sandbox. This stage is the first time the page was actually rendered
+and looked at. A Chromium build was obtained through npm
+(`@sparticuz/chromium` + Playwright), which finally made screenshots possible.
+
+## What the skill said, and what was rejected
+
+`search.py --design-system "ecommerce analytics dashboard monitoring B2B SaaS"`
+returned **Glassmorphism + dark navy + Fira Code** and a *landing page* pattern.
+That is wrong for an internal admin surface, so per the skill's own "verify the
+result fits the product, retry narrower" rule it was re-queried by domain:
+
+| Query | Verdict |
+| --- | --- |
+| `--domain style "minimal premium dashboard"` | **minimalism-and-swiss-style** — "Best For: Enterprise apps, dashboards, SaaS platforms". Adopted. |
+| `--domain chart "proportion bar breakdown"` | Proportional data warns against donuts/sunburst for precision; length encoding is lowest-risk. Confirms stacked/plain bars. |
+| `--domain typography` | Fira Code + Fira Sans. **Rejected** — a coding face in a merchant dashboard reads technical, not premium; the existing Instrument Sans / DM Sans pairing is kept. |
+| `--design-system` output | Glass/dark/landing pattern. **Rejected** for the same reason. |
+
+The one unexpected confirmation: the skill's *pre-delivery checklist* is almost
+verbatim the constraints already in force here (Lucide not emoji,
+cursor-pointer, visible focus, reduced motion, 4.5:1, 375/768/1024/1440).
+
+## Defects found by rendering (all fixed)
+
+Every one of these was invisible to jsdom, and several would have shipped:
+
+1. **A 300px empty card** for "No verified priorities", with the icon alone
+   centred and huge type. Now a compact one-row empty state; the whole block
+   went from ~300px to ~110px.
+2. **"Low" severity was painted green** — an open finding rendered in the
+   success ramp, which inverts "colour only on problems". Now neutral.
+3. **A 30px em dash** for a missing value rendered as a heavy black rule and
+   read as a broken chart. Missing values now get a lighter, smaller, muted em
+   dash.
+4. **The KPI micro-bars were four 3px columns**, so one finding per tier
+   produced four identical stubs that read as "….". Replaced with one stacked
+   share bar.
+5. **Column widths** left the Finding column under 300px, wrapping every title
+   to three lines; "Ask Rev" wrapped inside its own pill. Fixed widths cut,
+   Category moved to `xl`, Actions widened to 196px.
+6. **A header/cell breakpoint mismatch** (`2xl` header, `xl` cells) shifted
+   every column after Category. Both are now `xl`.
+7. **The pulse panel printed its caption twice** and a stray black em dash when
+   there were no findings.
+8. **A blank lavender cell** — five KPI tiles in a two-column grid; the last
+   tile now spans the row.
+9. **`sr-only` inside a scrolling table** (`Row actions`) resolved its absolute
+   position against the scroll box, not the cell, and widened the document by
+   200–320px on phones. Fixed with a positioned wrapper, plus a regression test.
+
+Points 5–9 are only findable by rendering. That is the skill's "assume the goal
+has not been met until proven otherwise", applied literally.
+
+## Layout corrections
+
+- The page no longer repeats itself: coverage counts live in the strip, source
+  freshness lives in the rail, and the severity mix appears once as a single
+  stacked bar instead of three times.
+- The queue keeps the wide column; the rail is quieter and shorter.
+- Type scale widened between levels rather than adding weights (Swiss
+  checklist: "clear type hierarchy, no unnecessary decoration").
+
+## Verified
+
+Chromium 131 via Playwright at 320/375/390/430/768/1024/1280/1512:
+`scrollWidth − clientWidth === 0` on both the document and the scroll
+container at every width. 2025 tests pass; build clean; lint has only the three
+pre-existing `no-this-alias` errors.
+
+**Note on the user's screenshot:** the large blank area below the briefing
+header was not a render failure. `fullPage` screenshots of this app capture only
+the viewport, because `main` is the scroll container (`.cc-scroll`); everything
+below the fold was cut, not missing.
