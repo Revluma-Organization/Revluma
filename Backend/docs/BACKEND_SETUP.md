@@ -54,8 +54,13 @@ Shopify and messaging:
   offline access tokens (`expiring=1`). The backend stores the encrypted
   refresh token and refreshes the hourly access token automatically
   (`src/services/shopifyTokens.js`). Pilot apps always use expiring tokens.
-  Public apps must use them by 1 January 2027; existing installs switch when
-  they reconnect.
+  Public apps must use them by 1 January 2027. With the flag on, an hourly
+  scheduler job (`shopify-token-migration`, `src/services/shopifyTokenMigration.js`)
+  also exchanges every stored non-expiring token for an expiring pair through
+  Shopify's token exchange, so existing installs move over without
+  reconnecting. Shops shared by two store rows are skipped and reported in the
+  job's `last_result`; disconnect the duplicate row first. The exchange retires
+  the old token, so it cannot be undone per shop.
 - Pilot apps (custom distribution, one live store each) are managed through
   the root-only `/api/v1/admin/shopify-pilot-apps` API or the
   `SHOPIFY_PILOT_APPS` variable. See `deploy/shopify-pilot-store.md`.

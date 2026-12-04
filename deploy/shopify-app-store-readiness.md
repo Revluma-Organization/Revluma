@@ -27,7 +27,7 @@ before submission.
 | --- | --- | --- | --- |
 | 2.2.x | GraphQL Admin API only (new public apps) | Done | Every Admin call goes through `Backend/src/services/shopifyGraphql.js`. No REST Admin calls. |
 | 3.1.1 | TLS everywhere | Done | `api.getrevluma.com` and `getrevluma.com` are HTTPS only. |
-| 3.1.2 | Expiring offline access tokens | Done in code, off for the main app | `Backend/src/services/shopifyTokens.js`. Pilot apps always use them. The main app switches on with `SHOPIFY_EXPIRING_OFFLINE_TOKENS=true`. Existing installs move over when they reconnect. |
+| 3.1.2 | Expiring offline access tokens | Done in code, off for the main app | `Backend/src/services/shopifyTokens.js`. Pilot apps always use them. The main app switches on with `SHOPIFY_EXPIRING_OFFLINE_TOKENS=true`. With the flag on, existing installs are migrated automatically by the hourly `shopify-token-migration` job (Shopify token exchange, `shopifyTokenMigration.js`). |
 | Compliance | `customers/data_request`, `customers/redact`, `shop/redact` | Done | `privacyWebhookService.js`, route `/api/v1/webhooks/shopify/*`. |
 | Scopes | Request only what is needed | Review | We request 25+ read scopes. Shopify reviewers ask for a reason for each one. Consider making the rarely used ones optional scopes. |
 | 2.3.1 | Install only from Shopify surfaces, with no typing of a myshopify domain | Gap | The merchant has to be logged in to Revluma and type the store in Connect Shopify. Since this change the page fills in the store Shopify sends (`?shop=`), which helps pilots, but review needs installs to start from Shopify. |
@@ -40,9 +40,10 @@ before submission.
 ## Recommended order
 
 1. **Expiring tokens on the main app.** After the next deploy, set
-   `SHOPIFY_EXPIRING_OFFLINE_TOKENS=true` on Render, reconnect a dev store,
-   and check `refresh_token is not null` for it in Supabase. Needed for
-   1 January 2027 regardless.
+   `SHOPIFY_EXPIRING_OFFLINE_TOKENS=true` on Render. Within an hour the
+   `shopify-token-migration` job exchanges each stored permanent token; check
+   `refresh_token is not null` in Supabase and the job's `last_result` in
+   `automation_job_state`. Needed for 1 January 2027 regardless.
 2. **Shopify-initiated install.** Accept Shopify's signed install request
    (`?shop=&hmac=&timestamp=`) on the backend, verify the HMAC, start OAuth
    straight away, and after the callback link the store to the merchant's
