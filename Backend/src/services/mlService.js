@@ -47,6 +47,19 @@ const TIMEOUT_MS = parseInt(
   10
 );
 
+// Business State builds read a whole store and persist one snapshot. They are
+// not interactive, and a large catalogue legitimately takes longer than the
+// 45 s budget for interactive calls: Casa Carlini's first build took 40.2 s on
+// 4 Dec 2026. A timeout here is counted as a failed build and starts the
+// organization's retry cooldown even though Python finishes and writes the
+// snapshot, so this gets its own budget. Kept well below the 600 s build lease
+// (Node scheduler lock and Python build lock) so a timed-out call can never
+// outlive the lease that protects it.
+const BUSINESS_STATE_TIMEOUT_MS = Math.min(
+  540000,
+  Math.max(10000, parseInt(process.env.BUSINESS_STATE_TIMEOUT_MS || '180000', 10) || 180000),
+);
+
 const CONTRACT_VERSION = '1.0';
 
 /*
@@ -1379,6 +1392,7 @@ async function rebuildBusinessState({
       organization_id: organizationId,
     },
     correlationId,
+    timeout: BUSINESS_STATE_TIMEOUT_MS,
   });
 }
 
