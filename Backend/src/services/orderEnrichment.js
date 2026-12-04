@@ -37,6 +37,7 @@ const {
   recordDegraded,
 } = require('./syncDomainState');
 const { shopifyGraphql } = require('./shopifyGraphql');
+const { withOrderFieldFallback, graphqlOrderMoney, orderMoneyColumns } = require('./orderMoney');
 
 const MAX_TRANSACTION_PAGES = 10; // 500 transactions per order is beyond any real order
 const TXS_PER_PAGE = 100;
@@ -63,17 +64,17 @@ function connectionNodes(field) {
   return null;
 }
 
-const SCALARS_QUERY = `query RevlumaOrderOverview($id: ID!) {
+// Order money and attributes for one order (the webhook path; the order sync
+// selects the same fields in its own query). Every field is checked against
+// the Admin schema by shopifyQueryFields.test.js: this query used to select
+// Order.totalDutiesSet, which does not exist, so Shopify rejected it for every
+// order and shipping, tax and duties were never stored.
+// `selection` is one of orderMoney.ORDER_FIELD_TIERS.
+const scalarsQuery = (selection) => `query RevlumaOrderOverview($id: ID!) {
   node(id: $id) {
     ... on Order {
-      id
-      presentmentCurrencyCode
-      displayFulfillmentStatus
-      processedAt closedAt sourceName test tags
-      totalTaxSet { shopMoney { amount currencyCode } }
-      totalShippingPriceSet { shopMoney { amount currencyCode } }
-      totalDutiesSet { shopMoney { amount currencyCode } }
-      totalReceivedSet { shopMoney { amount currencyCode } }
+      id displayFulfillmentStatus processedAt closedAt
+      totalPriceSet { shopMoney { amount currencyCode } }${selection}
     }
   }
 }`;
@@ -158,23 +159,15 @@ const FUL_LIST_QUERY = `query RevlumaOrderFulfillmentsLegacy($id: ID!) {
 }`;
 
 function mapScalarRow(order) {
-  const tax = moneyDecimal(order.totalTaxSet?.shopMoney);
-  const shipping = moneyDecimal(order.totalShippingPriceSet?.shopMoney);
-  const duties = moneyDecimal(order.totalDutiesSet?.shopMoney);
-  const received = moneyDecimal(order.totalReceivedSet?.shopMoney);
-  return {
-    presentment_currency: order.presentmentCurrencyCode || null,
-    display_fulfillment_status: order.displayFulfillmentStatus || null,
-    processed_at: order.processedAt && !Number.isNaN(new Date(order.processedAt).getTime()) ? new Date(order.processedAt) : null,
-    closed_at: order.closedAt && !Number.isNaN(new Date(order.closedAt).getTime()) ? new Date(order.closedAt) : null,
-    source_name: order.sourceName ? String(order.sourceName).slice(0, 96) : null,
-    test_flag: typeof order.test === 'boolean' ? order.test : null,
-    tax_amount: tax === null ? null : Number(tax),
-    shipping_amount: shipping === null ? null : Number(shipping),
-    duties_amount: duties === null ? null : Number(duties),
-    total_received: received === null ? null : Number(received),
-    tags: Array.isArray(order.tags) ? order.tags.map(String).slice(0, 100) : [],
-  };
+  const validDate = (value) => (value && !Number.isNaN(new Date(value).getTime()) ? new Date(value) : null);
+  const row = orderMoneyColumns({
+    ...(order.totalPriceSet === undefined ? {} : { gross_total_price: moneyDecimal(order.totalPriceSet?.shopMoney) }),
+    ...graphqlOrderMoney(order),
+  });
+  if (order.displayFulfillmentStatus) row.display_fulfillment_status = order.displayFulfillmentStatus;
+  if (validDate(order.processedAt)) row.processed_at = validDate(order.processedAt);
+  if (validDate(order.closedAt)) row.closed_at = validDate(order.closedAt);
+  return row;
 }
 
 function mapTransactionRow(storeId, externalOrderId, txn) {
@@ -482,9 +475,13 @@ async function enrichOrder(store, orderGid, db = prisma, shapeCache = {}, option
     ? recordDegraded(store.id, domain, code, report, db)
     : Promise.resolve(true);
 
-  // E1 order scalars — never fatal beyond its own domain.
-  try {
-    const data = await shopifyGraphql(store, SCALARS_QUERY, { id: orderGid });
+  // E1 order scalars — never fatal beyond its own domain. The order sync
+  // already writes them from its own query and skips this step.
+  if (options.scalars !== false) try {
+    const { result: data } = await withOrderFieldFallback(
+      (selection) => shopifyGraphql(store, scalarsQuery(selection), { id: orderGid }),
+      { logger, storeId: store.id, context: 'order_enrichment' },
+    );
     const node = data?.node;
     if (node && node.id) {
       const row = mapScalarRow(node);
@@ -495,7 +492,12 @@ async function enrichOrder(store, orderGid, db = prisma, shapeCache = {}, option
     }
   } catch (error) {
     summary.scalars = 'failed';
-    logger.warn('order_enrichment_scalars_failed', { store_id: store.id, external_order_id: internal.externalOrderId, error_type: error?.code || error?.name });
+    // An error, not a warning: a rejected query here once left every order's
+    // shipping, tax and duties empty for weeks without anyone noticing.
+    logger.error('order_enrichment_scalars_failed', {
+      store_id: store.id, external_order_id: internal.externalOrderId,
+      error_type: error?.code || error?.name, shopify_errors: error?.shopifyErrors,
+    });
   }
 
   // E2 transactions
@@ -606,7 +608,7 @@ async function enrichOrders(store, orderNodes, db = prisma) {
     if (!id) continue;
     totals.orders += 1;
     try {
-      const summary = await enrichOrder(store, id, db, shapeCache, { manageLedger: false });
+      const summary = await enrichOrder(store, id, db, shapeCache, { manageLedger: false, scalars: false });
       totals.ok += 1;
       for (const domain of domains) {
         const report = summary._reports?.[domain];

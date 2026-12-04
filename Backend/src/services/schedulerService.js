@@ -1180,6 +1180,15 @@ async function runLeakReplay() {
     leakReplayRunning = true;
     let outcome = {};
     try {
+        // Phase 1: re-read a sample of orders from Shopify and compare the money
+        // columns to the cent. Independent of the replay; never blocks it.
+        try {
+            const { runOrderMoneyAudits } = require('./leakProgram/orderMoneyAudit');
+            const audit = await runOrderMoneyAudits(prisma, { now: new Date(), logger });
+            (audit.failed > 0 ? logger.warn : logger.info).call(logger, 'scheduler_order_money_audit_completed', audit);
+        } catch (auditError) {
+            logger.warn('scheduler_order_money_audit_failed', { error_type: auditError?.code || auditError?.name || 'order_money_audit_error' });
+        }
         const { runScheduledReplays } = require('./leakProgram/replayJob');
         const result = await runScheduledReplays(prisma, { now: new Date(), logger });
         outcome = { status: 'completed', result };

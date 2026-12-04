@@ -164,7 +164,8 @@ test('checkout acquisition preserves source lifecycle, financials and historical
   response = { abandonedCheckouts: terminal([{
     id: 'gid://shopify/AbandonedCheckout/123', name: '#CHECKOUT-1',
     createdAt: '2026-10-31T10:00:00Z', updatedAt: '2026-10-31T10:05:00Z', completedAt: null,
-    subtotalPriceSet: amount('100.00'), totalDiscountsSet: amount('10.00'),
+    subtotalPriceSet: amount('100.00'), totalDiscountSet: amount('10.00'), // AbandonedCheckout spells it singular
+    shippingAddress: { countryCodeV2: 'IT' },
     totalTaxSet: amount('9.00'), totalDutiesSet: amount('2.00'),
     totalPriceSet: amount('101.00'), taxesIncluded: false,
     lineItems: terminal([{ id: 'line-1', title: 'Historical product', variantTitle: 'Old size', sku: 'OLD-SKU',
@@ -183,6 +184,7 @@ test('checkout acquisition preserves source lifecycle, financials and historical
   assert.equal(payload.tax_amount, 9);
   assert.equal(payload.duties_amount, 2);
   assert.equal(payload.shipping_amount, null);
+  assert.equal(payload.ship_country, 'IT');
   assert.equal(payload.line_items[0].sku, 'OLD-SKU');
   assert.equal(payload.line_items[0].original_total, 100);
   assert.equal(payload.line_items[0].discounted_total, 90);

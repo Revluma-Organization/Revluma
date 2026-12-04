@@ -236,3 +236,25 @@ Alternatives rejected:
 - counting partial matches toward detection, which would let a generic "conversion is low" finding claim every traffic leak;
 - treating unassessable findings as false positives, which would punish coverage we have not built ground truth for yet;
 - storing per-customer or per-page evidence in the ledger, which conflicts with a public repository and data minimisation.
+
+## REV-DEC-0037 — Order money has one definition, read from fields Shopify actually has
+
+2026-12-04. Phase 1 of the revenue-leak program (data foundations, part A). Shipping, tax and duties were empty on every order, and the stored discount percentage was wrong on every discounted order.
+
+Causes:
+- The per-order enrichment query selected `Order.totalDutiesSet`. That field exists only on `AbandonedCheckout`; `Order` has `originalTotalDutiesSet` and `currentTotalDutiesSet`. Shopify rejects a whole query for one unknown field, so the query failed for every order. The failure was a warning with no sync-ledger domain, so nothing showed it.
+- `discount_pct` was `discount / subtotal`, but Shopify's subtotal is already after discounts: $40 off $100 was stored as 66.7%.
+- The checkout sync read `totalDiscountsSet` (the `Order` spelling) while querying `totalDiscountSet` (the `AbandonedCheckout` spelling), so every checkout discount was null.
+
+Decisions:
+1. **One module defines the money.** `Backend/src/services/orderMoney.js` states what each stored amount means and maps both the sync (Admin GraphQL) and order webhooks (REST) through the same function. Pinned by tests: subtotal is after discounts; `discount_pct` is the merchandise discount over the pre-discount merchandise price (line allocations; shipping discounts excluded); shipping is the shipping lines' discounted price; net revenue is gross minus refunded.
+2. **The order sync selects the money fields itself.** Previously a separate per-order query fetched them. The sync now fails loudly on a bad field, and every sync backfills history, because it re-reads all orders.
+3. **Field tiers instead of silent loss.** The ship-to address is protected customer data. A query that Shopify rejects for a field is retried one tier down: full, then without address, then base. The rejection is logged as an error and recorded by the audit. Missing access can never stop the order sync.
+4. **Every selected field is checked against the Admin schema in CI** (`shopifyQueryFields.test.js`, with field lists from generated schema types).
+5. **Stored net is the lower of `currentTotalPriceSet` and gross minus refunded.** A refund without a return does not lower `currentTotalPriceSet`. With this rule the sync and webhook paths agree.
+6. **Daily Admin audit.** Each day, an evenly spread sample of 10 orders from the last 90 days is re-read from Shopify and compared, to the cent, with what was stored. Shopify's own identity (subtotal + shipping + tax + duties + tip = total) is also checked, so a wrong mapping cannot pass by agreeing with itself. Results are written to `order_money_audits` (exit gates 1.1–1.2).
+
+Alternatives rejected:
+- fixing only the enrichment query: it costs one API call per order, and a failure stays isolated and invisible;
+- a separate `order_shipping_lines` table: a JSON column on `orders` holds method and price without another join for a 1–2-row list;
+- computing `discount_pct` against `subtotal + discount` everywhere: on Shopify that counts a free-shipping code as a merchandise discount.

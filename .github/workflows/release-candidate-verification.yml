@@ -94,7 +94,8 @@ jobs:
             prisma/migrations/20261211000000_funnel_intelligence/migration.sql \
             prisma/migrations/20261212000000_findings_cleared_status/migration.sql \
             prisma/migrations/20261213000000_leak_precision_ledger/migration.sql \
-            prisma/migrations/20261214000000_abandoned_cart_identity/migration.sql
+            prisma/migrations/20261214000000_abandoned_cart_identity/migration.sql \
+            prisma/migrations/20261215000000_order_money_foundations/migration.sql
           do
             echo "applying $migration"
             psql -h 127.0.0.1 -U postgres -d revluma_rc -v ON_ERROR_STOP=1 -f "$migration"
