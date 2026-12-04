@@ -1350,3 +1350,21 @@ at 390px (`scrollWidth === clientWidth`), including the expanded five-row
 state. Summary card transitions collapse to ~0s under `prefers-reduced-motion`.
 
 2089 tests across 111 files; build clean; lint unchanged.
+
+---
+
+# Stage 8k — Sync telemetry removed
+
+The **Sync telemetry** disclosure sat at the very bottom of the Command Center,
+below the activity band, and scrolled past the end of the visible page. It was
+sync plumbing — the same category the merchant surface has been shedding since
+Stage 8h — and it is now gone, along with the trailing footer line that
+repeated "Figures reflect the last successful synchronization only. Signed in
+as …".
+
+The page now ends at **Signals & recorded activity**. Nothing follows it.
+
+`SyncTelemetryCard` and its resolver stay in the repo (still unit-tested) but
+are unmounted, matching how the source-freshness card was retired: deleting the
+module would throw away working coverage logic the moment a support surface
+needs it.
