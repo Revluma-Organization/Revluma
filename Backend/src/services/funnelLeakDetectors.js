@@ -92,6 +92,12 @@ function buildEstimate({ affectedCount, affectedUnit, comparison, downstreamRate
   if (!comparison || !Number.isFinite(comparison.diff_low) || comparison.diff_low <= 0) return null;
   const ordersLow = affectedCount * comparison.diff_low * downstreamRate;
   const ordersPoint = affectedCount * comparison.diff * downstreamRate;
+  // Upper end of the same 95% interval (contract v2 money.high). A gap can
+  // never exceed the comparison rate itself.
+  const gapHigh = Number.isFinite(comparison.diff_high)
+    ? Math.min(Math.max(comparison.diff_high, comparison.diff), comparison.reference_rate)
+    : comparison.diff;
+  const ordersHigh = affectedCount * Math.max(gapHigh, comparison.diff) * downstreamRate;
   const estimate = {
     estimateLabel: 'estimate',
     estimateMethod: ESTIMATE_METHOD,
@@ -105,9 +111,11 @@ function buildEstimate({ affectedCount, affectedUnit, comparison, downstreamRate
     affectedRate: round(comparison.test_rate, 5),
     rateGapLow: round(comparison.diff_low, 5),
     rateGap: round(comparison.diff, 5),
+    rateGapHigh: round(Math.max(gapHigh, comparison.diff), 5),
     downstreamRate: round(downstreamRate, 5),
     estimatedOrdersLow: round(ordersLow, 1),
     estimatedOrders: round(ordersPoint, 1),
+    estimatedOrdersHigh: round(ordersHigh, 1),
   };
   if (aov && Number.isFinite(aov.value) && aov.value > 0 && typeof aov.currency === 'string') {
     estimate.averageOrderValue = round(aov.value, 2);
@@ -115,6 +123,7 @@ function buildEstimate({ affectedCount, affectedUnit, comparison, downstreamRate
     estimate.aovOrdersCount = aov.ordersCount;
     estimate.estimatedValueLow = round(ordersLow * aov.value, 2);
     estimate.estimatedValue = round(ordersPoint * aov.value, 2);
+    estimate.estimatedValueHigh = round(ordersHigh * aov.value, 2);
   }
   return estimate;
 }
@@ -401,6 +410,9 @@ function detectPaymentFailures({ scope, transactions, pixel, window, aov, observ
       ordersWithPaymentAttempt: tx?.ordersWithPaymentAttempt ?? null, ordersWithFailedPayment: tx?.ordersWithFailure ?? null,
       failedPaymentAttempts: tx?.failedAttempts ?? null, topGateways: gateways.slice(0, 5), topErrorCodes: (tx?.topErrorCodes || []).slice(0, 5),
       checkoutsWithPaymentAlert: pixel?.withPaymentAlert ?? null, checkoutsWithPaymentAlertCompleted: pixel?.withPaymentAlertCompleted ?? null,
+      // Comparison arm and test statistic so contract v2 recomputes the interval.
+      ...(comparison ? { checkoutsWithoutPaymentAlert: pixel.withoutPaymentAlert, checkoutsWithoutPaymentAlertCompleted: pixel.withoutPaymentAlertCompleted,
+        zScore: round(comparison.z, 2) } : {}),
       ...(estimate || {}),
     },
     { label: 'Review payment settings', route: '/dashboard/rev-intell',
@@ -460,6 +472,9 @@ function detectZeroResultSearches({ scope, searches, visitors, topQueries = [], 
       verified: true, complete: true, source: 'web_pixel', storeId: scope.storeId, observed_at: observedAt, ...windowEvidence(window),
       searchesCount: searches.total, zeroResultSearchesCount: searches.zeroResult, zeroResultSharePct: pct(share),
       topZeroResultQueries: topQueries.slice(0, 10),
+      // Comparison arms and test statistic so contract v2 recomputes the interval.
+      ...(comparison ? { visitorsWithResults: visitors.withResults, visitorsWithResultsPurchased: visitors.withResultsPurchased,
+        visitorsZeroResult: visitors.zeroResult, visitorsZeroResultPurchased: visitors.zeroResultPurchased, zScore: round(comparison.z, 2) } : {}),
       ...(estimate || {}),
     },
     { label: 'Fix searches that find nothing', route: '/dashboard/rev-intell',

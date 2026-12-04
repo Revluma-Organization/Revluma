@@ -6,6 +6,7 @@
  * No finding is emitted for missing, stale, failed, or insufficient evidence.
  */
 const { narrativeGuardrailErrors } = require('./revClaimGuardrails');
+const { buildContract } = require('./findingContractV2');
 
 const TYPES = Object.freeze({
   INTEGRATION_FAILURE: 'integration_failure',
@@ -61,7 +62,7 @@ const evidenceReady = (evidence, minCount = 1) =>
 const finding = (type, scope, severity, title, description, evidence, action) => {
   const unsafe = narrativeGuardrailErrors(`${title} ${description} ${action?.guidance || ''}`);
   if (unsafe.length) throw new Error(`Unsafe finding language: ${unsafe.join(', ')}`);
-  return {
+  const item = {
     type, scope, severity, title, description, evidence,
     evaluation_state: EVALUATION_STATES.VERIFIED,
     action: action ? { ...action, action_state: 'recommended', executed: false,
@@ -70,6 +71,10 @@ const finding = (type, scope, severity, title, description, evidence, action) =>
     lifecycle: 'open', detected_at: new Date().toISOString(),
     dedupe_key: [type, scope.storeId, scope.segment || 'all', evidence.currentStart || 'current', evidence.currentEnd || 'current'].join(':'),
   };
+  // Finding contract v2: money range + method, or an explicit non-money type,
+  // with certainty, confidence, overlap group and verification plan.
+  item.contract = buildContract(item);
+  return item;
 };
 
 function detectIntegrationFailure({ scope, store, now = new Date(), maxSyncAgeMinutes = 120 }) {

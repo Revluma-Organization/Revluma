@@ -78,6 +78,10 @@ const EVIDENCE_KEYS = Object.freeze([
   'estimateLabel', 'estimateMethod', 'estimateFormula', 'estimateWindowDays', 'affectedCount', 'affectedUnit',
   'comparisonRate', 'affectedRate', 'rateGapLow', 'rateGap', 'downstreamRate', 'estimatedOrdersLow', 'estimatedOrders',
   'averageOrderValue', 'aovOrdersCount', 'estimatedValueLow', 'estimatedValue',
+  // Finding contract v2 (upper end of the same 95% interval).
+  'rateGapHigh', 'estimatedOrdersHigh', 'estimatedValueHigh',
+  'checkoutsWithoutPaymentAlert', 'checkoutsWithoutPaymentAlertCompleted',
+  'visitorsWithResults', 'visitorsWithResultsPurchased', 'visitorsZeroResult', 'visitorsZeroResultPurchased',
 ]);
 
 const validDate = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -93,6 +97,8 @@ function estimateValid(evidence) {
     if (!finite(evidence.estimatedValueLow) || evidence.estimatedValueLow < 0) return false;
     if (typeof evidence.currency !== 'string' || !/^[A-Z]{3}$/.test(evidence.currency)) return false;
     if (!finite(evidence.averageOrderValue) || evidence.averageOrderValue <= 0) return false;
+    if (evidence.estimatedValueHigh !== undefined &&
+        (!finite(evidence.estimatedValueHigh) || evidence.estimatedValueHigh < evidence.estimatedValueLow)) return false;
   }
   return true;
 }

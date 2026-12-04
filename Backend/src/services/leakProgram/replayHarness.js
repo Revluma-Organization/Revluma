@@ -30,6 +30,7 @@ const {
   PROBE_SET_VERSION, KINDS, CERTAINTY, KNOWN_FINDING_TYPES, listProbes,
 } = require('./groundTruthProbes');
 const { STATISTICAL_FUNNEL_TYPES } = require('../funnelLeakDetectors');
+const { TYPE_PROFILES, contractOf, validateContract, moneyAtRisk } = require('../findingContractV2');
 const { summarize: summarizeFeedback } = require('../findingAccuracyService');
 
 const MODES = Object.freeze({ EVALUATE: 'evaluate', RECORDED: 'recorded' });
@@ -186,12 +187,21 @@ async function runProbes(db, { storeId, asOf, probes = listProbes(), savepoints 
   return results;
 }
 
+/** Certainty class from finding contract v2 (single source of truth). */
 function certaintyOf(type) {
+  if (Object.prototype.hasOwnProperty.call(TYPE_PROFILES, type)) return TYPE_PROFILES[type].certainty;
   return STATISTICAL_FUNNEL_TYPES.includes(type) ? CERTAINTY.STATISTICAL : CERTAINTY.DETERMINISTIC;
 }
 
-/** The money a finding states, when it states one. Pure. */
-function findingMoney(evidence) {
+/**
+ * The money a finding states, when it states one. Pure. Contract v2 money
+ * first (headline = low); legacy evidence keys for findings recorded before v2.
+ */
+function findingMoney(evidence, contract = null) {
+  const money = contract && contract.finding_kind === 'money' ? contract.money : null;
+  if (money && Number.isFinite(money.likely) && typeof money.currency === 'string') {
+    return { low: money.low, likely: money.likely, high: money.high, currency: money.currency, method_id: money.method_id };
+  }
   const e = evidence && typeof evidence === 'object' ? evidence : {};
   const currency = typeof e.currency === 'string' && e.currency.length === 3 ? e.currency : null;
   if (!currency) return null;
@@ -215,7 +225,7 @@ function normalizeFinding(finding) {
     title: typeof finding.title === 'string' ? finding.title.slice(0, 200) : null,
     certainty: certaintyOf(finding.type),
     evidence,
-    money: findingMoney(evidence),
+    money: findingMoney(evidence, finding.contract || contractOf({ ...finding, evidence })),
   };
 }
 
@@ -328,7 +338,9 @@ function scoreReplay({ probeResults, findings, probes = listProbes() }) {
     leak_probes: leakResults.length,
     present_leaks: groundTruth.length,
     absent_leaks: count(leakResults, (r) => r.status === PROBE_STATUS.ABSENT),
-    insufficient_probes: count(results, (r) => r.status === PROBE_STATUS.INSUFFICIENT),
+    // Leak probes only; integrity probes are counted apart (Phase 1 deferral).
+    insufficient_probes: count(leakResults, (r) => r.status === PROBE_STATUS.INSUFFICIENT),
+    insufficient_integrity_probes: count(results, (r) => r.kind === KINDS.DATA_INTEGRITY && r.status === PROBE_STATUS.INSUFFICIENT),
     failed_probes: count(results, (r) => r.status === PROBE_STATUS.ERROR),
     detected_full: full,
     detected_partial: partial,
@@ -443,6 +455,25 @@ async function readSnapshot(db, { store, asOf, mode, probes, evaluate, savepoint
 }
 
 /**
+ * Finding contract v2 coverage for the replayed findings (gate 2.1) plus the
+ * deduplicated money at risk (gate 2.2). Pure.
+ */
+function summarizeContracts(findings) {
+  const list = Array.isArray(findings) ? findings.filter(Boolean) : [];
+  let money = 0; let nonMoney = 0; let invalid = 0; let missing = 0;
+  const withContracts = list.map((finding) => {
+    const contract = finding.contract || contractOf(finding);
+    if (!contract) { missing += 1; return finding; }
+    if (validateContract(contract, finding.type).length) invalid += 1;
+    else if (contract.finding_kind === 'money') money += 1;
+    else nonMoney += 1;
+    return { ...finding, contract };
+  });
+  const aggregate = moneyAtRisk(withContracts);
+  return { findings: list.length, money, non_money: nonMoney, invalid, missing, money_at_risk: aggregate.stores };
+}
+
+/**
  * Replay view of the per-detector data contracts: counts by state and, for each
  * detector that could not assess, its first reasons. null when not evaluated
  * (recorded mode).
@@ -510,7 +541,8 @@ async function runReplay(prisma, {
     const fidelity = now().getTime() - instant.getTime() > CURRENT_STATE_SKEW_MS
       ? 'current_state_tables_read_now' : 'as_of_now';
     const summary = { ...scored.summary, mode, as_of: instant.toISOString(), fidelity, transaction: snapshot.transactionMode,
-      detector_assessments: summarizeDetectorAssessments(snapshot.assessments) };
+      detector_assessments: summarizeDetectorAssessments(snapshot.assessments),
+      contract_v2: summarizeContracts(snapshot.findings) };
     const ledger = buildLedgerRows({ storeId: store.id, scored, feedbackRows: snapshot.feedbackRows, probes });
 
     stage = 'persist';
@@ -578,6 +610,7 @@ module.exports = {
   runProbes,
   scoreReplay,
   summarizeDetectorAssessments,
+  summarizeContracts,
   buildLedgerRows,
   normalizeProbeRow,
   normalizeFinding,

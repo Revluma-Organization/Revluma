@@ -45,6 +45,7 @@ function qualifiedSessionsFor(rows, coveredDays, rawSessions) {
 }
 const { assessDetectors, summarizeAssessments } = require('./leakProgram/detectorContracts');
 const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
+const { attachContracts } = require('./findingContractV2');
 
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
 
@@ -52,6 +53,7 @@ const DAY = 86400000;
 const { evaluateFunnelFindings, loadDisabledTypes } = require('./funnelEvidenceService');
 const STALE_THRESHOLD_MS = 48 * 3600_000;
 const UNFULFILLED_AGE_HOURS = 48;
+const UNFULFILLED_LOOKBACK_DAYS = 60;
 const EXCLUDED_RECOVERY_STATUSES = new Set(['cancelled', 'canceled', 'voided', 'deleted']);
 const UNFULFILLED_STATUSES = new Set(['UNFULFILLED', 'PARTIALLY_FULFILLED', 'IN_PROGRESS', 'ON_HOLD']);
 
@@ -1167,15 +1169,32 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     contractContext.samples.orders_previous = previous.length;
     contractContext.facts.single_currency_orders = sameCurrency(liveOrders).length <= 1;
 
-    // Fulfillment backlog check (non-cancelled live orders older than 48h still unfulfilled)
+    // Fulfillment backlog check: live orders from the last 60 days placed more
+    // than 48h ago that are still unfulfilled. Contract v2 money is their
+    // recorded order value (same definition as the ground-truth probe).
     const fulfillSync = domainByKey.get('fulfillments') ? domainFreshness(domainByKey.get('fulfillments'), now) : null;
     if (fulfillSync && fulfillSync.state === 'fresh') {
       const backlogCutoff = now.getTime() - UNFULFILLED_AGE_HOURS * 3600_000;
-      const agedUnfulfilled = liveOrders.filter(
-        o => UNFULFILLED_STATUSES.has(String(o.display_fulfillment_status || '').toUpperCase()) &&
-          o.ordered_at.getTime() <= backlogCutoff
+      const backlogSince = now.getTime() - UNFULFILLED_LOOKBACK_DAYS * DAY;
+      const backlogRows = await prisma.orders.findMany({
+        where: {
+          store_id: store.id,
+          ordered_at: { gte: new Date(backlogSince), lte: new Date(backlogCutoff) },
+          // Shopify GraphQL stores the enum upper-case; REST webhooks lower-case.
+          display_fulfillment_status: { in: [...UNFULFILLED_STATUSES].flatMap(v => [v, v.toLowerCase()]) },
+        },
+        select: { total: true, currency: true, ordered_at: true, recovery_status: true, display_fulfillment_status: true, test_flag: true, cancel_reason: true },
+      }).catch(() => null);
+      const agedUnfulfilled = (Array.isArray(backlogRows) ? backlogRows : liveOrders).filter(o =>
+        o && o.ordered_at instanceof Date &&
+        o.ordered_at.getTime() >= backlogSince && o.ordered_at.getTime() <= backlogCutoff &&
+        UNFULFILLED_STATUSES.has(String(o.display_fulfillment_status || '').toUpperCase()) &&
+        !EXCLUDED_RECOVERY_STATUSES.has(String(o.recovery_status || '').toLowerCase()) &&
+        o.test_flag !== true && !o.cancel_reason
       );
       if (agedUnfulfilled.length > 0) {
+        const backlogCurrencies = sameCurrency(agedUnfulfilled);
+        const backlogValue = agedUnfulfilled.reduce((sum, o) => sum + Math.max(0, safeNumber(o.total)), 0);
         storeCandidates.push(detectUnfulfilledOrdersBacklog({
           scope,
           evidence: {
@@ -1185,6 +1204,10 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
             storeId: store.id,
             unfulfilledOrdersCount: agedUnfulfilled.length,
             ageThresholdHours: UNFULFILLED_AGE_HOURS,
+            lookbackDays: UNFULFILLED_LOOKBACK_DAYS,
+            ...(backlogCurrencies.length === 1 && Number.isFinite(backlogValue)
+              ? { unfulfilledOrdersValue: Number(backlogValue.toFixed(2)), currency: backlogCurrencies[0] }
+              : {}),
             observed_at: observedAtIso,
           },
         }));
@@ -1345,7 +1368,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     }
   }
 
-  const findings = prioritizeFindings(candidates);
+  // Finding contract v2 for the whole pass (cause links see every finding of
+  // the same store).
+  const findings = attachContracts(prioritizeFindings(candidates));
   // Never clear a condition that this same pass reported.
   const reported = new Set(findings.map(item => item?.dedupe_key).filter(Boolean));
   const detectorTypes = [...new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES])];

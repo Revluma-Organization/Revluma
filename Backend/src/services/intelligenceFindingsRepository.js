@@ -1,5 +1,6 @@
 'use strict';
 const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
+const { buildContract, validateContract, mergeRecurrence, contractOf, moneyAtRisk } = require('./findingContractV2');
 const allowedStatuses = new Set(['acknowledged', 'resolved', 'dismissed']);
 const allowedTypes = new Set([
   'integration_failure',
@@ -35,16 +36,29 @@ async function persistVerifiedFindings(prisma, organizationId, findings) {
       select: { id: true },
     });
     if (!store) continue;
+    // Finding contract v2 travels inside the evidence JSON (no schema
+    // change). A finding whose contract does not validate is not persisted:
+    // every stored finding states money with a method, or is typed non-money.
+    const contract = candidate.contract || buildContract(candidate);
+    if (!contract || validateContract(contract, candidate.type).length) continue;
+    const existing = typeof prisma.intelligence_findings.findUnique === 'function'
+      ? await prisma.intelligence_findings.findUnique({
+          where: { organization_id_dedupe_key: { organization_id: organizationId, dedupe_key: candidate.dedupe_key } },
+          select: { evidence: true },
+        }).catch(() => null)
+      : null;
+    const previous = existing?.evidence && typeof existing.evidence === 'object' ? existing.evidence.contract_v2 : null;
+    const evidence = { ...candidate.evidence, contract_v2: { ...contract, recurrence: mergeRecurrence(previous?.recurrence, contract.recurrence) } };
     await prisma.intelligence_findings.upsert({
       where: { organization_id_dedupe_key: { organization_id: organizationId, dedupe_key: candidate.dedupe_key } },
       create: {
         organization_id: organizationId, store_id: store.id, type: candidate.type,
         severity: candidate.severity, title: candidate.title, description: candidate.description,
-        evidence: candidate.evidence, action: candidate.action || undefined,
+        evidence, action: candidate.action || undefined,
         dedupe_key: candidate.dedupe_key,
       },
       update: { severity: candidate.severity, title: candidate.title, description: candidate.description,
-        evidence: candidate.evidence, action: candidate.action || null, updated_at: new Date() },
+        evidence, action: candidate.action || null, updated_at: new Date() },
     });
     // A condition that was cleared and is observed again is a new occurrence:
     // reopen it. Merchant decisions (resolved, dismissed) are never reopened.
@@ -99,13 +113,66 @@ async function listFindings(prisma, organizationId, { status = 'open', limit = 2
   const where = { organization_id: organizationId };
   if (status === 'active') where.status = { in: ['open', 'acknowledged'] };
   else if (status !== 'all') where.status = status;
-  return prisma.intelligence_findings.findMany({
+  const rows = await prisma.intelligence_findings.findMany({
     where, orderBy: [{ detected_at: 'desc' }], take: Math.min(Math.max(Number(limit) || 25, 1), 100),
     select: { id: true, store_id: true, type: true, severity: true, status: true,
       title: true, description: true, evidence: true, action: true, detected_at: true,
       dedupe_key: true, updated_at: true,
       acknowledged_at: true, resolved_at: true, dismissed_at: true, cleared_at: true },
   });
+  // Rows written before contract v2 get a derived contract on read, so every
+  // listed finding carries one.
+  return (rows || []).map(row => (row && typeof row === 'object' ? { ...row, contract: contractOf(row) } : row));
+}
+
+/**
+ * Deduplicated money at risk for the organization's active findings, per
+ * store and currency (finding contract v2, overlap groups never double count).
+ */
+async function getMoneyAtRisk(prisma, organizationId, { storeId = null } = {}) {
+  const where = { organization_id: organizationId, status: { in: ['open', 'acknowledged'] } };
+  if (uuid(storeId)) where.store_id = storeId;
+  const rows = await prisma.intelligence_findings.findMany({
+    where, take: 2000, orderBy: [{ detected_at: 'desc' }],
+    select: { id: true, store_id: true, type: true, status: true, evidence: true, dedupe_key: true },
+  });
+  return moneyAtRisk(rows || []);
+}
+
+/**
+ * Write the v2 contract into the evidence of active findings stored before
+ * contract v2 existed, or whose stored contract no longer validates
+ * (idempotent; rows that already carry a valid contract are left alone).
+ * Pages through every active row by id. Returns the number of rows updated.
+ */
+async function backfillFindingContracts(prisma, { pageSize = 500, maxPages = 40 } = {}) {
+  if (!prisma?.intelligence_findings || typeof prisma.intelligence_findings.findMany !== 'function') return 0;
+  let updated = 0;
+  let lastId = null;
+  for (let page = 0; page < maxPages; page++) {
+    const where = { status: { in: ['open', 'acknowledged'] } };
+    if (lastId) where.id = { gt: lastId };
+    const rows = await prisma.intelligence_findings.findMany({
+      where, take: pageSize, orderBy: [{ id: 'asc' }],
+      select: { id: true, type: true, evidence: true, action: true, updated_at: true },
+    });
+    for (const row of rows || []) {
+      const evidence = row?.evidence && typeof row.evidence === 'object' && !Array.isArray(row.evidence) ? row.evidence : null;
+      if (!evidence || !allowedTypes.has(row.type)) continue;
+      if (evidence.contract_v2 && validateContract(evidence.contract_v2, row.type).length === 0) continue;
+      const contract = buildContract(row);
+      if (!contract || validateContract(contract, row.type).length) continue;
+      // Optimistic guard: only write when the row has not changed since read.
+      const result = await prisma.intelligence_findings.updateMany({
+        where: { id: row.id, updated_at: row.updated_at },
+        data: { evidence: { ...evidence, contract_v2: contract } },
+      });
+      updated += Number(result?.count) || 0;
+    }
+    if (!rows || rows.length < pageSize) break;
+    lastId = rows[rows.length - 1].id;
+  }
+  return updated;
 }
 async function changeFindingStatus(prisma, organizationId, id, status) {
   if (!uuid(id) || !allowedStatuses.has(status)) return { invalid: true };
@@ -120,4 +187,4 @@ async function changeFindingStatus(prisma, organizationId, id, status) {
   });
   return { changed: result.count === 1 };
 }
-module.exports = { persistVerifiedFindings, clearUnobservedFindings, listFindings, changeFindingStatus };
+module.exports = { persistVerifiedFindings, clearUnobservedFindings, listFindings, changeFindingStatus, getMoneyAtRisk, backfillFindingContracts };
