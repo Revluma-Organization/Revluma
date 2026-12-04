@@ -51,53 +51,47 @@ afterEach(() => {
 });
 
 describe("Command Center — Premium Hybrid Redesign V1", () => {
-  it("renders the workspace hierarchy: title row -> health + leak panels -> Today's Priorities -> Operational Briefing", async () => {
+  it("renders the workspace hierarchy: title -> status -> KPI strip -> Today's Priorities -> activity", async () => {
     const { container } = await renderOverview(ccPriorityFixture());
 
+    // Stage 8 rebuild: the page follows the dashboard-design skill's Status
+    // board layout (questions answered in order: broken? → how much? → what
+    // first? → what happened?). The user's queue decisions are unchanged:
+    // the design's table with #, Finding, Category, Severity, Detected,
+    // Actions is still the work surface.
     const welcome = screen.getByRole("heading", { name: "Operational overview", level: 1 });
-    const health = screen.getByRole("heading", { name: "Store health & order pulse" });
-    const leak = screen.getByRole("heading", { name: "Leak & risk breakdown" });
+    const status = document.getElementById("store-status-label") as HTMLElement;
+    const kpis = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
-    const briefing = screen.getByRole("heading", {
-      name: "There are developments in your store that deserve closer attention.",
-      level: 2,
-    });
-    const supporting = screen.getByRole("heading", { name: "Supporting intelligence", level: 2 });
+    const pulse = document.getElementById("pulse-heading") as HTMLElement;
+    const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
 
-    expect(welcome.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(health.compareDocumentPosition(leak) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(leak.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(priorities.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(status).toBeTruthy();
+    expect(welcome.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(status.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(kpis.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(priorities.compareDocumentPosition(pulse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pulse.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // The briefing digest carries the evidence and health panels; the
-    // supporting-intelligence panel then follows it down the same right rail.
-    const evidenceHeading = screen.getByRole("heading", { name: "Evidence & data coverage", level: 3 });
-    const healthHeading = screen.getByRole("heading", { name: "Operational data health", level: 3 });
-    expect(briefing.compareDocumentPosition(evidenceHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(evidenceHeading.compareDocumentPosition(healthHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(healthHeading.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    // Drive reference rail layout marker present; the digest holds no tables —
-    // the queue table and the signals table are the page's only tables.
-    const briefingLayout = container.querySelector('[data-briefing-layout="rail"]') as HTMLElement;
-    expect(briefingLayout).toBeTruthy();
-    expect(briefingLayout.querySelectorAll("table")).toHaveLength(0);
-    expect(container.querySelectorAll("table")).toHaveLength(2);
+    // The queue is still the design's table, with its four-column contract.
+    const table = container.querySelector("#priority-finding table");
+    expect(table).toBeTruthy();
+    expect(within(table as HTMLElement).getByRole("columnheader", { name: "Severity" })).toBeInTheDocument();
+    expect(within(table as HTMLElement).getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
   });
 
   it("renders the overview header with merchant name, store identity, sync time, and working Refresh", async () => {
     await renderOverview(ccFixture());
 
-    // The design merges the old welcome block into the page header: a display
-    // headline plus a greeting summary, then the store's synchronization line.
+    // Stage 8: the greeting lives in the queue's empty state, not the header.
+    // What must survive is the identity and the freshness facts: the store
+    // domain as the page's eyebrow, and the last successful sync as the
+    // status banner's timestamp (previously "Last synchronized: …").
     expect(
       screen.getByRole("heading", { name: "Operational overview", level: 1 }),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/^Good (morning|afternoon|evening), Ada/),
-    ).toBeInTheDocument();
     expect(screen.getAllByText("revluma-test-store-v1.myshopify.com").length).toBeGreaterThan(0);
-    expect(screen.getByText(/^Last synchronized:/)).toBeInTheDocument();
+    expect(screen.getByText(/^Synced /)).toBeInTheDocument();
 
     const refreshBtn = screen.getByRole("button", { name: "Refresh briefing" });
     fireEvent.click(refreshBtn);

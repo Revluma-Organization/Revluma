@@ -162,6 +162,63 @@ export const palette = {
 } as const;
 
 /**
+ * `pulse` — the Stage 8 working layer (see MASTER Stage 8 addendum).
+ *
+ * Why it exists: the Drive reference set `dc.surface` to a hairline border plus
+ * a shadowless white card on *every* panel, which made eleven equal-weight
+ * boxes. The dashboard-design skill's critique of that shape is exact — "a
+ * screen that shows everything with equal weight passes step 1 and fails step
+ * 2": the eye needs somewhere to land.
+ *
+ * So this layer keeps the same colour roles but changes their *weight*:
+ *
+ * - one elevation only (`pulse.raised`) and it is reserved for the panels the
+ *   reader must work in; everything else rides the canvas as a `pulse.band` or
+ *   a bare `pulse.rule` divider;
+ * - two type steps instead of five (`pulse.numeral`, `pulse.stat`);
+ * - 14px remains the base (the skill's density consensus), with 13px for
+ *   dense table sub-lines;
+ * - muted text must clear 4.5:1 on both `surface` and `surface-lowest`.
+ */
+export const pulse = {
+  /** Page canvas: the quiet neutral the cards sit on, wider than the card grid. */
+  page: "mx-auto w-full min-w-0 max-w-[1440px] space-y-4 overflow-x-clip pb-16",
+  /** Working surface — the only element allowed a shadow, and only two panels use it. */
+  raised:
+    "min-w-0 rounded-lg border border-dc-outline-variant bg-dc-surface-lowest shadow-[0_1px_2px_rgb(0_0_0_/_0.04),0_1px_1px_rgb(0_0_0_/_0.02)]",
+  /** Reporting surface — a bordered panel with no shadow (the default). */
+  flat: "min-w-0 rounded-lg border border-dc-outline-variant bg-dc-surface-lowest",
+  /** Grouping band — no border, no shadow; a fill only. */
+  band: "min-w-0 rounded-lg bg-dc-surface-low",
+  /** Section head: label + optional control, one line, hairline beneath. */
+  head: "flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-dc-surface-high px-4 sm:px-5",
+  /** The page's single largest type step (headline figure). */
+  numeral:
+    "font-display text-[34px] font-semibold leading-none tracking-[-0.035em] tabular-nums text-dc-on-surface",
+  /** Secondary figures (KPI tile values). */
+  stat: "font-display text-[21px] font-semibold leading-none tracking-[-0.025em] tabular-nums text-dc-on-surface",
+  /** One- or two-word baseline that sits beside a figure. */
+  baseline: "text-[11.5px] leading-4 tabular-nums text-dc-on-surface-variant",
+  /** Eyebrow / column label. */
+  eyebrow:
+    "text-[10.5px] font-semibold uppercase leading-4 tracking-[0.08em] text-dc-on-surface-variant",
+  /** Dense row cell copy (13px is accepted for dense tables per the skill). */
+  cell: "text-[12.5px] leading-5 text-dc-on-surface",
+  /** Secondary row copy. */
+  cellMuted: "text-[12px] leading-5 text-dc-on-surface-variant",
+  /** Hairline used to divide rows without a full card. */
+  rule: "border-dc-surface-high",
+  /** Selected entity: soft tint + inset ring (never an underline or left edge). */
+  selected: "rounded-md bg-dc-primary/[0.06] ring-1 ring-inset ring-dc-primary/20",
+  /**
+   * Attention treatment. Reserved for what the reader must act on — never for
+   * "good news", never decorative.
+   */
+  attention:
+    "rounded-md border border-dc-warning-container bg-dc-warning-container/50 text-dc-on-warning-container",
+} as const;
+
+/**
  * Drive reference role set ("Modern SaaS UI Redesign", light/dark pair).
  *
  * The design asset ships a Material 3 token table: primary/secondary/tertiary

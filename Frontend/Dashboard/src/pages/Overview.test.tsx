@@ -104,30 +104,33 @@ describe("Task 216 Command Center", () => {
     }
   });
 
-  it("orders the overview title, health, queue, coverage, briefing and activity as the design specifies", async () => {
+  it("orders the page as the status board specifies: state, scale, work, then depth", async () => {
     await renderPage(fixture());
-    // Design layout: title row → health & pulse / leak breakdown → priority queue
-    // → evidence coverage + sync telemetry → briefing digest → signals.
+    // Stage 8 hierarchy, chosen with the dashboard-design skill's
+    // layout-ideas reference (Status board + List and detail):
+    //   title → status banner → KPI strip → queue/detail rail → activity.
+    // The previous assertion pinned the old report layout (health + leak +
+    // coverage + telemetry as separate equal-weight cards); that layout was
+    // replaced because it printed eleven same-weight panels and answered no
+    // single question first.
     const title = screen.getByRole("heading", { name: "Operational overview", level: 1 });
-    const health = screen.getByRole("heading", { name: "Store health & order pulse" });
-    const leak = screen.getByRole("heading", { name: "Leak & risk breakdown" });
+    const banner = document.getElementById("store-status-label")!;
+    const scale = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
-    const coverage = screen.getByRole("heading", { name: "Evidence coverage" });
-    const telemetry = screen.getByRole("heading", { name: "Sync telemetry" });
-    const briefing = screen.getByRole("heading", { name: "Your latest synchronized business picture", level: 2 });
-    const supporting = screen.getByRole("heading", { name: "Supporting intelligence", level: 2 });
-    const signals = screen.getByRole("heading", { name: "Signals & Activity", level: 2 });
-    const activity = screen.getByRole("heading", { name: "Operational activity", level: 2 });
+    const pulsePanel = document.getElementById("pulse-heading")!;
+    const coverage = screen.getByRole("heading", { name: "Source freshness" });
+    const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
+    // A disclosure heading's accessible name is the title plus its one-line
+    // summary, so screen readers get the fact without expanding it.
+    const telemetry = screen.getByRole("heading", { name: /^Sync telemetry/ });
 
-    expect(title.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(health.compareDocumentPosition(leak) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(leak.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(priorities.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(coverage.compareDocumentPosition(telemetry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(telemetry.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(briefing.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(supporting.compareDocumentPosition(signals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(signals.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(title.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(scale.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(priorities.compareDocumentPosition(pulsePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pulsePanel.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(coverage.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(activity.compareDocumentPosition(telemetry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/operational overview/i)).toBeInTheDocument();
   });
 

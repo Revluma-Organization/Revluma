@@ -81,16 +81,20 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
   it.each(WIDTHS)("%ipx: the full Command Center content is present (no information removed for the viewport)", (width) => {
     window.innerWidth = width;
     renderShell();
-    // Design composition is width-independent: every section renders at every
-    // viewport (the responsive work is purely CSS, verified separately).
+    // Composition is width-independent: every band of the Stage 8 layout
+    // renders at every viewport, and no information is conditionally removed
+    // for small screens. The Stage 7 health/leak cards were replaced by the
+    // status banner + queue, so the contract here is those bands, not the old
+    // panel titles.
     expect(screen.getByRole("heading", { name: "Operational overview" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Store health & order pulse" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Leak & risk breakdown" })).toBeInTheDocument();
+    expect(document.getElementById("store-status-label")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Evidence coverage" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Sync telemetry" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Source freshness" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Sync telemetry/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Your latest synchronized business picture" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Signals & recorded activity" })).toBeInTheDocument();
     // The store identity lives in the page header at every width.
     expect(screen.getAllByText("revluma-test-store-v1.myshopify.com").length).toBeGreaterThan(0);
   });

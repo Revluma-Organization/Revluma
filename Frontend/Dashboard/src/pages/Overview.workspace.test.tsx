@@ -6,15 +6,16 @@ import Overview from "./Overview";
 import { commandCenterFixture } from "@/components/command-center/testFixtures";
 import type { CommandCenterData } from "@/components/command-center/types";
 
-// Stage 6 — the Operational overview composition.
+// Stage 8 — the Operational overview composition.
 //
-// The design replaces the Stage 5 KPI-strip + rail grid with:
+// Replaces the Stage 6 eleven-panel report with the dashboard-design skill's
+// Status board + List-and-detail layout:
 //
-//   title row → [Store health & order pulse | Leak & risk breakdown]
-//             → Priority queue (full width)
-//             → [Evidence coverage | Sync telemetry]
-//             → briefing digest (two columns)
-//             → Signals & Activity
+//   title → status banner → KPI strip
+//         → [Priority queue (8) | pulse + evidence rail (4)]
+//         → briefing & evidence (open disclosure)
+//         → signals & recorded activity (always visible)
+//         → sync telemetry (closed disclosure)
 //
 // jsdom has no layout engine, so these assert the things the application
 // controls: render order, grid spans, single-instance anchors, and the
@@ -55,39 +56,35 @@ afterEach(() => {
 });
 
 describe("Operational overview composition (Stage 6)", () => {
-  it("leads with the title row, then health and leak panels side by side", async () => {
+  it("leads with the title, the store state, then the KPI strip", async () => {
     await renderOverview(commandCenterFixture({ signal_evaluation: evaluation }));
 
     const title = screen.getByRole("heading", { name: "Operational overview", level: 1 });
-    const health = screen.getByRole("heading", { name: "Store health & order pulse" });
-    const leak = screen.getByRole("heading", { name: "Leak & risk breakdown" });
+    const status = document.getElementById("store-status-label") as HTMLElement;
+    const strip = screen.getByRole("region", { name: "Key store indicators" });
 
-    expect(follows(title, health)).toBe(true);
-    expect(follows(health, leak)).toBe(true);
-
-    // 8/4 split at lg, both collapsing to one column below it.
-    expect(health.closest("section")?.className).toContain("lg:col-span-8");
-    expect(leak.closest("section")?.className).toContain("lg:col-span-4");
+    expect(follows(title, status)).toBe(true);
+    expect(follows(status, strip)).toBe(true);
   });
 
-  it("renders the priority queue full width beneath the summary panels", async () => {
+  it("gives the priority queue the wide column of the list-and-detail grid", async () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
     const queue = container.querySelector("#priority-finding") as HTMLElement;
     expect(queue).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Today's Priorities", level: 2 })).toBeInTheDocument();
-    // Full width: the queue is not nested in a grid column wrapper.
-    expect(queue.parentElement?.className).not.toContain("col-span");
+    // List and detail: the work surface takes 8 of 12 and is the only panel
+    // that carries elevation, so the eye lands on the queue before the rail.
+    expect(queue.className).toContain("lg:col-span-8");
+    expect(queue.className).toContain("shadow-[");
   });
 
-  it("places evidence coverage and sync telemetry side by side under the queue", async () => {
+  it("puts the derived pulse beside source freshness in the rail", async () => {
     await renderOverview(commandCenterFixture({ signal_evaluation: evaluation }));
-    const coverage = screen.getByRole("heading", { name: "Evidence coverage" }).closest("section") as HTMLElement;
-    const telemetry = screen.getByRole("heading", { name: "Sync telemetry" }).closest("section") as HTMLElement;
-    expect(coverage.className).toContain("lg:col-span-6");
-    expect(telemetry.className).toContain("lg:col-span-6");
-    expect(follows(coverage, telemetry)).toBe(true);
+    const pulse = document.getElementById("pulse-heading") as HTMLElement;
+    const freshness = screen.getByRole("heading", { name: "Source freshness", level: 2 });
+    expect(follows(pulse, freshness)).toBe(true);
   });
 
   it("keeps the briefing digest and supporting intelligence in one final block", async () => {
@@ -103,6 +100,11 @@ describe("Operational overview composition (Stage 6)", () => {
 
     expect(follows(briefing, supporting)).toBe(true);
     expect(follows(supporting, activity)).toBe(true);
+    // The briefing disclosure is open by default: honest state labels must not
+    // require a click. The telemetry disclosure below begins closed.
+    expect(
+      screen.getByRole("button", { name: /^Briefing & evidence/ }),
+    ).toHaveAttribute("aria-expanded", "true");
 
     // Deep-link anchors survive the recomposition.
     expect(container.querySelector("#operational-briefing-heading")).toBeTruthy();
@@ -115,11 +117,13 @@ describe("Operational overview composition (Stage 6)", () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
+    // `#sync-telemetry` now lives inside a closed disclosure, so it is not in
+    // the DOM until opened; its wrapper anchor is the stable contract.
     for (const selector of [
       "#priority-finding",
       "#evidence-coverage",
       "#evidence-card",
-      "#sync-telemetry",
+      "#sync-depth",
       "#signals-activity",
       "#evidence-heading",
     ]) {
@@ -132,13 +136,16 @@ describe("Operational overview composition (Stage 6)", () => {
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
     expect(container.querySelector("[data-command-center]")?.className).toContain("overflow-x-clip");
-    // No page-level grid splits into columns before lg.
+    // No page-level layout grid splits into columns before lg. The KPI strip
+    // is the one intentional exception: it is a 2×2 hairline grid of small
+    // tiles on phones and only becomes 1×4 at lg.
     for (const grid of container.querySelectorAll("[data-command-center] .grid")) {
+      if (grid.closest('[aria-label="Key store indicators"]')) continue;
       expect(grid.className).not.toMatch(/(^|\s)grid-cols-[2-9]/);
     }
   });
 
-  it("keeps the supporting-intelligence panel reachable in the digest", async () => {
+  it("keeps the supporting-intelligence panel reachable in the open digest", async () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
