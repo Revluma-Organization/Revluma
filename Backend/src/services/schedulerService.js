@@ -57,6 +57,7 @@ const {
 const { refreshOrganizationFunnels } = require('./funnelSnapshotService');
 const {
     persistVerifiedFindings,
+    clearUnobservedFindings,
 } = require('./intelligenceFindingsRepository');
 
 // -----------------------------------------------------------------------------
@@ -950,6 +951,7 @@ async function runIntelligenceFindingsRefresh() {
 
     let organizationsEvaluated = 0;
     let findingsPersisted = 0;
+    let findingsCleared = 0;
     let organizationFailures = 0;
 
     try {
@@ -990,6 +992,8 @@ async function runIntelligenceFindingsRefresh() {
 
                 organizationsEvaluated += 1;
                 findingsPersisted += Number.isInteger(saved) ? saved : 0;
+                const cleared = await clearUnobservedFindings(prisma, organizationId, evaluated);
+                findingsCleared += Number.isInteger(cleared) ? cleared : 0;
             } catch (error) {
                 organizationFailures += 1;
                 logger.error('scheduler_findings_organization_failed', {
@@ -1002,6 +1006,7 @@ async function runIntelligenceFindingsRefresh() {
         logger.info('scheduler_intelligence_findings_completed', {
             organizations_evaluated: organizationsEvaluated,
             findings_persisted: findingsPersisted,
+            findings_cleared: findingsCleared,
             organization_failures: organizationFailures,
             latency_ms: Date.now() - startedAt,
         });
@@ -1017,6 +1022,7 @@ async function runIntelligenceFindingsRefresh() {
                 job: INTELLIGENCE_FINDINGS_JOB,
                 organizations_evaluated: organizationsEvaluated,
                 findings_persisted: findingsPersisted,
+                findings_cleared: findingsCleared,
                 organization_failures: organizationFailures,
                 latency_ms: Date.now() - startedAt,
                 finished_at: new Date().toISOString(),

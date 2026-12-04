@@ -1546,12 +1546,13 @@ exports.refreshIntelligenceFindings = async (req, res, next) => {
   try {
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
     const { evaluateOrganizationFindings } = require('../services/intelligenceFindingsAggregator');
-    const { persistVerifiedFindings } = require('../services/intelligenceFindingsRepository');
+    const { persistVerifiedFindings, clearUnobservedFindings } = require('../services/intelligenceFindingsRepository');
     await require('../services/funnelSnapshotService').refreshOrganizationFunnels(prisma, org.id).catch(() => null);
     const evaluated = await evaluateOrganizationFindings(prisma, org.id);
     const persisted = await persistVerifiedFindings(prisma, org.id, evaluated.findings);
+    const cleared = await clearUnobservedFindings(prisma, org.id, evaluated);
     return res.status(200).json({ success: true, data: {
-      persisted, diagnostics: evaluated.diagnostics, evaluated_at: evaluated.evaluated_at,
+      persisted, cleared, diagnostics: evaluated.diagnostics, evaluated_at: evaluated.evaluated_at,
     } });
   } catch (error) { next(error); }
 };

@@ -850,16 +850,18 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
     try {
       if (store.organization_id) {
         const { evaluateOrganizationFindings } = require('./intelligenceFindingsAggregator');
-        const { persistVerifiedFindings } = require('./intelligenceFindingsRepository');
+        const { persistVerifiedFindings, clearUnobservedFindings } = require('./intelligenceFindingsRepository');
         // Shopify session funnel (ShopifyQL; 6-hour guard). Never blocks findings.
         await require('./funnelSnapshotService').syncStoreFunnel(prisma, store).catch((funnelError) => {
           logger.warn('shopify_post_sync_funnel_deferred', { store_id: store.id, reason: funnelError?.code || funnelError?.name || 'funnel_deferred' });
         });
         const evaluated = await evaluateOrganizationFindings(prisma, store.organization_id);
         const persisted = await persistVerifiedFindings(prisma, store.organization_id, evaluated.findings);
+        const cleared = await clearUnobservedFindings(prisma, store.organization_id, evaluated);
         logger.info('shopify_post_sync_findings_evaluated', {
           store_id: store.id,
           findings_persisted: persisted,
+          findings_cleared: cleared,
         });
       }
     } catch (findingsError) {

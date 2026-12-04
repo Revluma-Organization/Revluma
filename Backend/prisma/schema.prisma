@@ -2201,6 +2201,7 @@ model intelligence_findings {
   acknowledged_at DateTime? @db.Timestamptz(6)
   resolved_at     DateTime? @db.Timestamptz(6)
   dismissed_at    DateTime? @db.Timestamptz(6)
+  cleared_at      DateTime? @db.Timestamptz(6)
   updated_at      DateTime  @default(now()) @db.Timestamptz(6)
   organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
   stores          stores @relation(fields: [store_id], references: [id], onDelete: Cascade)

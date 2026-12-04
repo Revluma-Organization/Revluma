@@ -201,3 +201,19 @@ Only a sanitized local Command Center return hint and optional finding identifie
 ## REV-DEC-0034 — Task 234 separates model roles from vendor IDs and protects explicit general definitions
 
 Task 234, baseline `510517fb3a3af6021c16cfc2156bef0279985914`. Route an unambiguous, context-free definition through the existing knowledge response path only when no store metric intent or explicit store reference matched; this avoids spending model-classification output to authorize a Shopify evidence investigation for “What is Shopify?” while preserving “What is my revenue?” and other store questions. Concrete provider/model selection belongs only in `model_gateway`: callers select `fast`/`deep` roles, Anthropic retains its prior defaults with optional deployment model overrides, and Gemini remains on its configured same-provider behavior. Normalize Anthropic provider errors to the existing safe failure contract and correlate provider/routing/composition telemetry, without logging prompts, credentials, or raw provider messages. No cross-provider fallback, tenant/data/evidence contract change, schema migration, or merchant-side write is introduced. This closes source-confirmed routing/observability gaps but does not establish the production root cause or deployed model configuration. Related: REV-FIND-0113, REV-FIND-0114; Task 234 diagnostics and validation.
+
+## REV-DEC-0035 — Findings whose condition is gone are `cleared`, never `resolved`
+
+2026-12-04. Detectors only report conditions that are present, and the repository only upserted, so a finding whose condition went away stayed open indefinitely with old evidence. In production, "11 open abandoned checkouts" on a test store kept showing for a week after the newest checkout aged out of the 30-day window, although the checkout sync was healthy.
+
+Decisions:
+1. **New system status `cleared`, with a `cleared_at` timestamp** (migration `20261212000000_findings_cleared_status`). Nobody fixed anything; the evidence changed. `resolved` and `dismissed` stay merchant decisions. `resolved` feeds the Command Center's "recently resolved" activity and merchant-health resolution counts, so reusing it would claim a resolution that never happened.
+2. **Positive evidence only.** The aggregator returns `cleared` items only where it re-evaluated the condition and found it absent. The domain's sync row must exist, have succeeded, and be under 48 hours old. A missing, failed or stale row lets a detector run but never clears anything. The first allow-listed types are `abandoned_checkouts_open`, `inventory_stockouts`, `active_products_zero_price` and `storefront_domain_unconfigured`. Other detectors keep the upsert-only behaviour until they can report a positive "not present".
+3. **Merchant decisions win.** Only `open` and `acknowledged` rows move to `cleared`. A cleared row that is observed again reopens as a new occurrence: `open`, with a fresh `detected_at` and the acknowledgement reset. `resolved` and `dismissed` rows are never reopened or cleared.
+4. Cleared findings are historical (`historical_cleared` validity). They never become a current priority, and the finding view labels them.
+
+Alternatives rejected:
+- auto-`resolved`, which overstates outcomes;
+- deleting rows, which loses history and feedback links;
+- age-based expiry, which would hide true conditions when a sync is merely slow;
+- clearing on any absence from a pass, which would treat a failed evaluation as a clean one.

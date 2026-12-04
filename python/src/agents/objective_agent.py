@@ -44,7 +44,7 @@ _ARGUMENTS: dict[str, dict[str, dict[str, Any]]] = {
     "refund_observations": {}, "integration_health": {},
     "data_coverage": {}, "store_health": {},
     "findings": {"latest": {"type": "boolean"},
-                 "lifecycle_status": {"type": "string", "enum": ["open", "resolved", "dismissed"]}},
+                 "lifecycle_status": {"type": "string", "enum": ["open", "resolved", "dismissed", "cleared"]}},
 }
 
 

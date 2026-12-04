@@ -163,7 +163,7 @@ def retrieve_finding_evidence(organization_id: str, db, *, now: datetime | None 
         sql += " AND f.id = CAST(:finding_id AS uuid)"
         params["finding_id"] = finding_reference
     elif lifecycle_status:
-        if lifecycle_status not in {"open", "acknowledged", "resolved", "dismissed"}:
+        if lifecycle_status not in {"open", "acknowledged", "resolved", "dismissed", "cleared"}:
             raise ValueError("invalid finding lifecycle")
         sql += " AND f.status = :status"
         params["status"] = lifecycle_status
