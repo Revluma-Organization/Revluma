@@ -170,7 +170,7 @@ export default function Overview() {
   }, [selectedFinding, selectedSection, data]);
 
   return (
-    <div data-command-center className={pulse.page}>
+    <div data-command-center className={cn(pulse.page, "pb-0")}>
       <div aria-live="polite" className="sr-only">
         {announcement}
       </div>
