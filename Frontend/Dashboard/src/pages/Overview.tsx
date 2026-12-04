@@ -14,6 +14,8 @@ import { OperationalActivity } from "@/components/command-center/CommandCenterSe
 import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel";
 import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard";
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
+import { buildStorePerformanceModel, figuresUpdatedAt } from "@/lib/storePerformance";
+import { StorePerformanceSection } from "@/components/command-center/performance/StorePerformanceSection";
 import { PulsePanel, resolvePulseRows } from "@/components/command-center/PulsePanel";
 import { StatusBanner } from "@/components/command-center/StatusBanner";
 import { resolvePulseStatus, syncedLabel } from "@/components/command-center/statusBoard";
@@ -174,7 +176,16 @@ function Section({
 }
 
 export default function Overview() {
-  const { data, loading, refreshing, failure, announcement, refetch } = useCommandCenter();
+  const {
+    data,
+    loading,
+    refreshing,
+    failure,
+    announcement,
+    refetch,
+    selectedPeriod,
+    selectPeriod,
+  } = useCommandCenter();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const selectedFinding = searchParams.get("finding");
@@ -198,6 +209,13 @@ export default function Overview() {
   const status = useMemo(() => (data ? resolvePulseStatus(data, health) : null), [data, health]);
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
   const ordersKpi = useMemo(() => (data ? resolveOrdersKpi(data) : null), [data]);
+
+  // Store Performance reads the same payload and the same period state as the
+  // rest of the page. The model is pure and memoised on those two inputs only.
+  const performance = useMemo(
+    () => (data ? buildStorePerformanceModel(data, { periodKey: selectedPeriod }) : null),
+    [data, selectedPeriod],
+  );
   const authUser = useAuthStore((state) => state.user);
 
   // A greeting computed once at mount goes stale: leave the tab open past noon
@@ -368,6 +386,33 @@ export default function Overview() {
               onRefresh={() => void refetch(true)}
             />
           </div>
+
+          {/* ── Band 3: performance ────────────────────────────────────────
+              The financial read: what the store earned, whether that moved,
+              and what Revluma has verified about why. It sits directly under
+              the brief because it is the question the brief raises ("trading
+              above / below the previous period") and the KPI strip below it
+              answers a different one — the *operational* state of the store
+              (open issues, live orders, evidence coverage, signal evaluation,
+              health). Those two grids never show the same figure. */}
+          {performance && (
+            <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
+              <StorePerformanceSection
+                model={performance}
+                periodKey={selectedPeriod}
+                onSelectPeriod={selectPeriod}
+                periodPending={false}
+                onOpenRoute={(route) => navigate(route)}
+                onRefresh={() => void refetch(true)}
+                refreshing={refreshing}
+                lastUpdated={
+                  data.business_state?.presentation_status === "stale"
+                    ? null
+                    : figuresUpdatedAt(data, performance.timezone)
+                }
+              />
+            </div>
+          )}
 
           {/* ── Band 3: scale ────────────────────────────────────────────── */}
           <KpiStrip data={data} health={health} selected={metric} onSelect={setMetric} />
