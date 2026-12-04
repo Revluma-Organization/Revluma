@@ -311,8 +311,8 @@ export default function Overview() {
               that names this page ("Operational overview") still resolves.
             */}
             <h1 className="sr-only">Operational overview</h1>
-            <p className="text-[13px] leading-6 text-dc-on-surface" data-greeting>
-              <span className="font-medium">{greeting.text}</span>
+            <p className="text-lg leading-7 text-dc-on-surface sm:text-xl sm:leading-8" data-greeting>
+              <span className="font-semibold">{greeting.text}</span>
               <span className="text-dc-on-surface-variant">
                 {" — "}
                 {hasStore
