@@ -15,15 +15,19 @@ function fixture() {
 }
 function mutate(change) { const value = fixture(); change(value); return value; }
 function journey(change) { return projectJourneyState(change ? mutate(change) : fixture(), NOW); }
+// A store that has never completed a synchronization.
+function firstSync(s) { s.store.last_synced_at = null; s.synchronization.last_succeeded_at = null; for (const d of Object.values(s.synchronization.domains)) { d.state = 'running'; d.last_succeeded_at = null; } }
+// A previously synchronized store being refreshed in the background.
+function backgroundRefresh(s) { s.synchronization.state = 'running'; s.overall_status = 'synchronizing'; s.synchronization.domains.products.state = 'running'; s.synchronization.domains.products.freshness = 'fresh'; }
 function scenario(number, name, run) { test(`T225-${String(number).padStart(3, '0')} ${name}`, run); }
 
 scenario(1, 'new complete merchant enters first briefing', () => assert.equal(journey().state, 'briefing_ready'));
 scenario(2, 'existing merchant is recognized from durable installation', () => assert.equal(journey(s => { s.store.installed_at = '2026-11-01T10:00:00Z'; }).state, 'returning_merchant'));
 scenario(3, 'authorization without sync is not ready', () => { const j = journey(s => { s.overall_status = 'limited_access'; s.synchronization.state = 'unknown'; for (const d of Object.values(s.synchronization.domains)) d.state = 'never_synchronized'; }); assert.equal(j.state, 'shopify_authorized'); assert.equal(j.can_enter_workspace, false); });
-scenario(4, 'queued initial sync remains running', () => assert.equal(journey(s => { s.synchronization.state = 'queued'; s.overall_status = 'synchronizing'; }).state, 'initial_sync_running'));
-scenario(5, 'active resource retrieval remains running', () => assert.equal(journey(s => { s.synchronization.state = 'running'; s.overall_status = 'synchronizing'; }).state, 'initial_sync_running'));
-scenario(6, 'retry wait does not invent completion', () => assert.equal(journey(s => { s.synchronization.state = 'waiting_retrying'; }).state, 'initial_sync_running'));
-scenario(7, 'scheduled work does not invent completion', () => assert.equal(journey(s => { s.synchronization.state = 'scheduled'; }).state, 'initial_sync_running'));
+scenario(4, 'queued initial sync remains running', () => assert.equal(journey(s => { firstSync(s); s.synchronization.state = 'queued'; s.overall_status = 'synchronizing'; }).state, 'initial_sync_running'));
+scenario(5, 'active resource retrieval remains running', () => assert.equal(journey(s => { firstSync(s); s.synchronization.state = 'running'; s.overall_status = 'synchronizing'; }).state, 'initial_sync_running'));
+scenario(6, 'retry wait does not invent completion', () => assert.equal(journey(s => { firstSync(s); s.synchronization.state = 'waiting_retrying'; }).state, 'initial_sync_running'));
+scenario(7, 'scheduled work does not invent completion', () => assert.equal(journey(s => { firstSync(s); s.synchronization.state = 'scheduled'; }).state, 'initial_sync_running'));
 scenario(8, 'partial required resource preserves useful workspace entry', () => { const j = journey(s => { s.synchronization.state = 'partially_completed'; s.overall_status = 'sync_partial'; s.synchronization.domains.orders.state = 'partial'; }); assert.equal(j.state, 'initial_sync_partial'); assert.equal(j.can_enter_workspace, true); });
 scenario(9, 'one successful required resource supports partial entry', () => { const j = journey(s => { s.synchronization.state = 'failed'; s.overall_status = 'sync_partial'; s.synchronization.domains.products.state = 'failed'; s.synchronization.domains.abandoned_checkouts.state = 'failed'; }); assert.equal(j.state, 'initial_sync_partial'); });
 scenario(10, 'total sync failure blocks fabricated briefing', () => { const j = journey(s => { s.synchronization.state = 'failed'; s.overall_status = 'sync_failed'; for (const d of Object.values(s.synchronization.domains)) d.state = 'failed'; }); assert.equal(j.state, 'initial_sync_failed'); assert.equal(j.can_enter_workspace, false); });
@@ -123,3 +127,25 @@ for (const [index, cookie] of ['shopify_state', 'shopify_user', 'shopify_shop', 
   scenario(95 + index, `OAuth temporary cookie ${cookie} is cleared on cancellation`, () => assert.match(callback, /access_denied[\s\S]*for \(const name of \[[\s\S]*'\]/));
 }
 scenario(100, 'journey service does not mutate canonical integration input', () => { const input = fixture(); const before = JSON.stringify(input); projectJourneyState(input, NOW); assert.equal(JSON.stringify(input), before); });
+
+test('background refresh of a synchronized store keeps the workspace and is not reported as initial sync', () => {
+  const j = journey(s => { backgroundRefresh(s); s.store.installed_at = '2026-11-01T10:00:00Z'; });
+  assert.equal(j.state, 'returning_merchant');
+  assert.equal(j.can_enter_workspace, true);
+  assert.equal(j.synchronization.background_refresh, true);
+  assert.equal(j.required_resources.find(item => item.resource === 'products').state, 'refreshing');
+});
+
+test('refresh over stale evidence is not treated as current evidence', () => {
+  const j = journey(s => { backgroundRefresh(s); s.synchronization.domains.products.freshness = 'stale'; });
+  assert.notEqual(j.state, 'returning_merchant');
+  assert.notEqual(j.state, 'briefing_ready');
+  assert.equal(j.required_resources.find(item => item.resource === 'products').state, 'running');
+});
+
+test('a running sync for a store that never completed one stays initial', () => {
+  const j = journey(s => { firstSync(s); s.synchronization.state = 'running'; s.overall_status = 'synchronizing'; });
+  assert.equal(j.state, 'initial_sync_running');
+  assert.equal(j.can_enter_workspace, false);
+  assert.equal(j.synchronization.background_refresh, false);
+});

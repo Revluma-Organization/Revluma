@@ -80,7 +80,9 @@ export function resourceLanguage(state: string): { label: string; explanation: s
     case "connected": case "complete": case "available": case "ok": return { label: "Connected" , explanation: "The recorded connection and synchronization are verified.", tone: "positive" };
     case "disconnected": return { label: "Disconnected", explanation: "Reconnect the store to retrieve new information.", tone: "negative" };
     case "unauthorized": case "shopify_authorization_required": case "reauthorization_required": return { label: "Connection needs attention", explanation: "Shopify authorization must be reviewed before new information can be retrieved.", tone: "negative" };
-    case "syncing": case "in_progress": case "pending": return { label: "Synchronizing", explanation: "Revluma is retrieving information. Completion is not assumed yet.", tone: "progress" };
+    case "succeeded": return { label: "Available", explanation: "The latest synchronization of this information completed.", tone: "positive" };
+    case "refreshing": return { label: "Available, refreshing", explanation: "Revluma is refreshing this information. What was already retrieved stays available.", tone: "positive" };
+    case "running": case "queued": case "syncing": case "in_progress": case "pending": return { label: "Synchronizing", explanation: "Revluma is retrieving information. Completion is not assumed yet.", tone: "progress" };
     case "stale": return { label: "May be out of date", explanation: merchantMessage("stale").body, tone: "warning" };
     case "partial": case "limited": return { label: "Partially available", explanation: merchantMessage("partial").body, tone: "warning" };
     case "unsupported": return { label: "Not available", explanation: merchantMessage("unsupported").body, tone: "neutral" };

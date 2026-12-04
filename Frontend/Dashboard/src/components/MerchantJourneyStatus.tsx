@@ -38,7 +38,7 @@ export function MerchantJourneyStatus({ workspace = false }: { workspace?: boole
     setLoading(true); setError(null);
     try {
       const suffix = requestedStore ? `?store_id=${encodeURIComponent(requestedStore)}` : "";
-      const response = await api.get<{ success: boolean; data: MerchantJourney }>(`/stores/journey${suffix}`);
+      const response = await api.get<{ success: boolean; data: MerchantJourney }>(`/stores/journey${suffix}`, undefined, { timeoutMs: 15_000 });
       if (request !== generation.current) return;
       if (response.data.success !== true || !valid(response.data.data)) throw new Error("Workspace status was not understood.");
       setJourney(response.data.data);
