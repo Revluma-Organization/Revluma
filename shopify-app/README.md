@@ -26,26 +26,40 @@ The backend uses these events to measure:
 - whether high shipping cost, checkout alerts or payment warnings line up with lower completion;
 - which searches return nothing.
 
-## Deploying the extension (once per Shopify app)
+## Releasing the pixel: one new app version per Shopify app
 
-Each app (the main Revluma app and each pilot app) needs the extension deployed under its own Client ID:
+A version that includes an extension **must be created with Shopify CLI**. The Dev Dashboard's
+"Create a version" button only carries over extensions the app already has, so it cannot add the pixel.
+
+`shopify app deploy` builds the version from a local config file **plus** `extensions/`. Every setting
+in that file replaces the live app's settings: scopes, redirect URLs, compliance webhooks and app URL.
+Always start from the app's current settings:
 
 ```bash
 cd shopify-app
 npm install
-npx shopify app config link   # choose the app; writes shopify.app.<name>.toml
-npx shopify app deploy        # uploads extensions/revluma-pixel as a new app version
+npx shopify app config link          # sign in, pick the app (e.g. casa-carlini-pilot-1)
+                                     # -> writes shopify.app.<name>.toml from the LIVE settings
+# Edit that file: append ",write_pixels" to [access_scopes] scopes. Change nothing else.
+npx shopify app deploy --config <name> --no-release   # creates the version without releasing it
 ```
+
+Then open the version in the Dev Dashboard and check scopes, redirect URLs and compliance webhooks
+against the previous version. If they match, release it (Versions > Release, or
+`npx shopify app release --config <name> --version <version>`). To roll back, release the previous version.
+
+Repeat for each app: each pilot app and the main app.
+
+`shopify.app.toml` in this folder is a reference copy of the pilot settings. Do not deploy it directly.
 
 ## Allowing the pixel on a store
 
-1. Add `write_pixels` and `read_customer_events` to the app's scopes:
-   - For the main app, add them to `SHOPIFY_SCOPES` on Render and to the app's Partner Dashboard configuration.
-   - For a pilot app, add them to the custom app's configuration.
-
-   `write_pixels` is the only write scope Revluma will request (see `OBSERVATION_WRITE_SCOPES` in `Backend/src/utils/shopify.js`).
-2. The merchant reconnects Shopify from **Integrations** so they can approve the new access.
-3. The merchant clicks **Add the Revluma pixel** on the Integrations page. This calls `webPixelCreate` with the store's signed tracking key and the collect endpoint. The backend sets those settings; nobody types them in.
+1. On Render, add `write_pixels` to `SHOPIFY_SCOPES` (the backend asks Shopify for these scopes when a merchant
+   connects or reconnects). `write_pixels` is the only write scope Revluma will request
+   (`OBSERVATION_WRITE_SCOPES` in `Backend/src/utils/shopify.js`).
+2. The merchant reconnects Shopify from **Integrations** and approves the new access.
+3. The merchant clicks **Add the Revluma pixel** on Integrations. The backend calls `webPixelCreate` with the
+   store's signed tracking key and the collect endpoint. Nobody types settings in.
 
 ## Shopify session analytics (ShopifyQL)
 
