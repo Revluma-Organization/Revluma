@@ -98,8 +98,10 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
     // reappear here.
     expect(screen.queryByRole("heading", { name: "Today\u2019s Brief" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Store Performance" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Signals & recorded activity" })).toBeInTheDocument();
+    // Both were removed by request along with the Evidence & readiness and
+    // Signals & recorded activity bands; neither may reappear at any width.
+    expect(screen.queryByRole("heading", { name: "Supporting intelligence" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Signals & recorded activity" })).not.toBeInTheDocument();
     // Store identity is no longer printed on the page — the sidebar names the
     // store, and the header band is now the greeting alone at every width.
     expect(screen.queryByText("revluma-test-store-v1.myshopify.com")).toBeNull();

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ConfidenceGauge } from "./ConfidenceGauge";
 import type { OperationalBriefModel } from "@/lib/operationalBriefModel";
 import { formatMoney } from "@/lib/briefPresentation";
 import {
@@ -147,13 +148,7 @@ export function OperationalBriefDocument({
             ) : null}
           </div>
 
-          {signals.length > 0 ? (
-            <div className="mt-5 grid grid-cols-1 gap-3 pt-1 md:grid-cols-3">
-              {signals.map((signal, index) => (
-                <SummaryCard key={signal.id} signal={signal} index={index} />
-              ))}
-            </div>
-          ) : null}
+          {signals.length > 0 ? <SignalRow signals={signals} /> : null}
         </BriefSurface>
       </Reveal>
 
@@ -359,27 +354,115 @@ export function OperationalBriefDocument({
 // Cards
 // ─────────────────────────────────────────────────────────────────────────────
 
-function SummaryCard({
-  signal,
-  index,
-}: {
-  signal: OperationalBriefModel["signals"][number];
-  index: number;
-}) {
+type Signal = OperationalBriefModel["signals"][number];
+
+/**
+ * The signals under the executive summary.
+ *
+ * The brief can carry up to three (friction, opportunity, priority) and as few
+ * as one, so the layout cannot be a fixed three-column grid: a missing signal
+ * left a dead column, and equal-height rows stretched a two-line card to the
+ * height of a six-line one, stranding its text at the top of a large empty box.
+ *
+ * Instead the split is proportional to how many signals actually arrived, and
+ * the priority — the only one you can act on — is given the wide column and the
+ * only raised surface. The others are set as type on the page, because they are
+ * context, not actions.
+ */
+function SignalRow({ signals }: { signals: Signal[] }) {
+  const priority = signals.find((s) => s.isPriority) ?? null;
+  const context = signals.filter((s) => !s.isPriority);
+
+  // With no priority there is nothing to elevate, so the context signals share
+  // the full width evenly rather than leaving a gap where a hero should be.
+  if (!priority) {
+    return (
+      <div className={cn("mt-5 grid gap-4", context.length > 1 && "sm:grid-cols-2")}>
+        {context.map((signal, index) => (
+          <ContextSignal key={signal.id} signal={signal} index={index} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-5 grid gap-x-6 gap-y-5 lg:grid-cols-12 lg:items-start">
+      {context.length > 0 ? (
+        <div className="flex min-w-0 flex-col lg:col-span-4">
+          {context.map((signal, index) => (
+            <ContextSignal
+              key={signal.id}
+              signal={signal}
+              index={index}
+              divided={index > 0}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      <div className={cn("min-w-0", context.length > 0 ? "lg:col-span-8" : "lg:col-span-12")}>
+        <PrioritySignal signal={priority} />
+      </div>
+    </div>
+  );
+}
+
+/** A context signal: rule-marked type, deliberately without a card. */
+function ContextSignal({ signal, index, divided }: { signal: Signal; index: number; divided?: boolean }) {
+  const reduced = Boolean(useReducedMotion());
+  return (
+    <motion.div
+      initial={reduced ? false : { opacity: 0, y: 6 }}
+      animate={reduced ? {} : { opacity: 1, y: 0 }}
+      transition={{ duration: 0.34, delay: 0.06 * index + 0.08, ease: [0.2, 0, 0, 1] }}
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5 border-l-2 pl-3.5",
+        signal.tone === "negative" ? "border-dc-error" : "border-dc-success",
+        divided && "mt-4",
+      )}
+    >
+      <Kicker tone={signal.tone}>{signal.kicker}</Kicker>
+      <span className="text-[14px] font-semibold leading-[1.4] text-dc-on-surface">{signal.title}</span>
+      <span className="text-[12.5px] leading-[1.6] text-dc-on-surface-variant">{signal.detail}</span>
+    </motion.div>
+  );
+}
+
+/**
+ * The recommended priority: the one raised surface, and the only signal with a
+ * confidence reading.
+ *
+ * Layout is a two-track split at wide sizes so the action text and the gauge
+ * sit side by side; the gauge drops under the text rather than shrinking when
+ * space runs out, because a squeezed ring is unreadable at exactly the moment
+ * it matters.
+ */
+function PrioritySignal({ signal }: { signal: Signal }) {
   const reduced = Boolean(useReducedMotion());
   return (
     <motion.div
       initial={reduced ? false : { opacity: 0, y: 8 }}
       animate={reduced ? {} : { opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, delay: 0.06 * index + 0.1, ease: [0.2, 0, 0, 1] }}
-      className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-lg border bg-dc-surface-lowest p-3.5",
-        signal.isPriority ? "border-dc-primary" : "border-dc-outline-variant",
-      )}
+      transition={{ duration: 0.38, delay: 0.12, ease: [0.2, 0, 0, 1] }}
+      className="flex min-w-0 flex-col gap-4 rounded-xl border border-dc-primary/35 bg-dc-surface-lowest p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] sm:flex-row sm:items-center sm:gap-5 sm:p-5"
     >
-      <Kicker tone={signal.tone}>{signal.kicker}</Kicker>
-      <span className="text-[13.5px] font-semibold leading-5 text-dc-on-surface">{signal.title}</span>
-      <span className="text-[12px] leading-[1.55] text-dc-on-surface-variant">{signal.detail}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Kicker tone={signal.tone}>{signal.kicker}</Kicker>
+          <span className="font-mono text-[10px] font-semibold tabular-nums text-dc-primary/80">01</span>
+        </div>
+        <span className="text-[14.5px] font-semibold leading-[1.5] text-dc-on-surface">{signal.title}</span>
+        <span className="mt-0.5 border-t border-dc-outline-variant/70 pt-2.5 text-[12.5px] leading-[1.6] text-dc-on-surface-variant">
+          {signal.detail}
+        </span>
+      </div>
+      {signal.confidence ? (
+        <ConfidenceGauge
+          score={signal.confidence.score}
+          band={signal.confidence.band}
+          className="self-start sm:self-center"
+        />
+      ) : null}
     </motion.div>
   );
 }

@@ -85,7 +85,6 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     const kpis = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulse = document.getElementById("pulse-heading") as HTMLElement;
-    const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
 
     expect(greeting).toBeTruthy();
     expect(document.getElementById("store-status-label")).toBeNull();
@@ -93,7 +92,9 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(greeting.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(kpis.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(pulse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(pulse.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The recorded-activity band was removed, so the rail is the last thing on
+    // the page and there is no band after it to order against.
+    expect(screen.queryByRole("heading", { name: "Signals & recorded activity" })).not.toBeInTheDocument();
 
     // The queue is still a real table, and severity is still present on every
     // row — it is now a labelled pill in the finding cell rather than a
@@ -222,20 +223,21 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       }),
     );
 
-    // A connected store must never read as an all-clear. The coverage sentence
-    // and the "Connected" badge belong to the brief, which is now its own
-    // screen (asserted in TodaysBrief.test.tsx). What this page still owes the
-    // merchant is the limitation itself, stated in words rather than codes,
-    // even while the integration is technically connected.
-    // "Connected" still appears as the integration's own state in the evidence
-    // card; that is a fact, not an all-clear. The all-clear wording is what must
-    // be absent.
-    expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
+    // A connected store must never read as an all-clear. The per-resource
+    // labels ("Limited access" and its reason) lived in the health panel inside
+    // the removed Evidence & readiness band, so they are no longer available
+    // here. The guarantee that still has to hold on this page is that the
+    // unauthorized source drags the verified ratio below 100%, so the strip can
+    // never show a clean "all verified".
+    const strip = screen.getByRole("region", { name: "Key store indicators" });
+    expect(within(strip).getByText("1/2")).toBeInTheDocument();
+    expect(within(strip).getByText(/1 limited/)).toBeInTheDocument();
     expect(screen.queryByText(/Everything is healthy/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^All sources verified$/)).not.toBeInTheDocument();
+    // And with the panel gone, the raw reason string is not reprinted elsewhere.
     expect(
-      screen.getAllByText("The required Shopify inventory permission is not granted.").length,
-    ).toBeGreaterThan(0);
+      screen.queryByText("The required Shopify inventory permission is not granted."),
+    ).not.toBeInTheDocument();
   });
 
   it("shows All sources verified (not Partial coverage) on the evidence card when every source is verified, without descending into webhook diagnostics", async () => {

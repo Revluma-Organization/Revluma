@@ -65,9 +65,14 @@ describe("Landing-language sidebar and responsive navigation", () => {
     expect(screen.getByRole("link", { name: /Rev Intell/ })).toHaveAttribute("href", "/dashboard/rev-intell");
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("href", "/dashboard/integrations");
   });
-  it("exposes Signals as a Command Center deep link (an anchor, not a route)", () => {
+  it("does not offer Signals as a destination", () => {
     renderSidebar();
-    expect(screen.getByRole("link", { name: "Signals" })).toHaveAttribute("href", "/dashboard/overview?section=signals");
+    // Signals used to be a Command Center deep link (?section=signals). The band
+    // it pointed at was removed, so the entry would scroll nowhere. Like
+    // Priorities, it is part of the Command Center rather than a place you go.
+    expect(screen.queryByRole("link", { name: "Signals" })).not.toBeInTheDocument();
+    // The rail still names the Command Center itself.
+    expect(screen.getByRole("link", { name: "Command Center" })).toBeInTheDocument();
   });
   it("does not offer Priorities as a destination of its own", () => {
     renderSidebar();
@@ -77,15 +82,18 @@ describe("Landing-language sidebar and responsive navigation", () => {
     expect(screen.queryByRole("link", { name: "Priorities" })).not.toBeInTheDocument();
   });
   it("lights exactly one overview view active for each deep-link state", () => {
-    const priority = renderSidebar("/dashboard/overview?section=priority");
-    // With Priorities gone, the priority queue is just a view of the Command
-    // Center, so the Command Center is what is current.
-    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(true);
-    expect(isActive(screen.getByRole("link", { name: "Signals" }))).toBe(false);
-    priority.unmount();
-    renderSidebar("/dashboard/overview?section=signals");
-    expect(isActive(screen.getByRole("link", { name: "Signals" }))).toBe(true);
-    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(false);
+    // With Priorities and Signals both gone from the rail, every overview view
+    // belongs to the Command Center, so exactly one link is current in each
+    // state — including a stale ?section=signals bookmark.
+    for (const route of [
+      "/dashboard/overview?section=priority",
+      "/dashboard/overview?section=signals",
+    ]) {
+      const view = renderSidebar(route);
+      expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(true);
+      expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+      view.unmount();
+    }
   });
   it("treats a finding deep link as the Command Center, where findings live", () => {
     renderSidebar("/dashboard/overview?finding=3ed79446-cb6d-4a1c-b174-9ec1ab91fe15");
@@ -94,7 +102,7 @@ describe("Landing-language sidebar and responsive navigation", () => {
   it("keeps Command Center active for non-nav overview sections", () => {
     renderSidebar("/dashboard/overview?section=activity");
     expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(true);
-    expect(isActive(screen.getByRole("link", { name: "Signals" }))).toBe(false);
+    expect(screen.queryByRole("link", { name: "Signals" })).not.toBeInTheDocument();
   });
   it("announces a single current page across overview deep links", () => {
     const plain = renderSidebar("/dashboard/overview");
@@ -102,8 +110,10 @@ describe("Landing-language sidebar and responsive navigation", () => {
     expect(screen.getByRole("link", { name: "Command Center" })).toHaveAttribute("aria-current", "page");
     plain.unmount();
     renderSidebar("/dashboard/overview?section=signals");
+    // A retained ?section=signals bookmark still resolves to Command Center, and
+    // still announces exactly one current page.
     expect(document.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Signals" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Command Center" })).toHaveAttribute("aria-current", "page");
   });
   it("communicates the active route with text and an active surface", () => {
     renderSidebar();

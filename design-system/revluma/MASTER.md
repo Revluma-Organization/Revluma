@@ -1684,3 +1684,83 @@ heading level.
 pre-existing baseline. Lint unchanged at 41 (3 errors, 38 warnings).
 Dev harness at `/dashboard/__preview/brief-document` (DEV-only) for the four
 states: `rich`, `sparse`, `partial`, `stale`.
+
+---
+
+## Stage 14b — Executive briefing rebuilt, and the Command Center reduced (2026-12-04)
+
+### A. Executive briefing: the dead column
+
+The supplied card rendered as two half-empty boxes side by side with a third
+column missing. The cause was in the markup, not the styling:
+
+```tsx
+<div className="mt-5 grid grid-cols-1 gap-3 pt-1 md:grid-cols-3">
+```
+
+Three columns were hardcoded while the model emits *up to* three signals and
+often only two. A missing third left a dead column; `grid` then stretched both
+survivors to equal height, pinning one-line content to the top of a tall empty
+box. Two correctness rules came out of it:
+
+1. **A grid's column count must follow the content.** The signals now render
+   through `SignalRow`, which splits proportionally to how many actually
+   arrived: 4/8 when context + priority coexist, full-width when only a priority
+   exists, an even two-up when no priority does. All three are asserted.
+2. **Only actionable signals get a surface.** The friction signal is now
+   rule-marked type on the page; the priority alone gets the raised panel. Equal
+   cards asked the reader to perform a comparison the layout should have
+   performed already.
+
+### B. Confidence is not fabricated
+
+`confidencePercent()` carried a comment saying it would not invent a number, and
+then invented one (`high → 90`, `moderate → 75`). Every priority card therefore
+printed `High · 90% conf.` against a payload whose
+`confidence.numerical_score` is typed **`null`** — always, in every response.
+
+Replaced with `confidenceScore() → number | null`, and `ConfidenceGauge` gained
+two honest modes: a filled ring **with** a number only when the backend supplied
+one, and a band-labelled ring with **no** number otherwise. Four tests pin it,
+including `expect(label).not.toMatch(/%/)`.
+
+> Rule: a gauge that reads "90%" when the evidence says only "high" is the exact
+> failure the brief exists to prevent.
+
+### C. Removed: Evidence & readiness, and Signals & recorded activity
+
+Both bands were deleted by request, including the health indicators, data
+readiness, recent signals, the signals table, the activity feed and sync
+activity. **This was a disclosure change, not just a layout change** — the
+following facts no longer appear anywhere on the Command Center:
+
+| Disclosed fact | Where it lived | Status now |
+|---|---|---|
+| `Stale` chip + dated warning | Health indicators | Only the queue's sentence ("Underlying store data is stale…") survives |
+| Per-resource `Limited access` / `Not yet synchronized` + reason | Health indicators | Gone from this page (kept in the component's own test) |
+| `Last sync <relative>` | Health indicators | Gone; `Last synchronized` exists only on dead `OverviewTitleRow.tsx` |
+| `Last success 16m ago` per resource | Data readiness | Gone |
+| Revenue figure, metric definitions, currency | Health indicators | Gone (the KPI strip reports counts/coverage, never revenue) |
+| System-vs-merchant activity distinction | Operational activity | Gone |
+| The "cause is not established" caveat | Briefing panel | Gone |
+| Signals table + sync telemetry | Activity band | Gone |
+
+The user chose this explicitly over a compact status line. Recorded here so the
+trade-off is a decision rather than an oversight. **Coverage still survives**: the
+KPI strip's `Evidence coverage` tile reports `verified/total` and `N limited`, so
+an unauthorized source still drags the ratio below 100% and can never read as an
+all-clear.
+
+Sidebar: `Signals` removed (it deep-linked to the deleted band and would have
+scrolled nowhere) — the same reasoning that removed `Priorities`. Nav ownership
+of `?section=` is derived from `MVP_NAV`, so the active-state logic needed no
+change; a retained `?section=signals` bookmark is now inert and still announces
+exactly one current page. `SECTION_VIEW_TITLES.signals` is retained dead so old
+bookmarks keep a sane breadcrumb.
+
+### Numbers
+
+2212 tests / 117 files (was 2208/116). `tsc` **122** (was 124 — two test-only
+errors removed with the `this`-aliasing spies). Lint **0 errors**, 41 warnings
+(was 3 errors / 38 warnings; the 3 errors were pre-existing in files touched
+here and are fixed). Build clean.

@@ -100,41 +100,36 @@ describe("Operational overview composition (Stage 6)", () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
-    const supporting = screen.getByRole("heading", { name: "Supporting intelligence" });
-    const activity = screen.getByRole("heading", { name: "Operational activity" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
+    const region = screen.getByRole("region", { name: "Key store indicators" });
 
-    // Brief moved to /dashboard/brief, so the queue now leads straight into
-    // support. Ordering is asserted between what this page still renders.
-    expect(follows(priorities, supporting)).toBe(true);
-    expect(follows(supporting, activity)).toBe(true);
+    // Brief moved to /dashboard/brief AND the evidence/activity bands were
+    // removed, so the page is now: greeting, KPI strip, queue + rail. The queue
+    // must still sit below the strip.
+    expect(follows(region, priorities)).toBe(true);
     expect(
       screen.queryByRole("heading", { name: "Today\u2019s Brief", level: 2 }),
     ).not.toBeInTheDocument();
-    // The briefing disclosure is open by default: honest state labels must not
-    // require a click. The telemetry disclosure below begins closed.
-    expect(
-      screen.getByRole("button", { name: /^Evidence & readiness/ }),
-    ).toHaveAttribute("aria-expanded", "true");
+    // The disclosure control and the bands it opened are gone.
+    expect(screen.queryByRole("button", { name: /^Evidence & readiness/ })).toBeNull();
 
-    // Deep-link anchors survive the recomposition. `#today-brief-heading` left
-    // with the brief; the anchors this page still owns must be present.
+    // Anchors that belonged to the removed bands must be gone; the queue's own
+    // anchor is the one that survives.
     expect(container.querySelector("#today-brief-heading")).toBeNull();
-    expect(container.querySelector("#operational-activity-heading")).toBeTruthy();
-    expect(container.querySelector("#business-health-heading")).toBeTruthy();
+    expect(container.querySelector("#operational-activity-heading")).toBeNull();
+    expect(container.querySelector("#business-health-heading")).toBeNull();
+    expect(container.querySelector("#priority-finding")).toBeTruthy();
   });
 
   it("renders every anchored section exactly once", async () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
-    for (const selector of [
-      "#priority-finding",
-      "#evidence-card",
-      "#signals-activity",
-      "#evidence-heading",
-    ]) {
-      expect(container.querySelectorAll(selector)).toHaveLength(1);
+    // Only the queue anchor survives; the others belonged to removed bands and
+    // must not leave a duplicate or dangling id behind.
+    expect(container.querySelectorAll("#priority-finding")).toHaveLength(1);
+    for (const selector of ["#evidence-card", "#signals-activity", "#evidence-heading"]) {
+      expect(container.querySelectorAll(selector)).toHaveLength(0);
     }
   });
 
@@ -154,13 +149,15 @@ describe("Operational overview composition (Stage 6)", () => {
     }
   });
 
-  it("keeps the supporting-intelligence panel reachable in the open digest", async () => {
+  it("no longer renders the supporting-intelligence panel or its domains", async () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
-    const panel = container.querySelector("#evidence-card") as HTMLElement;
-    expect(within(panel).getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
-    // All five indicator domains still render, each with its own availability.
-    expect(within(panel).getAllByText(/Available|Stale|Not yet synchronized|Limited access|Unknown/).length).toBeGreaterThan(0);
+    // Removed by request. Both halves are asserted so a partial reintroduction
+    // (the heading without the domains, or vice versa) fails loudly.
+    expect(container.querySelector("#evidence-card")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Supporting intelligence" })).toBeNull();
+    expect(container.querySelectorAll("[data-health-domain]")).toHaveLength(0);
+    expect(screen.queryByText("Limited access")).toBeNull();
   });
 });
