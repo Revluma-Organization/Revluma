@@ -78,8 +78,9 @@ function graphqlAmount(bag) {
  * - currentTotalPriceSet: total after returns/refunds and order edits (net).
  * - totalRefundedSet: amount refunded so far.
  *
- * `orders.total` stores the NET value. currentTotalPriceSet is authoritative
- * when present; otherwise net is gross minus refunded. When neither route
+ * `orders.total` stores the NET value: the lower of currentTotalPriceSet and
+ * gross minus refunded when both are known in one currency (a refund without
+ * a return does not lower currentTotalPriceSet), else whichever is known. When neither route
  * yields a verifiable net (missing current total AND missing refund evidence)
  * the result is null so ingestion fails closed instead of recording the
  * pre-refund gross for a refunded order.
@@ -89,10 +90,20 @@ function shopifyGraphqlOrderTotals(order) {
   const gross = graphqlAmount(order?.totalPriceSet);
   const refunded = graphqlAmount(order?.totalRefundedSet);
   let net = null;
-  if (current !== null) net = current;
-  else if (gross !== null && refunded !== null) {
-    net = Math.max(0, Math.round((gross - refunded) * 100) / 100);
-  }
+  const grossMinusRefunded = gross !== null && refunded !== null
+    ? Math.max(0, Math.round((gross - refunded) * 100) / 100) : null;
+  const code = (bag) => bag?.shopMoney?.currencyCode ?? null;
+  const sameCurrency = code(order?.currentTotalPriceSet) !== null
+    && code(order?.currentTotalPriceSet) === code(order?.totalPriceSet)
+    && code(order?.currentTotalPriceSet) === code(order?.totalRefundedSet);
+  if (current !== null && grossMinusRefunded !== null && sameCurrency) {
+    // currentTotalPriceSet drops for returns and edits but not for a refund
+    // without a return (goodwill, price adjustment); gross minus refunded
+    // drops for every refund. The lower of the two is the money kept, and it
+    // matches what the order webhook path stores (total_price minus refunds).
+    net = Math.min(current, grossMinusRefunded);
+  } else if (current !== null) net = current;
+  else if (grossMinusRefunded !== null) net = grossMinusRefunded;
   const currency = order?.currentTotalPriceSet?.shopMoney?.currencyCode
     ?? order?.totalPriceSet?.shopMoney?.currencyCode
     ?? null;

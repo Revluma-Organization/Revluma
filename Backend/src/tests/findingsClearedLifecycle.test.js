@@ -258,3 +258,17 @@ test('clearing is scoped to the organization', async () => {
   assert.equal(cleared, 0);
   assert.equal(prisma.rows[0].status, 'open');
 });
+
+test('a detector that cannot assess never clears its open finding (Phase 1 data contract)', async () => {
+  // Zero products synced: inventory_stockouts is below its minimum sample, so
+  // "no stockout seen" is not evidence that the stockout went away.
+  const prisma = makePrisma({ findings: [existingFinding('inventory_stockouts')] });
+  prisma.products.count = async () => 0;
+  const { evaluated, cleared } = await runPass(prisma);
+  const assessment = evaluated.detector_assessments.find(item => item.type === 'inventory_stockouts');
+  assert.equal(assessment.state, 'cannot_assess');
+  assert.ok(assessment.reasons.some(reason => reason.code === 'sample_below_minimum' && reason.sample === 'products_total'));
+  assert.ok(!evaluated.cleared.some(item => item.type === 'inventory_stockouts'));
+  assert.equal(cleared, 0);
+  assert.equal(row(prisma, 'inventory_stockouts').status, 'open');
+});

@@ -5,7 +5,7 @@
 
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
-const { buildSnapshotEvidence, loadPixelEvidence } = require('../services/funnelEvidenceService');
+const { buildSnapshotEvidence, buildTrafficQualityEvidence, loadPixelEvidence } = require('../services/funnelEvidenceService');
 const { syncStoreFunnel } = require('../services/funnelSnapshotService');
 const pixel = require('../services/pixelConnectionService');
 const accuracy = require('../services/findingAccuracyService');
@@ -60,6 +60,11 @@ exports.getOverview = async (req, res, next) => {
       pixel.pixelStatus(prisma, store, now),
     ]);
     const snap = buildSnapshotEvidence(snapshotRows, now);
+    // Traffic quality (Phase 1): raw and qualified sessions side by side, the
+    // non-buying segments behind the difference, and the ShopifyQL reconciliation.
+    const quality = buildTrafficQualityEvidence(snapshotRows);
+    const qualifiedSnap = quality.exclusions.length
+      ? buildSnapshotEvidence(snapshotRows, now, { exclusions: quality.exclusions, nonBuying: quality.nonBuying }) : snap;
     const pixelEvidence = pixelState.state === 'active' || pixelState.state === 'awaiting_events'
       ? await loadPixelEvidence(prisma, store.id, now) : { status: pixelState.state };
     const daily = snapshotRows.filter((row) => row.dimension === 'total')
@@ -82,12 +87,20 @@ exports.getOverview = async (req, res, next) => {
         window: snap.window || null,
         current: stageRates(snap.current),
         baseline: stageRates(snap.baseline),
+        traffic_quality: quality.summary ? {
+          ...quality.summary,
+          current_qualified: qualifiedSnap.status === 'ok' ? stageRates(qualifiedSnap.current) : null,
+          baseline_qualified: qualifiedSnap.status === 'ok' ? stageRates(qualifiedSnap.baseline) : null,
+        } : null,
+        weekly_trend: quality.weeklyTrend || null,
         daily,
         checkout_steps: pixelEvidence.status === 'ok' ? pixelEvidence.steps : null,
         pixel_window: pixelEvidence.window || null,
         notes: [
           'Session counts are Shopify human sessions; days are complete days in the store timezone.',
           'Checkout steps come from the Revluma pixel and only include shoppers who allowed analytics.',
+          'Qualified sessions leave out countries with no cart, checkout or order in the last 8 weeks (seen in at least 4 of them), where that many sessions with zero carts cannot be chance.',
+          'The running week is compared with the same weekdays of the four weeks before it, never with whole weeks.',
         ],
       },
     });

@@ -1,5 +1,7 @@
 'use strict';
 
+const { withArticleLinks, withPageLinks } = require('./leakProgram/contentLinks');
+
 // Server-owned GraphQL documents. Merchants select a resource id and pagination
 // only; they can never supply a query, selection set, or arbitrary variables.
 const PAGE = 'pageInfo { hasNextPage endCursor }';
@@ -68,11 +70,14 @@ function utf8Excerpt(text, maxBytes) {
   // store a corrupted final character.
   return buffer.subarray(0, maxBytes).toString('utf8').replace(/\uFFFD+$/u, '');
 }
+// Product and collection links are read from the full body before it is cut,
+// so a link past the excerpt is still known (leakProgram/contentLinks).
 function boundArticle(article) {
   if (!article || typeof article.body !== 'string') return article;
+  const linked = withArticleLinks(article);
   const bodyBytes = Buffer.byteLength(article.body, 'utf8');
-  if (bodyBytes <= ARTICLE_BODY_EXCERPT_BYTES) return article;
-  return { ...article, body: utf8Excerpt(article.body, ARTICLE_BODY_EXCERPT_BYTES), bodyTruncated: true, bodyBytes };
+  if (bodyBytes <= ARTICLE_BODY_EXCERPT_BYTES) return linked;
+  return { ...linked, body: utf8Excerpt(article.body, ARTICLE_BODY_EXCERPT_BYTES), bodyTruncated: true, bodyBytes };
 }
 function boundBlogArticles(blog) {
   const nodes = blog?.articles?.nodes;
@@ -82,6 +87,7 @@ function boundBlogArticles(blog) {
 // Runs after nested pagination has completed, so every article is bounded,
 // including those fetched by follow-up node queries.
 definitions['content.blogs'].finalize = boundBlogArticles;
+definitions['content.pages'].finalize = withPageLinks;
 
 // Metaobject definitions have a separate root but share the registry domain.
 definitions['metaobject-definitions'] = definition(['read_metaobject_definitions'], connection('metaobjectDefinitions', 'id type name fieldDefinitions { key name type { name } }'), node);

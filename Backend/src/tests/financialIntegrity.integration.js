@@ -243,6 +243,59 @@ async function main() {
     assert.deepEqual(second, { total: 0, refunded_total: 100 });
   });
 
+  // ---- Phase 1: order money definitions on real PostgreSQL -----------------
+  await record('$40 off a $100 order stores 40% (not 66.7%), shipping, tax, gross and country', async () => {
+    // REST order webhook shape: a 40-off code allocated across two lines and a
+    // free-shipping code on the only shipping line.
+    await upsertOrder(store, 'shopify', base('5001', {
+      total_price: '68.40', subtotal_price: '60.00', total_discounts: '44.90', total_tax: '3.50',
+      taxes_included: false, original_total_duties_set: null,
+      shipping_address: { country_code: 'it' },
+      shipping_lines: [{ title: 'Standard', code: 'STD', price: '4.90', discounted_price: '0.00' }],
+      tags: 'vip, wholesale',
+      line_items: [
+        { id: `5001-a-${suffix}`, title: 'A', price: '30.00', quantity: 2, discount_allocations: [{ amount: '24.00' }] },
+        { id: `5001-b-${suffix}`, title: 'B', price: '40.00', quantity: 1, discount_allocations: [{ amount: '16.00' }] },
+      ],
+      refunds: [],
+    }));
+    const row = await order('5001');
+    assert.ok(Math.abs(row.discount_pct - 40) < 1e-9, `discount_pct ${row.discount_pct}`);
+    assert.equal(money(row.subtotal), 60);
+    assert.equal(money(row.discount_amount), 44.9);
+    assert.equal(money(row.shipping_amount), 0);
+    assert.equal(money(row.shipping_discount), 4.9);
+    assert.equal(money(row.tax_amount), 3.5);
+    assert.equal(money(row.duties_amount), 0);
+    assert.equal(money(row.gross_total), 68.4);
+    assert.equal(row.ship_country, 'IT');
+    assert.equal(row.taxes_included, false);
+    assert.deepEqual(row.tags, ['vip', 'wholesale']);
+    assert.equal(row.shipping_lines[0].title, 'Standard');
+    const items = await prisma.order_items.findMany({ where: { order_id: row.id }, orderBy: { product_name: 'asc' } });
+    assert.deepEqual(items.map((item) => [money(item.discount_amount), money(item.line_total)]), [[24, 36], [16, 24]]);
+  });
+
+  await record('a later payload without shipping keys keeps the stored shipping and country', async () => {
+    await upsertOrder(store, 'shopify', base('5001', { total_price: '68.40', subtotal_price: '60.00', total_discounts: '44.90', refunds: [] }));
+    const row = await order('5001');
+    assert.equal(money(row.shipping_amount), 0);
+    assert.equal(row.ship_country, 'IT');
+  });
+
+  await record('the migration recomputes an inflated stored discount_pct', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const row = await order('5001');
+    await prisma.orders.update({ where: { id: row.id }, data: { discount_pct: 66.67 } });
+    const sql = fs.readFileSync(path.join(__dirname, '..', '..', 'prisma', 'migrations', '20261215000000_order_money_foundations', 'migration.sql'), 'utf8');
+    const updates = sql.replace(/--[^\n]*/g, '').split(';').map((part) => part.trim()).filter((part) => /^UPDATE "orders"/.test(part));
+    assert.equal(updates.length, 2);
+    for (const statement of updates) await prisma.$executeRawUnsafe(statement);
+    const after = await order('5001');
+    assert.ok(Math.abs(after.discount_pct - 40) < 1e-9, `discount_pct ${after.discount_pct}`);
+  });
+
   // Cleanup: cascades to stores, orders, customers.
   await prisma.organizations.delete({ where: { id: orgId } }).catch(() => {});
   await prisma.users.delete({ where: { id: userId } }).catch(() => {});

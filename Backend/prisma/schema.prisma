@@ -337,6 +337,7 @@ model stores {
   funnel_daily_snapshots funnel_daily_snapshots[]
   store_pixel_connections store_pixel_connections?
   leak_replay_runs       leak_replay_runs[]
+  order_money_audits     order_money_audits[]
 }
 
 /// Shopper profile synced from Shopify or WooCommerce.
@@ -425,6 +426,7 @@ model abandoned_carts {
   shipping_amount                   Decimal?                            @db.Decimal(12, 2)
   duties_amount                     Decimal?                            @db.Decimal(12, 2)
   taxes_included                    Boolean?
+  ship_country                      String?                             @db.VarChar(2)
   currency                          String?                             @default("USD")
   status                            String?                             @default("abandoned")
   abandoned_at                      DateTime                            @db.Timestamptz(6)
@@ -524,6 +526,12 @@ model orders {
   duties_amount           Decimal? @db.Decimal(12, 2)
   total_received          Decimal? @db.Decimal(12, 2)
   tags                    Json     @default("[]")
+  gross_total             Decimal? @db.Decimal(12, 2)
+  shipping_discount       Decimal? @db.Decimal(12, 2)
+  taxes_included          Boolean?
+  duties_included         Boolean?
+  ship_country            String?  @db.VarChar(2)
+  shipping_lines          Json?
   orderItems              order_items[]
   reconciliation_cases    order_checkout_reconciliation_cases[]
   abandoned_carts         abandoned_carts? @relation(fields: [abandoned_cart_id], references: [id], onUpdate: NoAction)
@@ -2469,4 +2477,23 @@ model leak_precision_ledger {
   @@unique([run_id, detector], map: "uq_leak_precision_ledger_run_detector")
   @@index([detector, created_at(sort: Desc)], map: "idx_leak_precision_ledger_detector_created")
   @@index([store_id, created_at(sort: Desc)], map: "idx_leak_precision_ledger_store_created")
+}
+
+/// Revenue-leak program, Phase 1: a sample of recent orders re-read from the
+/// Shopify Admin API and compared, to the cent, with the stored money columns.
+/// Aggregates and per-field differences only; no customer identifiers.
+model order_money_audits {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  store_id   String   @db.Uuid
+  status     String   @db.VarChar(16)
+  sampled    Int      @default(0)
+  matched    Int      @default(0)
+  reconciled Int      @default(0)
+  details    Json     @default("{}")
+  error_code String?  @db.VarChar(80)
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  stores     stores   @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([store_id, created_at(sort: Desc)], map: "idx_order_money_audits_store_created")
+  @@index([created_at], map: "idx_order_money_audits_created")
 }

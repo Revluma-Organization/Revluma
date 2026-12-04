@@ -20,6 +20,31 @@ const {
   prioritizeFindings,
   INVENTORY_STOCKOUT_METHOD,
 } = require('./intelligenceFindingsEngine');
+const { QUALIFIED_DIMENSION } = require('./leakProgram/trafficQuality');
+
+/**
+ * Qualified sessions for the evaluated days: ShopifyQL's own count without the
+ * non-buying segments (stored by the funnel sync under one exclusion signature).
+ * Null unless the newest signature covers every evaluated day, so a partial
+ * reference is never mixed with raw days.
+ */
+function qualifiedSessionsFor(rows, coveredDays, rawSessions) {
+  const qualified = rows.filter(row => row.dimension === QUALIFIED_DIMENSION && row.dimension_value);
+  if (!qualified.length) return null;
+  const latest = qualified.reduce((a, b) => (new Date(b.day) > new Date(a.day) ? b : a)).dimension_value;
+  const bySignature = qualified.filter(row => row.dimension_value === latest);
+  const days = new Set(bySignature.map(row => new Date(row.day).getTime()));
+  if (!coveredDays.every(day => days.has(day))) return null;
+  const qualifiedSessions = bySignature.filter(row => coveredDays.includes(new Date(row.day).getTime()))
+    .reduce((sum, row) => sum + (Number.isInteger(row.sessions) ? row.sessions : 0), 0);
+  return {
+    qualifiedSessions,
+    excludedSessions: Math.max(0, rawSessions - qualifiedSessions),
+    excludedSegments: String(latest).startsWith('excl:') ? String(latest).slice(5).split('|').filter(Boolean) : [],
+  };
+}
+const { assessDetectors, summarizeAssessments } = require('./leakProgram/detectorContracts');
+const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
 
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
 
@@ -711,10 +736,16 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
   let primarySignalEvaluation = null;
   const funnelDisabledTypes = await loadDisabledTypes(prisma);
   const funnelDiagnostics = [];
+  // Per-store inputs for the detector data contracts. Facts and samples are
+  // filled in as the pass establishes them; anything never reached stays
+  // unknown and the affected detectors report cannot_assess.
+  const contractContexts = [];
 
   for (const store of stores) {
     const scope = { organizationId, storeId: store.id };
     const storeCandidates = [];
+    const contractContext = { storeId: store.id, domainByKey: new Map(), facts: { store_connected: true }, samples: {} };
+    contractContexts.push(contractContext);
     const registrationFailures = await prisma.webhook_registrations.count({
       where: { store_id: store.id, status: 'failed' },
     });
@@ -740,6 +771,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
         }).catch(() => [])
       : [];
     const domainByKey = new Map((domainRows || []).map(row => [row.domain, row]));
+    contractContext.domainByKey = domainByKey;
+    contractContext.facts.sync_verified = Boolean(verifiedSync(store)) && registrationFailures === 0;
 
     if (!verifiedSync(store) || registrationFailures > 0) {
       diagnostics.push({ storeId: store.id, status: 'insufficient_sync_verification' });
@@ -767,6 +800,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       });
     }
 
+    contractContext.facts.store_profile_present = Boolean(storeProfile);
     const domainSync = domainByKey.get('store_domains') ? domainFreshness(domainByKey.get('store_domains'), now) : null;
     const domainAllowed = !domainSync || domainSync.state === 'fresh';
 
@@ -812,6 +846,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       totalProductsCount = await prisma.products.count({
         where: { store_id: store.id },
       }).catch(() => activeProductsCount);
+      contractContext.samples.products_total = Number.isInteger(totalProductsCount) ? totalProductsCount : undefined;
       const inactiveProductsCount = Math.max(0, (totalProductsCount ?? 0) - (activeProductsCount ?? 0));
       if (totalProductsCount > 0 && (activeProductsCount === 0 || (inactiveProductsCount >= 3 && inactiveProductsCount / totalProductsCount >= 0.5))) {
         storeCandidates.push(detectProductsUnpublishedOrUnavailable({
@@ -864,6 +899,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     let trafficEvaluated = false;
     let trafficSource = 'analytics.reports';
     let trafficWindow = null;
+    // Phase 1 traffic quality: sessions from non-buying segments, beside the raw count.
+    let trafficQuality = null;
 
     if (providedAnalytics && providedAnalytics.status === 'ok' && Number.isInteger(providedAnalytics.sessions) && providedAnalytics.sessions >= 0) {
       trafficEvaluated = true;
@@ -873,16 +910,18 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       // ShopifyQL human sessions for the complete days inside the window. The
       // latest day or two may not be reported yet, so the window is narrowed
       // to the days actually covered, and too little coverage evaluates nothing.
-      const days = await prisma.funnel_daily_snapshots.findMany({
-        where: { store_id: store.id, dimension: 'total', day: { gte: new Date(currentStart), lt: new Date(currentEnd) } },
-        select: { day: true, sessions: true },
+      const windowRows = await prisma.funnel_daily_snapshots.findMany({
+        where: { store_id: store.id, dimension: { in: ['total', QUALIFIED_DIMENSION] }, day: { gte: new Date(currentStart), lt: new Date(currentEnd) } },
+        select: { day: true, dimension: true, dimension_value: true, sessions: true },
       });
+      const days = windowRows.filter(row => (row.dimension || 'total') === 'total');
       const covered = [...new Set(days.map(row => new Date(row.day).getTime()))].sort((a, b) => a - b);
       if (covered.length >= Math.max(1, periodDays - 2)) {
         trafficEvaluated = true;
         verifiedSessions = days.reduce((sum, row) => sum + (Number.isInteger(row.sessions) ? row.sessions : 0), 0);
         trafficSource = 'shopifyql_sessions';
         trafficWindow = { start: covered[0], end: covered[covered.length - 1] + DAY, days: covered.length };
+        trafficQuality = qualifiedSessionsFor(windowRows, covered, verifiedSessions);
       }
     } else if (analyticsCheck.state === 'fresh' && !prisma.funnel_daily_snapshots && prisma.events && typeof prisma.events.count === 'function') {
       // Legacy path for deployments without the funnel snapshot table.
@@ -893,6 +932,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       trafficSource = 'analytics.reports';
     }
 
+    contractContext.facts.traffic_evaluated = trafficEvaluated;
     const deferredTrafficDiagnostic = !trafficEvaluated
       ? (analyticsCheck.state === EVALUATION_STATES.EVALUATION_FAILED
         ? { storeId: store.id, status: 'traffic_analytics_evaluation_failed', error_code: analyticsCheck.errorCode }
@@ -1008,6 +1048,10 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       });
       storeCandidates.push(...funnel.findings);
       funnelDiagnostics.push(...funnel.diagnostics);
+      if (funnel.contract) {
+        Object.assign(contractContext.facts, funnel.contract.facts);
+        Object.assign(contractContext.samples, funnel.contract.samples);
+      }
     } catch (error) {
       // A funnel failure must never hide the other findings.
       funnelDiagnostics.push({ storeId: store.id, status: 'funnel_evaluation_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
@@ -1026,6 +1070,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       select: { source: true, source_run_id: true, certified_at: true, customer_lifetime_verified: true },
     });
 
+    contractContext.facts.order_coverage_certified = Boolean(coverage && coverage.source === TRUSTED_SOURCE && coverage.source_run_id);
     if (!coverage || coverage.source !== TRUSTED_SOURCE || !coverage.source_run_id) {
       diagnostics.push({ storeId: store.id, status: 'order_history_completeness_unverified' });
       if (deferredTrafficDiagnostic) diagnostics.push(deferredTrafficDiagnostic);
@@ -1063,6 +1108,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
         },
         select: { id: true, last_succeeded_at: true },
       });
+      contractContext.facts.refund_history_complete = Boolean(refundSync);
       if (refundSync) {
         const transactions = await prisma.order_transactions.findMany({
           where: {
@@ -1076,6 +1122,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
           select: { external_id: true, external_order_id: true, amount: true, currency: true, processed_at: true },
         });
         const refundCurrencies = sameCurrency(transactions);
+        contractContext.facts.single_currency_refunds = refundCurrencies.length <= 1;
+        contractContext.samples.refunds_current = transactions.filter(row => row.processed_at.getTime() >= currentStart).length;
+        contractContext.samples.refunds_previous = transactions.length - contractContext.samples.refunds_current;
         if (transactions.length && refundCurrencies.length === 1) {
           const currentRefunds = transactions.filter(row => row.processed_at.getTime() >= currentStart);
           const previousRefunds = transactions.filter(row => row.processed_at.getTime() < currentStart);
@@ -1114,6 +1163,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     const liveOrders = orders.filter(o => !EXCLUDED_RECOVERY_STATUSES.has(String(o.recovery_status || '').toLowerCase()));
     const current = liveOrders.filter(o => o.ordered_at.getTime() >= currentStart);
     const previous = liveOrders.filter(o => o.ordered_at.getTime() < currentStart);
+    contractContext.samples.orders_current = current.length;
+    contractContext.samples.orders_previous = previous.length;
+    contractContext.facts.single_currency_orders = sameCurrency(liveOrders).length <= 1;
 
     // Fulfillment backlog check (non-cancelled live orders older than 48h still unfulfilled)
     const fulfillSync = domainByKey.get('fulfillments') ? domainFreshness(domainByKey.get('fulfillments'), now) : null;
@@ -1150,6 +1202,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
           source: trafficSource,
           storeId: store.id,
           verifiedSessions,
+          ...(trafficQuality ? { qualifiedSessions: trafficQuality.qualifiedSessions, excludedSessions: trafficQuality.excludedSessions, excludedSegments: trafficQuality.excludedSegments } : {}),
           currentOrdersCount: 0,
           openAbandonedCount,
           coverage_source: coverage.source,
@@ -1237,6 +1290,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     storeCandidates.push(detectRevenueChange({ scope, evidence }));
     storeCandidates.push(detectOrderVolumeChange({ scope, evidence }));
 
+    contractContext.facts.customer_lifetime_verified = Boolean(coverage.customer_lifetime_verified);
     if (!coverage.customer_lifetime_verified) {
       diagnostics.push({ storeId: store.id, status: 'customer_lifetime_history_unverified' });
       candidates.push(...storeCandidates);
@@ -1256,6 +1310,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
 
     const currentBuyers = [...new Set(current.map(o => o.customer_id))];
     const previousBuyers = [...new Set(previous.map(o => o.customer_id))];
+    contractContext.samples.buyers_current = currentBuyers.length;
+    contractContext.samples.buyers_previous = previousBuyers.length;
     const allBuyers = [...new Set([...currentBuyers, ...previousBuyers])];
     const earliest = await prisma.orders.groupBy({
       by: ['customer_id'],
@@ -1292,10 +1348,27 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
   const findings = prioritizeFindings(candidates);
   // Never clear a condition that this same pass reported.
   const reported = new Set(findings.map(item => item?.dedupe_key).filter(Boolean));
+  const detectorTypes = [...new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES])];
+  const detectorAssessments = contractContexts.flatMap(context => assessDetectors(detectorTypes, {
+    ...context,
+    now,
+    findingTypes: candidates.filter(item => item && item.scope?.storeId === context.storeId).map(item => item.type),
+  }));
+  // A detector that cannot assess has not seen the condition go away: its open
+  // finding stays open (gate 1.5 - "can't assess" is never "nothing found").
+  const cannotAssess = new Set(detectorAssessments.filter(item => item.state === 'cannot_assess').map(item => `${item.storeId}:${item.type}`));
+  const clearDiagnostics = [];
+  const clearable = cleared.filter(item => !reported.has(item.dedupe_key)).filter((item) => {
+    if (!cannotAssess.has(`${item.storeId}:${item.type}`)) return true;
+    clearDiagnostics.push({ storeId: item.storeId, status: 'clear_withheld_cannot_assess', type: item.type });
+    return false;
+  });
   return {
     findings,
-    cleared: cleared.filter(item => !reported.has(item.dedupe_key)),
-    diagnostics: [...diagnostics, ...funnelDiagnostics],
+    detector_assessments: detectorAssessments,
+    detector_assessment_summary: summarizeAssessments(detectorAssessments),
+    cleared: clearable,
+    diagnostics: [...diagnostics, ...funnelDiagnostics, ...clearDiagnostics],
     signal_evaluation: primarySignalEvaluation || buildSignalEvaluationSummary({ store: null, now, periodDays }),
     evaluated_at: now.toISOString(),
     period_days: periodDays,

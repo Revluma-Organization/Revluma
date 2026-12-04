@@ -95,24 +95,37 @@ test('scalar mapper: dates validated, presentment currency captured, tags saniti
   const { _internal } = loadEnrichment(async () => ({}), prismaStub());
   void _internal;
   const { mapScalarRow } = require('../services/orderEnrichment');
+  const money = (amount) => ({ shopMoney: { amount, currencyCode: 'EUR' } });
   const row = mapScalarRow({
     id: GID,
     presentmentCurrencyCode: 'EUR', displayFulfillmentStatus: 'FULFILLED',
     processedAt: '2026-10-30T10:00:00Z', closedAt: 'not-a-date', sourceName: 'web', test: true,
     tags: ['vip', 7, null],
-    totalTaxSet: { shopMoney: { amount: '3.25', currencyCode: 'EUR' } },
-    totalShippingPriceSet: { shopMoney: { amount: '5.50', currencyCode: 'EUR' } },
-    totalDutiesSet: { shopMoney: { amount: '1.10', currencyCode: 'EUR' } },
-    totalReceivedSet: { shopMoney: { amount: '21.99', currencyCode: 'EUR' } },
+    totalPriceSet: money('29.84'),
+    totalTaxSet: money('3.25'),
+    // Order has originalTotalDutiesSet / currentTotalDutiesSet; there is no
+    // Order.totalDutiesSet (selecting it failed the whole query).
+    originalTotalDutiesSet: money('1.10'),
+    totalReceivedSet: money('21.99'),
+    taxesIncluded: false,
+    shippingAddress: { countryCodeV2: 'IT' },
+    shippingLines: { nodes: [{ title: 'Express', isRemoved: false, originalPriceSet: money('6.00'), discountedPriceSet: money('5.50') }], pageInfo: { hasNextPage: false } },
   });
   assert.equal(row.presentment_currency, 'EUR');
   assert.equal(row.display_fulfillment_status, 'FULFILLED');
   assert.equal(row.processed_at.toISOString(), '2026-10-30T10:00:00.000Z');
-  assert.equal(row.closed_at, null, 'invalid timestamps are dropped, never persisted');
+  assert.equal(row.closed_at, undefined, 'invalid timestamps are dropped, never persisted');
   assert.equal(row.source_name, 'web');
   assert.equal(row.test_flag, true);
   assert.deepEqual(row.tags, ['vip', '7', 'null']);
   assert.equal(Number(row.tax_amount), 3.25);
+  assert.equal(row.shipping_amount, 5.5);
+  assert.equal(row.shipping_discount, 0.5);
+  assert.equal(row.duties_amount, 1.1);
+  assert.equal(row.total_received, 21.99);
+  assert.equal(row.gross_total, 29.84);
+  assert.equal(row.ship_country, 'IT');
+  assert.equal(row.taxes_included, false);
 });
 
 test('transactions persist from connection shape and reconcile vanished rows', async () => {

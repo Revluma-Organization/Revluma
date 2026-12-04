@@ -288,12 +288,17 @@ function detectTrafficWithoutOrders({ scope, evidence }) {
   const checkoutContext = Number.isInteger(evidence.openAbandonedCount) && evidence.openAbandonedCount > 0
     ? ` Synchronized checkout records also show ${evidence.openAbandonedCount} open abandoned ${evidence.openAbandonedCount === 1 ? 'checkout' : 'checkouts'} in the recent window.`
     : '';
+  // Phase 1 traffic quality: name the non-buying share instead of letting it inflate the claim.
+  const excluded = Number.isInteger(evidence.excludedSessions) && evidence.excludedSessions > 0 && Number.isInteger(evidence.qualifiedSessions);
+  const qualityContext = excluded
+    ? ` ${evidence.excludedSessions} of those sessions came from segments that never buy${Array.isArray(evidence.excludedSegments) && evidence.excludedSegments.length ? ` (${evidence.excludedSegments.join(', ')})` : ''}; ${evidence.qualifiedSessions} were qualified sessions.`
+    : '';
   const item = finding(
     TYPES.TRAFFIC_WITHOUT_ORDERS,
     scope,
     'high',
     'Storefront traffic recorded with zero completed orders',
-    `Verified analytics recorded ${evidence.verifiedSessions} storefront ${evidence.verifiedSessions === 1 ? 'session' : 'sessions'} alongside 0 completed live orders across the ${windowDays}-day evaluation period.${checkoutContext} This indicates a potential conversion concern to investigate, but does not establish a specific technical or merchandising root cause.`,
+    `Verified analytics recorded ${evidence.verifiedSessions} storefront ${evidence.verifiedSessions === 1 ? 'session' : 'sessions'} alongside 0 completed live orders across the ${windowDays}-day evaluation period.${qualityContext}${checkoutContext} This indicates a potential conversion concern to investigate, but does not establish a specific technical or merchandising root cause.`,
     { ...evidence, source: evidence.source || 'analytics', storeId: scope.storeId },
     {
       label: 'Investigate purchasing funnel',

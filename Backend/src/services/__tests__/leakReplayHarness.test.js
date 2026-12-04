@@ -412,3 +412,22 @@ test('a probe failure keeps its SQLSTATE in the probe result', async () => {
   const results = await runProbes(db, { storeId: STORE, asOf: NOW, savepoints: true });
   assert.equal(results.find((r) => r.probe_id === 'traffic_decline').error_code, 'P2010:42883');
 });
+
+test('runReplay records which detectors could not assess (Phase 1 data contracts)', async () => {
+  const { prisma } = replayPrisma();
+  const evaluate = async () => ({
+    findings: [],
+    detector_assessments: [
+      { storeId: STORE, type: 'revenue_change', state: 'cannot_assess', reasons: [{ code: 'sample_below_minimum', sample: 'orders_current' }, { code: 'resource_stale', resource: 'orders' }] },
+      { storeId: STORE, type: 'inventory_stockouts', state: 'not_detected', reasons: [] },
+      { storeId: OTHER_STORE, type: 'revenue_change', state: 'detected', reasons: [] },
+    ],
+  });
+  const out = await runReplay(prisma, { storeId: STORE, asOf: NOW, persist: false, evaluate, now: () => NOW });
+  assert.deepEqual(out.summary.detector_assessments, {
+    detected: 0, not_detected: 1, cannot_assess: 1,
+    cannot_assess_detectors: [{ type: 'revenue_change', reasons: ['sample_below_minimum:orders_current', 'resource_stale:orders'] }],
+  });
+  const recorded = await runReplay(prisma, { storeId: STORE, asOf: NOW, persist: false, mode: MODES.RECORDED, now: () => NOW });
+  assert.equal(recorded.summary.detector_assessments, null, 'recorded mode does not evaluate contracts');
+});

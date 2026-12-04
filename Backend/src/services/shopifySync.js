@@ -7,6 +7,7 @@ const { reconcileShopifyWebhooks } = require('./shopifyWebhookService');
 const logger = require('../utils/logger');
 const coordination = require('./coordination');
 const { shopifyGraphqlOrderTotals } = require('./shopifyOrderFinancials');
+const { withOrderFieldFallback, graphqlOrderMoney } = require('./orderMoney');
 const { FEATURE_FIELDS, runPredictionChain } = require('./featureWorkerService');
 const { syncProducts, forEachLimited } = require('./productSync');
 const { beginAttempt, recordSuccess, recordFailure, recordDegraded, recordProgress, mergeCheckpoint, domainForSetupStage } = require('./syncDomainState');
@@ -219,6 +220,11 @@ function orderPayload(order) {
     refunds: [],
     subtotal_price: money(order.subtotalPriceSet),
     total_discounts: money(order.totalDiscountsSet),
+    // `total_price` above is net; the pre-refund total travels separately.
+    gross_total_price: totals.gross,
+    // Shipping lines, tax, duties, ship-to country, source, tags: the same
+    // REST-shaped keys a Shopify order webhook carries (orderMoney.js).
+    ...graphqlOrderMoney(order),
     // No silent USD: a missing currency fails closed during ingestion.
     currency: totals.currency,
     customer: order.customer ? {
@@ -289,9 +295,10 @@ async function verifyOrderReadScope(store, graphql = shopifyGraphql) {
   return { readOrders: true, readAllOrders: scopes.has('read_all_orders') };
 }
 
-async function syncOrders(store) {
-  await verifyOrderReadScope(store);
-  const query = `
+// `selection` is one of orderMoney.ORDER_FIELD_TIERS (money, tax, duties,
+// shipping lines, ship-to country).
+function ordersQuery(selection) {
+  return `
     query Orders($first: Int!, $after: String) {
       orders(first: $first, after: $after, sortKey: CREATED_AT, reverse: true) {
         nodes {
@@ -301,7 +308,7 @@ async function syncOrders(store) {
           totalPriceSet { shopMoney { amount currencyCode } }
           totalRefundedSet { shopMoney { amount currencyCode } }
           subtotalPriceSet { shopMoney { amount currencyCode } }
-          totalDiscountsSet { shopMoney { amount currencyCode } }
+          totalDiscountsSet { shopMoney { amount currencyCode } }${selection}
           customer { id email firstName lastName phone }
           lineItems(first: 250) {
             nodes {
@@ -320,7 +327,16 @@ async function syncOrders(store) {
       }
     }
   `;
-  const orders = await fetchConnection(store, query, 'orders');
+}
+
+async function syncOrders(store) {
+  await verifyOrderReadScope(store);
+  // A field Shopify rejects (e.g. no access to addresses) drops one tier
+  // instead of failing the order sync; the rejection is logged as an error.
+  const { result: orders } = await withOrderFieldFallback(
+    (selection) => fetchConnection(store, ordersQuery(selection), 'orders'),
+    { logger, storeId: store.id, context: 'order_sync' },
+  );
   // Check all records before any writes, so a truncated child cannot produce a
   // successful sync or silently replace previously complete order items.
   await completeLineItems(store, orders, 'Order');
@@ -379,11 +395,14 @@ function abandonedPayload(checkout) {
     abandoned_checkout_url: checkout.abandonedCheckoutUrl,
     total_price: money(checkout.totalPriceSet),
     subtotal_price: money(checkout.subtotalPriceSet),
-    discount_amount: money(checkout.totalDiscountsSet),
+    // AbandonedCheckout's field is totalDiscountSet (singular); reading the
+    // Order spelling left every checkout's discount null.
+    discount_amount: money(checkout.totalDiscountSet),
     tax_amount: money(checkout.totalTaxSet),
     duties_amount: money(checkout.totalDutiesSet),
     shipping_amount: null, // Not exposed by Shopify's AbandonedCheckout object.
     taxes_included: typeof checkout.taxesIncluded === 'boolean' ? checkout.taxesIncluded : null,
+    ship_country: checkout.shippingAddress?.countryCodeV2 || null,
     currency: checkout.totalPriceSet?.shopMoney?.currencyCode ?? null,
     customer: checkout.customer ? {
       id: externalId(checkout.customer.id),
@@ -425,6 +444,7 @@ async function syncAbandonedCheckouts(store, report = {}) {
           totalDiscountSet { shopMoney { amount currencyCode } }
           totalTaxSet { shopMoney { amount currencyCode } }
           totalDutiesSet { shopMoney { amount currencyCode } }
+          shippingAddress { countryCodeV2 }
           customer { id email firstName lastName phone }
           lineItems(first: 250) {
             nodes {

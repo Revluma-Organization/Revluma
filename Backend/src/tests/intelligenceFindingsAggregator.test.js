@@ -139,3 +139,56 @@ test('refund finding is withheld when refund synchronization is not certified co
   assert.equal(result.findings.some(f => f.type === 'refund_increase'), false);
   assert.ok(result.diagnostics.some(item => item.status === 'refund_history_completeness_unverified'));
 });
+
+test('every detector is assessed: unmet data contracts render cannot_assess, never all-clear', async () => {
+  const db = fakeDb();
+  const result = await evaluateOrganizationFindings(db, 'org-1', { now: '2026-10-27T11:00:00Z' });
+  const { TYPES } = require('../services/intelligenceFindingsEngine');
+  const { FUNNEL_FINDING_TYPES } = require('../services/funnelFindingContract');
+  const expected = new Set([...Object.values(TYPES), ...FUNNEL_FINDING_TYPES]);
+  assert.equal(result.detector_assessments.length, expected.size);
+  assert.deepEqual(new Set(result.detector_assessments.map(item => item.type)), expected);
+  assert.ok(result.detector_assessments.every(item => item.storeId === 'store-1' && item.contract === 'declared'));
+  // Order history is not certified and no domain ledger exists: nothing may read as "nothing found".
+  const revenue = result.detector_assessments.find(item => item.type === 'revenue_change');
+  assert.equal(revenue.state, 'cannot_assess');
+  assert.ok(revenue.reasons.some(reason => reason.code === 'precondition_not_met' && reason.precondition === 'order_coverage_certified'));
+  assert.ok(revenue.reasons.some(reason => reason.code === 'resource_not_synced' && reason.resource === 'orders'));
+  // The integration detector needs only a connected store: met, nothing found.
+  const integration = result.detector_assessments.find(item => item.type === 'integration_failure');
+  assert.equal(integration.state, 'not_detected');
+  assert.equal(result.detector_assessment_summary.not_detected, 1);
+  assert.equal(result.detector_assessment_summary.cannot_assess, expected.size - 1);
+});
+
+test('a reported finding is assessed as detected', async () => {
+  const db = fakeDb(8);
+  const result = await evaluateOrganizationFindings(db, 'org-1', { now: '2026-10-27T11:00:00Z' });
+  assert.equal(result.detector_assessments.find(item => item.type === 'integration_failure').state, 'detected');
+});
+
+test('traffic without orders reports qualified sessions beside the raw count', async () => {
+  const db = fakeDb();
+  const now = new Date('2026-10-27T11:00:00Z');
+  db.intelligence_order_coverage.findFirst = async () => ({ source: 'shopify_verified_history_v1', source_run_id: 'run-1', customer_lifetime_verified: true });
+  db.store_sync_domain_states = { findMany: async () => [{ domain: 'analytics.reports', status: 'ok', last_succeeded_at: new Date(now.getTime() - 3600000), last_attempted_at: new Date(now.getTime() - 3600000) }] };
+  const rows = [];
+  for (let d = 1; d <= 7; d++) {
+    const day = new Date(Date.UTC(2026, 9, 19 + d));
+    if (day >= now) continue;
+    rows.push({ day, dimension: 'total', dimension_value: 'all', sessions: 100 });
+    rows.push({ day, dimension: 'qualified_sessions', dimension_value: 'excl:Botland', sessions: 60 });
+  }
+  db.funnel_daily_snapshots = { findMany: async args => {
+    assert.deepEqual(args.where.dimension, { in: ['total', 'qualified_sessions'] });
+    return rows.filter(row => row.day >= args.where.day.gte && row.day < args.where.day.lt);
+  } };
+  const result = await evaluateOrganizationFindings(db, 'org-1', { now: now.toISOString(), periodDays: 7 });
+  const finding = result.findings.find(f => f.type === 'traffic_without_orders');
+  assert.ok(finding, JSON.stringify(result.diagnostics));
+  const days = finding.evidence.verifiedSessions / 100;
+  assert.equal(finding.evidence.qualifiedSessions, days * 60);
+  assert.equal(finding.evidence.excludedSessions, days * 40);
+  assert.deepEqual(finding.evidence.excludedSegments, ['Botland']);
+  assert.match(finding.description, new RegExp(`${days * 40} of those sessions came from segments that never buy \\(Botland\\); ${days * 60} were qualified sessions`));
+});

@@ -207,5 +207,24 @@ test('blog article bodies are stored as marked excerpts so a large blog syncs', 
 test('short blog article bodies are stored unchanged and unmarked', async () => {
   const { graphql } = graphqlFor(() => ({ blogs: connection([{ id: 'gid://shopify/Blog/1', title: 'News', articles: connection([{ id: 'gid://shopify/Article/1', body: '<p>Hello</p>' }]) }]) }), ['read_content']);
   const result = await service.fetchAll({ id: STORE }, 'content.blogs', graphql);
-  assert.deepEqual(result.records[0].articles.nodes[0], { id: 'gid://shopify/Article/1', body: '<p>Hello</p>' });
+  assert.deepEqual(result.records[0].articles.nodes[0], { id: 'gid://shopify/Article/1', body: '<p>Hello</p>', productLinks: [], collectionLinks: [] });
+});
+
+test('product links are read from the full article body, past the stored excerpt', async () => {
+  const filler = `<p>${'a'.repeat(6000)}</p>`;
+  const body = `<a href="/products/early-book">x</a>${filler}<a href="https://shop.example.com/collections/all/products/Late-Book?variant=1">y</a><a href='/collections/fiction'>z</a>`;
+  const { graphql } = graphqlFor(() => ({ blogs: connection([{ id: 'gid://shopify/Blog/1', title: 'News', articles: connection([{ id: 'gid://shopify/Article/1', body }]) }]) }), ['read_content']);
+  const result = await service.fetchAll({ id: STORE }, 'content.blogs', graphql);
+  const stored = result.records[0].articles.nodes[0];
+  assert.equal(stored.bodyTruncated, true);
+  assert.ok(!stored.body.includes('late-book') && !stored.body.includes('Late-Book'), 'the late link is outside the excerpt');
+  assert.deepEqual(stored.productLinks, [{ handle: 'early-book', host: null }, { handle: 'late-book', host: 'shop.example.com' }]);
+  assert.deepEqual(stored.collectionLinks, [{ handle: 'fiction', host: null }]);
+});
+
+test('pages carry the product links in their body', async () => {
+  const { graphql } = graphqlFor(() => ({ pages: connection([{ id: 'gid://shopify/Page/1', title: 'Gift guide', body: '<a href="/fr/products/livre">Livre</a>' }]) }), ['read_content']);
+  const result = await service.fetchAll({ id: STORE }, 'content.pages', graphql);
+  assert.deepEqual(result.records[0].productLinks, [{ handle: 'livre', host: null }]);
+  assert.deepEqual(result.records[0].collectionLinks, []);
 });

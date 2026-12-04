@@ -6,6 +6,7 @@ const { rfmSync } = require('./mlService');
 const { runInBackground } = require('./pythonPresence');
 const { lastCheckoutActivity, nextCheckoutStatus } = require('./checkoutInactivity');
 const { shopifyNetOrderTotal, shopifyRefundedAmount } = require('./shopifyOrderFinancials');
+const { merchandiseDiscountPct, orderMoneyColumns } = require('./orderMoney');
 const {
   computeCustomerLifetimeValue,
   normalizeCurrency,
@@ -234,6 +235,34 @@ function bestEffortOrderGid(payload) {
   return null;
 }
 
+// REST checkout shipping lines: { price, ... }. Unknown when any price is.
+function checkoutShippingFromLines(lines) {
+  if (!Array.isArray(lines) || !lines.length) return null;
+  let sum = 0;
+  for (const line of lines) {
+    const amount = Number(line?.discounted_price ?? line?.price);
+    if (!Number.isFinite(amount) || amount < 0) return null;
+    sum += amount;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
+function checkoutShipCountry(payload) {
+  const code = payload?.ship_country ?? payload?.shipping_address?.country_code;
+  return typeof code === 'string' && /^[A-Za-z]{2}$/.test(code) ? code.toUpperCase() : null;
+}
+
+function lineDiscountAllocations(item) {
+  if (!Array.isArray(item?.discount_allocations)) return null;
+  let sum = 0;
+  for (const allocation of item.discount_allocations) {
+    const amount = Number(allocation?.amount);
+    if (!Number.isFinite(amount) || amount < 0) return 'invalid';
+    sum += amount;
+  }
+  return Math.round(sum * 100) / 100;
+}
+
 async function upsertOrder(store, provider, payload) {
   const customer = customerData(provider, payload);
   const orderExternalId = String(payload.id || payload.order_id);
@@ -268,9 +297,21 @@ async function upsertOrder(store, provider, payload) {
   }
   const subtotal = subtotalValue;
   const discountAmount = Math.max(0, discountValue);
-  const discountPct = subtotal > 0 ? Math.min(100, (discountAmount / subtotal) * 100) : 0;
   const couponCode = payload.discount_codes?.[0]?.code || payload.coupon_lines?.[0]?.code || null;
   const lineItems = payload.line_items || payload.products || [];
+  // Merchandise discount as a share of the pre-discount price (orderMoney.js).
+  // `subtotal` is already after discounts, so discount / subtotal overstated
+  // it ($40 off $100 read as 66.7%). Shopify line allocations carry both line
+  // and order-level discounts and exclude shipping discounts; other providers
+  // use the order-level fallback.
+  const discountPct = merchandiseDiscountPct({
+    lineItems: provider === 'shopify' ? lineItems : null,
+    subtotal,
+    discount: discountAmount,
+  });
+  // Shipping, tax, duties, gross, ship-to country (Shopify only). Keys the
+  // payload does not carry are omitted, so an update never erases them.
+  const moneyColumns = provider === 'shopify' ? orderMoneyColumns(payload) : {};
   // `orders.total` is net of refunds; the refunded amount is kept alongside it so
   // gross value can be reconstructed (net + refunded) instead of guessed. A null
   // here means the payload carried no verifiable refund evidence.
@@ -350,6 +391,7 @@ async function upsertOrder(store, provider, payload) {
         subtotal,
         discount_amount: discountAmount,
         discount_pct: discountPct,
+        ...moneyColumns,
         currency,
         coupon_used: Boolean(payload.discount_codes?.length || payload.coupon_lines?.length),
         coupon_code: couponCode,
@@ -375,6 +417,7 @@ async function upsertOrder(store, provider, payload) {
         subtotal,
         discount_amount: discountAmount,
         discount_pct: discountPct,
+        ...moneyColumns,
         coupon_used: Boolean(payload.discount_codes?.length || payload.coupon_lines?.length),
         coupon_code: couponCode,
         recovery_status: recoveryStatus,
@@ -388,7 +431,9 @@ async function upsertOrder(store, provider, payload) {
       const discountedPrice = item.discounted_price == null ? null : parseAmount(item.discounted_price);
       const originalLineTotal = item.original_total == null ? unitPrice * quantity : parseAmount(item.original_total);
       const discountedLineTotal = item.discounted_total == null ? null : parseAmount(item.discounted_total);
-      const itemDiscount = parseAmount(item.discount_amount ?? 0);
+      // The sync's payload carries discount_amount; a REST webhook line carries
+      // discount_allocations (line and allocated order-level discounts).
+      const itemDiscount = parseAmount(item.discount_amount ?? lineDiscountAllocations(item) ?? 0);
       const fulfilledQuantity = item.fulfilled_quantity == null ? null : Number(item.fulfilled_quantity);
       const remainingQuantity = item.remaining_quantity == null ? null : Number(item.remaining_quantity);
       // A malformed line item is skipped rather than persisted as a zero-value
@@ -422,7 +467,7 @@ async function upsertOrder(store, provider, payload) {
           original_line_total: originalLineTotal,
           discount_amount: itemDiscount,
           currency: normalizeCurrency(item.currency) || currency,
-          line_total: discountedLineTotal === null ? unitPrice * quantity : discountedLineTotal,
+          line_total: discountedLineTotal === null ? Math.max(0, originalLineTotal - itemDiscount) : discountedLineTotal,
           ordered_at: orderDate,
         },
         update: {
@@ -434,7 +479,7 @@ async function upsertOrder(store, provider, payload) {
           unit_price: unitPrice, discounted_unit_price: discountedPrice,
           original_line_total: originalLineTotal, discount_amount: itemDiscount,
           currency: normalizeCurrency(item.currency) || currency,
-          line_total: discountedLineTotal === null ? unitPrice * quantity : discountedLineTotal,
+          line_total: discountedLineTotal === null ? Math.max(0, originalLineTotal - itemDiscount) : discountedLineTotal,
           ordered_at: orderDate,
         },
       });
@@ -821,11 +866,14 @@ async function upsertAbandonedCart(store, payload) {
     recovery_url: payload.abandoned_checkout_url || payload.recovery_url || null,
     cart_value: cartValue,
     subtotal: financialField(payload.subtotal_price ?? payload.subtotal, existing?.subtotal),
-    discount_amount: financialField(payload.discount_amount, existing?.discount_amount),
-    tax_amount: financialField(payload.tax_amount, existing?.tax_amount),
-    shipping_amount: financialField(payload.shipping_amount, existing?.shipping_amount),
-    duties_amount: financialField(payload.duties_amount, existing?.duties_amount),
+    // The sync's payload uses discount_amount/tax_amount/...; a REST checkout
+    // webhook carries total_discounts, total_tax, total_duties and shipping_lines.
+    discount_amount: financialField(payload.discount_amount ?? payload.total_discounts, existing?.discount_amount),
+    tax_amount: financialField(payload.tax_amount ?? payload.total_tax, existing?.tax_amount),
+    shipping_amount: financialField(payload.shipping_amount ?? checkoutShippingFromLines(payload.shipping_lines), existing?.shipping_amount),
+    duties_amount: financialField(payload.duties_amount ?? payload.total_duties, existing?.duties_amount),
     taxes_included: typeof payload.taxes_included === 'boolean' ? payload.taxes_included : (existing?.taxes_included ?? null),
+    ship_country: checkoutShipCountry(payload) ?? existing?.ship_country ?? null,
     currency: cartCurrency,
     status: nextCheckoutStatus({ completedAt, existingStatus: existing?.status, isStale: isStaleEvent, sourceAbandoned: payload.source_abandoned }),
     abandoned_at: existing?.abandoned_at || sourceDate(payload.created_at) || new Date(),
