@@ -21,6 +21,7 @@
 const { prisma } = require('../configs/database');
 const { shopifyGraphql } = require('./shopifyGraphql');
 const logger = require('../utils/logger');
+const { bulkUpsert, supportsBulk, PRODUCT_SPEC, VARIANT_SPEC } = require('./bulkUpsert');
 
 const PAGE_SIZE = 50;
 // Products on one page are independent rows, so they are written a few at a
@@ -223,6 +224,36 @@ async function upsertProduct(store, product, db = prisma) {
   });
 }
 
+/**
+ * Persist one fully expanded page of products with set-based statements:
+ * products, then variants, then reconciliation of variants Shopify no longer
+ * returns for these products. Mapping runs first, so a malformed node fails
+ * the page before anything is written (as the per-row path did).
+ */
+async function writeProductPage(store, products, db = prisma) {
+  const productRows = [];
+  const variantRows = [];
+  const productIds = [];
+  for (const product of products) {
+    const mapped = mapProduct(store.id, product);
+    productRows.push(mapped);
+    productIds.push(mapped.external_id);
+    for (const variant of variantList(product)) variantRows.push(mapVariant(store.id, mapped.external_id, variant));
+  }
+  if (!productRows.length) return { products: 0, variants: 0 };
+  await bulkUpsert(db, PRODUCT_SPEC, productRows);
+  await bulkUpsert(db, VARIANT_SPEC, variantRows);
+  const keepIds = variantRows.map(row => row.external_id);
+  await db.product_variants.deleteMany({
+    where: {
+      store_id: store.id,
+      product_external_id: { in: productIds },
+      external_id: { notIn: keepIds.length ? keepIds : ['__none__'] },
+    },
+  });
+  return { products: productRows.length, variants: variantRows.length };
+}
+
 async function deleteProduct(store, externalIdValue, db = prisma) {
   const id = String(externalIdValue || '').trim();
   if (!id) return { count: 0 };
@@ -309,14 +340,22 @@ async function syncProducts(store, graphql = shopifyGraphql, { onProgress } = {}
       const connection = await fetchProductsPage(store, cursor, graphql);
       const products = connection.nodes;
       await completeVariants(store, products, graphql);
-      await forEachLimited(products, WRITE_CONCURRENCY, async (product) => {
-        await upsertProduct(store, product);
-        // Read the counter only after the await: `x += await f()` would capture
-        // x before the await and lose concurrent increments.
-        const written = await upsertProductVariants(store, product);
-        variantCount += written;
-        count += 1;
-      });
+      if (supportsBulk(prisma)) {
+        // One round trip per table per page instead of one per row: API
+        // requests never queue behind thousands of catalogue writes.
+        const written = await writeProductPage(store, products, prisma);
+        count += written.products;
+        variantCount += written.variants;
+      } else {
+        await forEachLimited(products, WRITE_CONCURRENCY, async (product) => {
+          await upsertProduct(store, product);
+          // Read the counter only after the await: `x += await f()` would capture
+          // x before the await and lose concurrent increments.
+          const written = await upsertProductVariants(store, product);
+          variantCount += written;
+          count += 1;
+        });
+      }
       // Per-page heartbeat: the ledger shows real progress, and the stall
       // reaper can tell a slow catalogue from a dead worker.
       if (typeof onProgress === 'function') {
@@ -375,6 +414,7 @@ async function syncProductById(store, productGid, graphql = shopifyGraphql) {
 
 module.exports = {
   forEachLimited,
+  writeProductPage,
   WRITE_CONCURRENCY,
   PRODUCT_FIELDS,
   mapProduct,
