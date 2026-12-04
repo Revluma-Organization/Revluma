@@ -6,10 +6,16 @@ on:
     paths:
       - 'python/**'
       - '.github/workflows/rev-python-tests.yml'
+      # Finding contract v2 parity fixtures shared with the Node backend.
+      - 'Backend/src/services/findingContractV2.js'
+      - 'Backend/src/services/__tests__/findingContractV2.*.json'
   pull_request:
     paths:
       - 'python/**'
       - '.github/workflows/rev-python-tests.yml'
+      # Finding contract v2 parity fixtures shared with the Node backend.
+      - 'Backend/src/services/findingContractV2.js'
+      - 'Backend/src/services/__tests__/findingContractV2.*.json'
   workflow_dispatch:
 
 permissions:

@@ -6,6 +6,7 @@
 // source of truth; this module only validates, classifies and presents it.
 const { certifiedFinding } = require('./revMerchantContext');
 const funnelContract = require('./funnelFindingContract');
+const { contractOf } = require('./findingContractV2');
 
 const CONTRACT_VERSION = 'command-center-priority-finding-v1';
 const PRIORITY_METHOD_VERSION = 'finding-priority-v1';
@@ -460,6 +461,8 @@ function presentPriorityFinding(entry, organizationId) {
     lifecycle: { state: assessment.lifecycle_state, current_validity: assessment.current_validity, invalidated: !assessment.eligible },
     evidence: { classification: 'verified_observation', source: evidence.source || 'intelligence_findings', observations: observationFor(finding), references, duplicate_finding_ids: duplicates },
     recommendation: recommendationForFinding(finding, assessment),
+    // Finding contract v2: money range + method or explicit non-money type.
+    finding_contract: contractOf(finding),
     investigation: { finding_id: finding.id, route: `/dashboard/rev-intell?finding=${encodeURIComponent(finding.id)}`, context_contract: 'rev-selected-finding-v1', revalidate_on_open: true },
     read_only: true,
   };

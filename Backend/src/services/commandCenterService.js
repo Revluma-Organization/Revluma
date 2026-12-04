@@ -8,6 +8,7 @@
 const { retrieveIntegrationStates } = require('./revIntegrationState');
 const { RESOURCE_BY_ID, freshnessFor } = require('./revIntegrationEvidenceService');
 const { listFindings } = require('./intelligenceFindingsRepository');
+const { moneyAtRisk } = require('./findingContractV2');
 const { buildSignalEvaluationSummary } = require('./intelligenceFindingsAggregator');
 const priorityFinding = require('./priorityFindingService');
 const { buildBusinessHealth, validateBusinessHealth } = require('./businessHealth');
@@ -611,6 +612,22 @@ function resourceEvidence(states, domainRows) {
   }));
 }
 
+function moneyAtRiskFor(findings, store) {
+  const aggregate = moneyAtRisk((findings || []).filter(item => !store || !item?.store_id || item.store_id === store.id));
+  const row = store ? aggregate.stores.find(item => item.store_id === store.id) : aggregate.stores[0];
+  return {
+    contract_version: aggregate.contract_version,
+    method: aggregate.method,
+    headline: aggregate.headline,
+    store_id: row?.store_id || store?.id || null,
+    money_findings: row?.money_findings || 0,
+    non_money_findings: row?.non_money_findings || 0,
+    currencies: row?.currencies || [],
+    excluded: aggregate.excluded,
+    note: 'Conservative (low) end is the headline. Findings that may describe the same lost dollar share an overlap group and are counted once.',
+  };
+}
+
 async function getCommandCenter({ prisma, organizationId, storeId = null, periodDays = 7, now = new Date() }) {
   const days = normalizePeriodDays(periodDays);
   const resolvedWindowSince = new Date(now.getTime() - 14 * 24 * 3600_000);
@@ -809,6 +826,8 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     }),
     metrics: buildMetrics(snapshot, state, status),
     priority_finding: presentedFindings[0] || null,
+    // Deduplicated money at risk for the selected store (finding contract v2).
+    money_at_risk: moneyAtRiskFor(scopedFindings, primaryStore),
     priority_selection: {
       method_version: priorityFinding.PRIORITY_METHOD_VERSION,
       eligible_count: priority.candidates.length,

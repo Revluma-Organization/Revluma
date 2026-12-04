@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .evidence import EVIDENCE_SCHEMA_VERSION, STATUS_PARTIAL, STATUS_UNAVAILABLE, availability_of, ensure_utc, evidence_item, iso, period, utc_now
+from .finding_contract import bounded_contract
 from .query import safe_query
 
 _FINDING_SQL = """
@@ -68,6 +69,10 @@ _SCALAR_KEYS = {
     "estimateLabel", "estimateMethod", "estimateFormula", "estimateWindowDays", "affectedCount", "affectedUnit",
     "comparisonRate", "affectedRate", "rateGapLow", "rateGap", "downstreamRate", "estimatedOrdersLow", "estimatedOrders",
     "averageOrderValue", "aovOrdersCount", "estimatedValueLow", "estimatedValue",
+    # Finding contract v2 (revenue-leak program, Phase 2).
+    "unfulfilledOrdersValue", "lookbackDays", "rateGapHigh", "estimatedOrdersHigh", "estimatedValueHigh",
+    "checkoutsWithoutPaymentAlert", "checkoutsWithoutPaymentAlertCompleted",
+    "visitorsWithResults", "visitorsWithResultsPurchased", "visitorsZeroResult", "visitorsZeroResultPurchased",
 }
 
 # Funnel stage drops compare session rates, not orders: attaching the period's
@@ -182,7 +187,13 @@ def retrieve_finding_evidence(organization_id: str, db, *, now: datetime | None 
     items = []
     warnings = ["finding_result_truncated"] if truncated else []
     for row in rows:
-        evidence = _bounded_evidence(_get(row, "evidence"))
+        raw_evidence = _json(_get(row, "evidence"), {})
+        evidence = _bounded_evidence(raw_evidence)
+        # Finding contract v2: money range + method, or an explicit non-money
+        # type, certainty, confidence, recurrence, overlap group. Only a
+        # contract that validates is exposed; otherwise None (never guessed).
+        contract = bounded_contract(raw_evidence.get("contract_v2") if isinstance(raw_evidence, dict) else None,
+                                    _get(row, "type"))
         action = _bounded_action(_get(row, "action"))
         detected = _date(_get(row, "detected_at"))
         updated = _date(_get(row, "updated_at")) or detected
@@ -255,7 +266,7 @@ def retrieve_finding_evidence(organization_id: str, db, *, now: datetime | None 
             "detected_at": iso(detected), "updated_at": iso(updated),
             "acknowledged_at": iso(_get(row, "acknowledged_at")),
             "resolved_at": iso(_get(row, "resolved_at")), "dismissed_at": iso(_get(row, "dismissed_at")),
-            "supporting_evidence": evidence, "recommendation_context": action,
+            "supporting_evidence": evidence, "finding_contract": contract, "recommendation_context": action,
             "underlying_order_records": order_records,
             "underlying_refund_records": refund_records,
             "evidence_relationship": "organization/store-scoped finding plus bounded order records inside its source measurement windows",

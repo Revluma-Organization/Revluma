@@ -58,6 +58,7 @@ const { refreshOrganizationFunnels } = require('./funnelSnapshotService');
 const {
     persistVerifiedFindings,
     clearUnobservedFindings,
+    backfillFindingContracts,
 } = require('./intelligenceFindingsRepository');
 
 // -----------------------------------------------------------------------------
@@ -1003,7 +1004,19 @@ async function runIntelligenceFindingsRefresh() {
             }
         }
 
+        // Finding contract v2: active findings not re-observed this pass (for
+        // example a disconnected store) still get a contract written.
+        let contractsBackfilled = 0;
+        try {
+            contractsBackfilled = await backfillFindingContracts(prisma);
+        } catch (error) {
+            logger.warn('scheduler_finding_contract_backfill_failed', {
+                error_type: error?.code || error?.name || 'unknown',
+            });
+        }
+
         logger.info('scheduler_intelligence_findings_completed', {
+            contracts_backfilled: contractsBackfilled,
             organizations_evaluated: organizationsEvaluated,
             findings_persisted: findingsPersisted,
             findings_cleared: findingsCleared,

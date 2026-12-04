@@ -1536,9 +1536,33 @@ exports.checkAndCreateAlerts = async (req, res, next) => {
 exports.getIntelligenceFindings = async (req, res, next) => {
   try {
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
-    const { listFindings } = require('../services/intelligenceFindingsRepository');
-    const findings = await listFindings(prisma, org.id, { status: req.query.status, limit: req.query.limit });
-    return res.status(200).json({ success: true, data: { findings } });
+    const { listFindings, getMoneyAtRisk } = require('../services/intelligenceFindingsRepository');
+    const [findings, moneyAtRisk] = await Promise.all([
+      listFindings(prisma, org.id, { status: req.query.status, limit: req.query.limit }),
+      getMoneyAtRisk(prisma, org.id),
+    ]);
+    return res.status(200).json({ success: true, data: { findings, money_at_risk: moneyAtRisk } });
+  } catch (error) { next(error); }
+};
+
+/**
+ * Deduplicated money at risk (finding contract v2) for the authenticated
+ * organization, optionally one owned store. Overlapping findings are counted
+ * once; currencies are never summed.
+ */
+exports.getFindingsMoneyAtRisk = async (req, res, next) => {
+  try {
+    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+    const storeId = typeof req.query.store_id === 'string' ? req.query.store_id : null;
+    if (storeId) {
+      const owned = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(storeId)
+        ? await prisma.stores.findFirst({ where: { id: storeId, organization_id: org.id }, select: { id: true } })
+        : null;
+      if (!owned) return res.status(404).json({ success: false, error: { code: 'STORE_NOT_FOUND' } });
+    }
+    const { getMoneyAtRisk } = require('../services/intelligenceFindingsRepository');
+    const moneyAtRisk = await getMoneyAtRisk(prisma, org.id, { storeId });
+    return res.status(200).json({ success: true, data: moneyAtRisk });
   } catch (error) { next(error); }
 };
 
@@ -1604,7 +1628,8 @@ exports.getIntelligenceFinding = async (req, res, next) => {
     const assessment = assessFinding(finding, { resource });
     const presented = presentPriorityFinding({ finding, assessment, duplicates: [] }, org.id);
     return res.status(200).json({ success: true, data: { finding: {
-      ...finding, current_validity: assessment.current_validity,
+      ...finding, contract: require('../services/findingContractV2').contractOf(finding),
+      current_validity: assessment.current_validity,
       confidence: assessment.confidence, evidence_freshness: assessment.freshness,
       limitations: assessment.limitations,
     }, priority_finding: presented } });

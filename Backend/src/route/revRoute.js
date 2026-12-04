@@ -197,6 +197,7 @@ router.post('/message-feedback',          authenticateToken, feedbackLimiter, re
 // Evidence-gated intelligence findings — organization scoped
 router.get('/findings',                   authenticateToken,               revController.getIntelligenceFindings);
 router.post('/findings/refresh',          authenticateToken,               revController.refreshIntelligenceFindings);
+router.get('/findings/money-at-risk',     authenticateToken,               revController.getFindingsMoneyAtRisk);
 router.get('/findings/:id',                authenticateToken,               revController.getIntelligenceFinding);
 router.patch('/findings/:id',              authenticateToken,               revController.updateIntelligenceFinding);
 
