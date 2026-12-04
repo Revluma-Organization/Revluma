@@ -1,8 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { AudioLines, Maximize2, MessageSquareText, Mic, MicOff, PhoneOff } from "lucide-react";
 import { RevLiveBars, RevLiveOrb } from "@/components/rev/RevLiveVisuals";
+import {
+  InvestigationOverlay,
+  InvestigationStatus,
+  shouldShowInvestigation,
+} from "@/components/rev/RevInvestigationOverlay";
 import { activityLabel, formatCallTime, tidyTranscript, type TranscriptEntry } from "@/lib/revLiveCall";
 import type { RevLiveCall } from "@/lib/useRevLiveCall";
 
@@ -91,6 +96,39 @@ export function RevLiveCallBar({ call, isDark, card, border, t1, t2 }: {
 export function RevLiveCallStage({ call, isDark }: { call: RevLiveCall; isDark: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const muteRef = useRef<HTMLButtonElement>(null);
+
+  /*
+    Investigation takeover.
+    ──────────────────────
+    While Rev runs a grounded investigation the full-screen stage used to show
+    nothing but "Checking your store…" over a static orb — the screen went
+    quiet and users could not tell whether anything was happening.
+
+    Now the stage turns into a live investigation view for the duration of the
+    work: falling glyphs behind a readable pipeline step, with an elapsed
+    timer. When the investigation finishes the activity returns to `rev` /
+    `listening`, this flag goes false, and the normal call orb comes back.
+    The takeover is scoped to the full-screen view only.
+  */
+  const investigating = shouldShowInvestigation(call.activity, call.view);
+  const [investigationStartedAt, setInvestigationStartedAt] = useState<number | null>(null);
+  const [investigationElapsed, setInvestigationElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!investigating) {
+      setInvestigationStartedAt(null);
+      setInvestigationElapsed(0);
+      return;
+    }
+    setInvestigationStartedAt((started) => started ?? Date.now());
+    const timer = window.setInterval(() => {
+      setInvestigationStartedAt((started) => {
+        if (started !== null) setInvestigationElapsed(Date.now() - started);
+        return started;
+      });
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [investigating]);
   const bg = isDark ? "#000000" : "#fbfaf8";
   const t1 = isDark ? "#F5F5F5" : "#0c0a1d";
   const t2 = isDark ? "#A3A3A3" : "#5b5872";
@@ -128,6 +166,7 @@ export function RevLiveCallStage({ call, isDark }: { call: RevLiveCall; isDark: 
       aria-label="Voice call with Rev"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22, ease: EASE }}
       className="fixed inset-0 z-[160] flex flex-col" style={{ background: bg, color: t1 }}>
+      <InvestigationOverlay active={investigating} elapsedMs={investigationElapsed} />
       <div className="flex items-center justify-between px-4 pt-[max(16px,env(safe-area-inset-top))] sm:px-6">
         <div className="flex items-center gap-2 text-[0.92rem] font-semibold">
           <AudioLines size={18} aria-hidden="true" style={{ color: isDark ? "#B4A8FF" : "#2B13CF" }} />
@@ -139,15 +178,19 @@ export function RevLiveCallStage({ call, isDark }: { call: RevLiveCall; isDark: 
         </p>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-6">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-6">
         <motion.div initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.4, ease: EASE }}>
           <RevLiveOrb levelsRef={call.levelsRef} activity={call.activity} isDark={isDark} muted={call.muted}
             connecting={call.phase === "starting" || call.phase === "connecting" || call.phase === "reconnecting"} size="min(300px, 64vw, 40vh)" />
         </motion.div>
-        <div className="flex max-w-xl flex-col items-center gap-2 text-center">
-          <p className="m-0 text-[1.05rem] font-semibold" data-rev-live-activity={call.activity}>
-            {activityLabel(call.phase, call.activity, call.muted)}
-          </p>
+        <div className="relative z-10 flex max-w-xl flex-col items-center gap-2 text-center">
+          {investigating ? (
+            <InvestigationStatus active elapsedMs={investigationElapsed} />
+          ) : (
+            <p className="m-0 text-[1.05rem] font-semibold" data-rev-live-activity={call.activity}>
+              {activityLabel(call.phase, call.activity, call.muted)}
+            </p>
+          )}
           <span className="sr-only" role="status" aria-live="polite">{callStatusText(call)}</span>
           <p className="m-0 line-clamp-3 min-h-[4.5em] text-[0.95rem] leading-relaxed" style={{ color: t2 }} data-rev-live-caption="">
             {caption ? tidyTranscript(caption.text) : "Talk to Rev like you would to a person. Ask about sales, orders, products or anything in your store."}
