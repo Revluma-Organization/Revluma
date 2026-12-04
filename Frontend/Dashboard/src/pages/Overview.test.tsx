@@ -244,13 +244,21 @@ describe("Task 216 Command Center", () => {
 
   it("keeps each table responsive and inside the clipped canvas", async () => {
     await renderPage(fixture({ findings: [finding() as CommandCenterData["findings"][number]] }));
-    // The queue and the signals table are both real tables; both hide their
-    // secondary columns below their breakpoint rather than overflowing.
+    // Both surfaces are real tables, and neither may push the page sideways.
+    //
+    // The queue no longer hides columns: it carries three at every width, and
+    // its secondary facts (severity, category, detected) live on a metadata
+    // line inside the finding cell. Hiding them behind a breakpoint was what
+    // starved the finding column in the first place — the queue only occupies
+    // col-span-8, so viewport breakpoints measured the wrong box. The table
+    // is therefore asserted to have no responsive column hiding, while the
+    // signals table keeps its own hidden-column contract.
     const tables = document.querySelectorAll("table");
     expect(tables).toHaveLength(2);
-    for (const table of tables) {
-      expect(table.querySelectorAll("th.hidden").length).toBeGreaterThan(0);
-    }
+    const [queueTable, signalsTable] = Array.from(tables);
+    expect(queueTable.closest("#priority-finding")).toBeTruthy();
+    expect(queueTable.querySelectorAll("th.hidden").length).toBe(0);
+    expect(signalsTable.querySelectorAll("th.hidden").length).toBeGreaterThan(0);
     expect(document.querySelector("[data-command-center]")?.className).toContain("overflow-x-clip");
     expect(screen.getByRole("button", { name: "Refresh briefing" })).toBeInTheDocument();
   });

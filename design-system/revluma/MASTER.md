@@ -917,3 +917,73 @@ whose `Best For` explicitly lists dashboards and dashboard tiles.
 Rendered in Chromium at 390px and 1512px: cards separate, stack 2-up on phones,
 fifth card spanning the row, `document.scrollWidth − clientWidth === 0`.
 2029 tests pass; lint unchanged (3 pre-existing errors).
+
+---
+
+# Stage 8d — priority queue row rebuilt
+
+Reported from production with a screenshot: one row filling 360px, the title
+wrapped to eight lines, and a stray `·` dangling below it. The user's verdict:
+*"this is very bad for the UI."*
+
+## Root cause — the columns measured the wrong box
+
+The queue table carried six columns, four of them **fixed width**:
+
+```
+# 44 + Category 132 + Severity 104 + Detected 92 + Actions 196 = 568px fixed
+```
+
+But the queue panel is `lg:col-span-8` — it only ever occupies about two thirds
+of the page. At a 1280px viewport the table was **649px wide**, so the Finding
+column was left **67px**. Titles wrapped one word per line (8 lines), the row
+grew to **208px**, and at the reported viewport ~360px.
+
+The columns were switched on by **viewport** breakpoints (`xl:table-cell`) while
+the table is sized by its **card**. That is the whole bug: a breakpoint that
+watches the window cannot know the container is narrow.
+
+Measured in Chromium, before → after:
+
+| viewport | table width | finding column | row height |
+| --- | --- | --- | --- |
+| 1024 | 479px | 121 → **233px** | 142 → **104px** |
+| 1280 | 649px | 67 → **356px** | 208 → **87px** |
+| 1366 | 707px | 125 → **356px** | 128 → **87px** |
+
+## The fix
+
+**Three columns, not six.** Severity, category and detected time moved onto a
+metadata line inside the finding cell, below the title. Fixed track drops from
+568px to 44px + actions, so the title absorbs all slack at any card width. The
+row now reads top-down — *what*, then *how bad / where / when* — which is the
+scannability the six-column version was trying to buy and failing.
+
+**Title clamped to two lines** with the full text on `title` and in the drawer.
+The ui-ux-pro-max rule is explicit: *"Truncate with ellipsis and expand option.
+Don't: overflow or broken layout."*
+
+**The stray `·` was a structural bug, not a styling one.** The caption was a
+`flex flex-wrap` row with the separator as its own child, so any wrap stranded
+it as an isolated item. It is now a **single text flow**: a `·` between two
+words is just a character and can never detach.
+
+**Zero keeps its noun.** An observation of `0` rendered as a bare bold `0` with
+its label truncated away on narrow columns, reading like a page number. It now
+reads `0 orders` — folded into the scenario phrase so the numeral and its noun
+cannot be split.
+
+## Tests
+
+`PriorityQueueTable.test.tsx` (new, 5 cases) guards the contract, not pixels —
+jsdom has no layout, so what can be pinned is what produced the layout: three
+columns with no breakpoint hiding, no fixed width on the finding column, a
+clamped title, severity/category/detected present on the row, and a caption
+that is a text flow rather than a flex row.
+
+Two existing tests were updated, not weakened: the hierarchy test asserted a
+`Severity` **columnheader** (now a labelled pill in the finding cell) and the
+responsive test asserted *every* table hides columns (the queue must not — that
+behaviour was the bug). Both replacements are strictly more specific.
+
+2034 tests pass; build clean; lint unchanged (3 pre-existing).
