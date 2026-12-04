@@ -1,20 +1,23 @@
 /**
- * Command Center Premium Hybrid V1 visual contract.
+ * Command Center design contract.
  *
- * Palette:
- * - Primary dark (sidebar): #111318
- * - Workspace background:   #F4F5F8
- * - Surface:                #FFFFFF
- * - Primary text:           #17191F
- * - Secondary text:         #707582
- * - Borders:                #E7E9EF
- * - Revluma blue accent:    #4438E8
+ * Two layers, deliberately separated:
  *
- * Semantic green, amber, and red are reserved strictly for meaningful
- * operational statuses and never used decoratively.
+ * 1. `palette` (Revluma Master) — the brand anchors: violet CTA ramp, ink and
+ *    line neutrals, semantic status colours, severity ramp. `cc`/`shell` stay
+ *    literal (Tailwind's scanner + tests need them) and are asserted in sync.
+ *
+ * 2. `design` (Drive reference: revluma_dashboard_desktop / _mobile) — the
+ *    Material-style light/dark role set that themes the rebuilt Command
+ *    Center. Values are exposed as `--dc-*` CSS variables; Tailwind maps them
+ *    to `dc-*` utilities so one class works in both themes.
+ *
+ * The Drive palette's primary (#2A14B4) is the deep violet the brand ramp
+ * already converges on; the brand ramp remains the CTA/identity colour and
+ * `design.light.primary` dresses interactive structure (tabs, rails, chart).
  */
 export const cc = {
-  page: "mx-auto w-full min-w-0 max-w-[1440px] space-y-7 overflow-x-clip pb-14 text-[#17191F]",
+  page: "mx-auto w-full min-w-0 max-w-[1360px] space-y-5 overflow-x-clip pb-14 text-[#17191F]",
   surface: "min-w-0 rounded-2xl border border-[#E7E9EF] bg-white",
   surfaceSubtle: "min-w-0 rounded-xl border border-[#E7E9EF] bg-[#F8F9FB]",
   intelligence: "min-w-0 overflow-hidden rounded-2xl border border-[#D8D7FA] bg-white",
@@ -157,6 +160,169 @@ export const palette = {
     orb: "radial-gradient(circle at 30% 24%, #FFFFFF 0%, #FFFFFF 48%, #F5F4F9 84%, #ECEBF3 100%)",
   },
 } as const;
+
+/**
+ * Drive reference role set ("Modern SaaS UI Redesign", light/dark pair).
+ *
+ * The design asset ships a Material 3 token table: primary/secondary/tertiary
+ * ramps, five surface-container steps, outline roles, and semantic status
+ * containers. Those are the structural colours of the rebuilt Command Center:
+ * cards sit on `surface-container-lowest` inside the `surface` canvas, chips
+ * use the status containers, and dividers use `outline-variant`.
+ *
+ * Adaptations: the asset's headline face (Alata) is not added — Instrument Sans
+ * remains UI/body and DM Sans remains the display face for headings and
+ * numerals. The asset's mono face (Source Code Pro) IS loaded, because ranks,
+ * counts, resource ids and store domains are a signature of the reference
+ * layout. Everything else is 1:1.
+ */
+export const design = {
+  light: {
+    primary: "#2A14B4",
+    "on-primary": "#FFFFFF",
+    "primary-container": "#4338CA",
+    "on-primary-container": "#C1BEFF",
+    secondary: "#5A5893",
+    "on-secondary": "#FFFFFF",
+    "secondary-container": "#E3DFFF",
+    "on-secondary-container": "#2C2961",
+    tertiary: "#692400",
+    "on-tertiary": "#FFFFFF",
+    "tertiary-container": "#FFDBCD",
+    "on-tertiary-container": "#591D00",
+    error: "#BA1A1A",
+    "on-error": "#FFFFFF",
+    "error-container": "#FFDAD6",
+    "on-error-container": "#93000A",
+    background: "#FCF8FF",
+    "on-background": "#1B1B23",
+    surface: "#FCF8FF",
+    "surface-dim": "#DCD8E4",
+    "surface-bright": "#FFFFFF",
+    "surface-lowest": "#FFFFFF",
+    "surface-low": "#F6F2FE",
+    "surface-container": "#F0ECF8",
+    "surface-high": "#EAE6F3",
+    "surface-highest": "#E4E1ED",
+    "on-surface": "#1B1B23",
+    "surface-variant": "#E4E0F3",
+    "on-surface-variant": "#464554",
+    outline: "#777586",
+    "outline-variant": "#C7C4D7",
+    success: "#0E7C47",
+    "on-success": "#FFFFFF",
+    "success-container": "#D1FAE5",
+    "on-success-container": "#065F46",
+    warning: "#9A5B00",
+    "on-warning": "#FFFFFF",
+    "warning-container": "#FEF3C7",
+    "on-warning-container": "#78350F",
+    info: "#1D4ED8",
+    "on-info": "#FFFFFF",
+    "info-container": "#DBEAFE",
+    "on-info-container": "#1E40AF",
+    /**
+     * Chart strokes are intentionally theme-invariant in the reference: the
+     * signal line is the light primary violet on both canvases and event
+     * markers keep status hues so the chart reads the same in either theme.
+     */
+    "chart-line": "#2A14B4",
+    "chart-area": "#E3DFFF",
+    "chart-grid": "#E4E1ED",
+    "chart-axis": "#777586",
+  },
+  dark: {
+    primary: "#C3C0FF",
+    "on-primary": "#1F00A4",
+    "primary-container": "#4338CA",
+    "on-primary-container": "#C1BEFF",
+    secondary: "#C3C0FF",
+    "on-secondary": "#2C2961",
+    "secondary-container": "#42407A",
+    "on-secondary-container": "#E3DFFF",
+    tertiary: "#FFB597",
+    "on-tertiary": "#591D00",
+    "tertiary-container": "#8F3400",
+    "on-tertiary-container": "#FFDBCD",
+    error: "#FFB4AB",
+    "on-error": "#690005",
+    "error-container": "#93000A",
+    "on-error-container": "#FFDAD6",
+    background: "#13121B",
+    "on-background": "#E4E1ED",
+    surface: "#13121B",
+    "surface-dim": "#0E0D15",
+    "surface-bright": "#393842",
+    "surface-lowest": "#0E0D15",
+    "surface-low": "#1B1B23",
+    "surface-container": "#1F1F27",
+    "surface-high": "#2A2932",
+    "surface-highest": "#35343D",
+    "on-surface": "#E4E1ED",
+    "surface-variant": "#464554",
+    "on-surface-variant": "#C7C4D7",
+    outline: "#918FA0",
+    "outline-variant": "#464554",
+    success: "#4ADE80",
+    "on-success": "#052E16",
+    "success-container": "#14532D",
+    "on-success-container": "#BBF7D0",
+    warning: "#FBBF24",
+    "on-warning": "#451A03",
+    "warning-container": "#78350F",
+    "on-warning-container": "#FEF3C7",
+    info: "#93C5FD",
+    "on-info": "#172554",
+    "info-container": "#1E3A8A",
+    "on-info-container": "#DBEAFE",
+    "chart-line": "#C3C0FF",
+    "chart-area": "#4338CA",
+    "chart-grid": "#2A2932",
+    "chart-axis": "#918FA0",
+  },
+} as const;
+
+export type DesignMode = keyof typeof design;
+
+/**
+ * Reusable structural recipes for the Drive-matched rebuild.
+ *
+ * These are literal class strings for the same reason `cc` is: the Tailwind
+ * scanner has to see them and tests assert the surface treatment. They only
+ * reference `dc-*` utilities, so both themes are handled by CSS variables.
+ */
+export const dc = {
+  /** Page canvas + section rhythm (24px design spacing between sections). */
+  page: "mx-auto w-full min-w-0 max-w-[1360px] space-y-6 pb-14",
+  /** Level-1 surface: the white/raised card the reference uses everywhere. */
+  surface: "min-w-0 rounded-xl border border-dc-outline-variant bg-dc-surface-lowest",
+  /** Level-2 inset: chip rows, disclosure bodies, sync rows. */
+  inset: "min-w-0 rounded-lg border border-dc-outline-variant bg-dc-surface-low",
+  /** Section header inside a surface (title + optional aside), matching px-5 py-4. */
+  header: "flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6",
+  /** Monospace meta token (rank, counts, domains, resource ids). */
+  mono: "font-mono text-[11px] font-medium tabular-nums tracking-[-0.01em]",
+  /** Uppercase label token (KPI captions, panel eyebrows). */
+  label: "text-[11px] font-semibold uppercase leading-4 tracking-[0.08em]",
+  /** Section title token (title-lg in the reference: 18/24 semibold). */
+  title: "font-display text-[17px] font-bold leading-6 tracking-[-0.02em] text-dc-on-surface",
+  /** Section subtitle / supporting copy. */
+  subtitle: "text-[12.5px] leading-5 text-dc-on-surface-variant",
+  /** Status/severity chip shell; pair with a container colour. */
+  chip: "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold leading-4",
+  /** Primary action (Ask Rev / Rev Intel): brand violet, 36px tall. */
+  primary: "inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md bg-brand px-3.5 text-[12px] font-semibold text-white transition-colors hover:bg-brand-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55",
+  /** Secondary action (Inspect / Refresh): hairline on the raised surface. */
+  secondary: "inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dc-outline-variant bg-dc-surface-lowest px-3 text-[12px] font-semibold text-dc-on-surface transition-colors hover:bg-dc-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dc-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-55",
+  /** Quiet inline action (Read full briefing, Investigate event). */
+  quiet: "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded text-[12px] font-semibold text-brand transition-colors hover:text-brand-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2",
+  /** Keyboard focus, matching the design's focus-visible ring on dc-primary. */
+  focus: "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dc-primary focus-visible:ring-offset-2",
+  /** Hairline divider used by every divided list. */
+  divider: "border-dc-surface-high",
+} as const;
+
+// ── Theme variable plumbing ─────────────────────────────────────────────────
 
 /**
  * The colour roles that switch with the workspace theme. Tailwind's palette
@@ -310,6 +476,11 @@ export function roleVar(group: string, key = "DEFAULT"): string {
   return key === "DEFAULT" ? `--rv-${group}` : `--rv-${group}-${key}`;
 }
 
+/** CSS custom property name for a design role, e.g. ("surface-low") -> "--dc-surface-low". */
+export function designVar(key: string): string {
+  return `--dc-${key}`;
+}
+
 /** Every theme role as a CSS custom property declaration map. */
 export function paletteVars(roles: ThemeRoles = lightRoles): Record<string, string> {
   const vars: Record<string, string> = {};
@@ -318,6 +489,13 @@ export function paletteVars(roles: ThemeRoles = lightRoles): Record<string, stri
     for (const [key, hex] of Object.entries(roles[group])) vars[roleVar(group, key)] = hexChannels(hex);
   }
   vars[roleVar("connected")] = hexChannels(roles.connected);
+  return vars;
+}
+
+/** The Drive reference role set as `--dc-*` declarations for one theme. */
+export function designVars(mode: DesignMode = "light"): Record<string, string> {
+  const vars: Record<string, string> = {};
+  for (const [key, hex] of Object.entries(design[mode])) vars[designVar(key)] = hexChannels(hex);
   return vars;
 }
 
@@ -330,4 +508,9 @@ export const gradientVars = {
 /** Theme-following colour for inline styles: rgb(var(--rv-…)). */
 export function roleColor(group: string, key = "DEFAULT", alpha?: number): string {
   return alpha === undefined ? `rgb(var(${roleVar(group, key)}))` : `rgb(var(${roleVar(group, key)}) / ${alpha})`;
+}
+
+/** Theme-following design colour for inline styles: rgb(var(--dc-…)). */
+export function designColor(key: string, alpha?: number): string {
+  return alpha === undefined ? `rgb(var(${designVar(key)}))` : `rgb(var(${designVar(key)}) / ${alpha})`;
 }

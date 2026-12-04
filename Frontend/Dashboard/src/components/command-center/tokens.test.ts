@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import tailwindConfig from "../../../tailwind.config";
 import { getSeverityMeta } from "./findingDisplay";
-import { cc, hexChannels, palette, paletteDark, paletteVars, shell } from "./tokens";
+import { cc, design, designVars, hexChannels, palette, paletteDark, paletteVars, shell } from "./tokens";
 import type { Finding } from "./types";
 
 /**
@@ -151,6 +151,36 @@ describe("Tailwind theme derives from palette through theme variables", () => {
       const [r, g, b] = channels(name);
       expect(r === g && g === b).toBe(true);
     }
+  });
+});
+
+describe("Drive reference role set", () => {
+  it("pins the exported light roles consumed by the rebuilt page", () => {
+    expect(design.light.primary).toBe("#2A14B4");
+    expect(design.light.surface).toBe("#FCF8FF");
+    expect(design.light["surface-lowest"]).toBe("#FFFFFF");
+    expect(design.light["on-surface"]).toBe("#1B1B23");
+    expect(design.light["outline-variant"]).toBe("#C7C4D7");
+  });
+
+  it("pins the exported dark roles", () => {
+    expect(design.dark.surface).toBe("#13121B");
+    expect(design.dark["surface-lowest"]).toBe("#0E0D15");
+    expect(design.dark["on-surface"]).toBe("#E4E1ED");
+    expect(design.dark["outline-variant"]).toBe("#464554");
+  });
+
+  it("emits every role as a --dc-* channel triple in both themes", () => {
+    const light = designVars("light");
+    const dark = designVars("dark");
+    for (const key of Object.keys(design.light)) {
+      expect(light).toHaveProperty(`--dc-${key}`);
+    }
+    for (const key of Object.keys(design.dark)) {
+      expect(light).toHaveProperty(`--dc-${key}`);
+    }
+    expect(light["--dc-primary"]).toBe(hexChannels(design.light.primary));
+    expect(dark["--dc-surface"]).toBe(hexChannels(design.dark.surface));
   });
 });
 

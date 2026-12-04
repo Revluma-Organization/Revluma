@@ -345,19 +345,42 @@ export function CommandCenterWelcomeSection({
       ? `${storeIdentity.primaryName} (${storeDomain})`
       : (storeDisplayUrl ?? undefined);
 
+  const queueCount = data
+    ? new Set([
+        ...(data.priority_finding ? [data.priority_finding.id] : []),
+        ...data.findings.map((finding) => finding.id),
+      ]).size
+    : 0;
+  const storeDomainForCopy =
+    (storeIdentity.store?.shop_domain && storeIdentity.store.shop_domain.trim()) ||
+    storeIdentity.primaryName ||
+    null;
+
   return (
     <header aria-labelledby="command-center-welcome-heading" className="min-w-0">
       <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between xl:gap-6">
-        {/* Greeting + contextual introduction */}
+        {/* Greeting + verified-findings line (Drive reference header). */}
         <div className="min-w-0 shrink-0">
           <h1
             id="command-center-welcome-heading"
-            className="font-display text-[1.85rem] font-bold leading-[1.15] tracking-[-0.03em] text-ink"
+            className="font-display text-[1.6rem] font-bold leading-[1.2] tracking-[-0.03em] text-dc-on-surface sm:text-[1.75rem]"
           >
             {greeting.text}.
           </h1>
-          <p className="mt-1.5 text-sm leading-6 text-ink-muted">
-            {WELCOME_SUPPORTING_COPY}
+          <p className="mt-1 text-[12.5px] leading-5 text-dc-on-surface-variant">
+            <span>{WELCOME_SUPPORTING_COPY}</span>
+            {data && connection.isConfirmedConnected && (
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 tabular-nums">
+                <strong className="font-semibold text-dc-on-surface">{queueCount}</strong>
+                <span>verified {queueCount === 1 ? "finding" : "findings"}</span>
+                <span>need review</span>
+                {storeDomainForCopy && (
+                  <span className="text-dc-on-surface-variant/85">
+                    across the connected storefront.
+                  </span>
+                )}
+              </span>
+            )}
           </p>
         </div>
 
@@ -365,23 +388,23 @@ export function CommandCenterWelcomeSection({
         <div
           role="region"
           aria-label="Connected store"
-          className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white px-3.5 py-2.5 xl:flex-nowrap"
+          className="flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-dc-outline-variant bg-dc-surface-lowest px-3 py-2 xl:flex-nowrap"
         >
           {/* Store identity */}
           <div className="flex min-w-0 max-w-full items-center gap-2">
             <span
               aria-hidden="true"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-workspace"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-dc-surface-low"
             >
               {storeIdentity.platform === "shopify" ? (
                 <ShopifyBagIcon
                   className={cn(
                     "h-3.5 w-3.5",
-                    connection.isConfirmedConnected ? "text-connected" : "text-ink-muted",
+                    connection.isConfirmedConnected ? "text-connected" : "text-dc-on-surface-variant",
                   )}
                 />
               ) : (
-                <Store className="h-3.5 w-3.5 text-ink-muted" />
+                <Store className="h-3.5 w-3.5 text-dc-on-surface-variant" />
               )}
             </span>
 
@@ -397,8 +420,8 @@ export function CommandCenterWelcomeSection({
               <span
                 title={storeDisplayTitle}
                 className={cn(
-                  "max-w-[200px] truncate text-xs font-semibold sm:max-w-[220px] xl:max-w-[190px]",
-                  storeIdentity.hasStore ? "text-ink" : "text-ink-muted",
+                  "max-w-[200px] truncate font-mono text-[11.5px] font-medium sm:max-w-[220px] xl:max-w-[190px]",
+                  storeIdentity.hasStore ? "text-dc-on-surface" : "text-dc-on-surface-variant",
                 )}
               >
                 {storeDisplayUrl}
@@ -421,21 +444,21 @@ export function CommandCenterWelcomeSection({
 
           <span
             aria-hidden="true"
-            className="hidden h-4 w-px shrink-0 bg-line sm:inline-block"
+            className="hidden h-4 w-px shrink-0 bg-dc-outline-variant sm:inline-block"
           />
 
           {/* Last successful synchronization timestamp */}
           <span
             title={lastSynced.title ?? undefined}
-            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs text-ink-muted tabular-nums"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11.5px] text-dc-on-surface-variant tabular-nums"
           >
-            <Clock3 className="h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden="true" />
+            <Clock3 className="h-3.5 w-3.5 shrink-0 text-dc-on-surface-variant/70" aria-hidden="true" />
             <span>{lastSynced.label}</span>
           </span>
 
           <span
             aria-hidden="true"
-            className="hidden h-4 w-px shrink-0 bg-line sm:inline-block"
+            className="hidden h-4 w-px shrink-0 bg-dc-outline-variant sm:inline-block"
           />
 
           {/* Real refresh action + honest completion feedback */}
@@ -462,7 +485,7 @@ export function CommandCenterWelcomeSection({
               aria-busy={refreshing}
               aria-label={refreshing ? "Refreshing…" : "Refresh briefing"}
               className={cn(
-                "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-subtle px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-brand-line hover:bg-veil hover:text-brand disabled:cursor-not-allowed disabled:opacity-55",
+                "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-dc-outline-variant bg-dc-surface-lowest px-2.5 py-1 text-[11.5px] font-medium text-dc-on-surface transition-colors hover:border-dc-outline hover:bg-dc-surface-low disabled:cursor-not-allowed disabled:opacity-55",
                 FOCUS_RING,
               )}
             >

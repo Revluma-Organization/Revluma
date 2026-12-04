@@ -132,7 +132,9 @@ describe("Operational Briefing Rebuild", () => {
   it("1. renders all hybrid editorial and supporting panels with authoritative briefing generation timestamp distinct from sync time", () => {
     const { container } = renderBriefing(baseBriefingData());
 
-    expect(container.querySelector('[data-briefing-layout="hybrid"]')).toBeTruthy();
+    // Drive reference: the briefing is the right-rail digest, not a second
+    // two-column canvas.
+    expect(container.querySelector('[data-briefing-layout="rail"]')).toBeTruthy();
     expect(screen.getByText("Operational briefing")).toBeInTheDocument();
     expect(screen.getByText(/Business overview · Last 7 days/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent(
