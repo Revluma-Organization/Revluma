@@ -1105,3 +1105,70 @@ final geometry intact — verified in a reduced-motion browser context
 Rendered in Chromium at 320 / 390 / 768 / 1024 / 1512 — zero overflow. Arc
 geometry read back from the live DOM: 5/2/1 counts produce 63% / 25% / 13%,
 in grey / red / blue. 2052 tests pass; build clean; lint unchanged.
+
+---
+
+# Stage 8g — the investigation takeover
+
+Reported: *"when revluma is investigating something, it doesn't tell the user,
+it just goes quiet"* — plus a request for a cinematic "hacker" treatment with
+the orb returning to normal once the investigation ends.
+
+The diagnosis was narrower than the request implied. The state machine was
+already correct: `useRevLiveCall` sets `activity = "checking"` while
+investigations are in flight, and the full-screen stage already knew. What was
+missing was that **"Checking your store…" was the entire feedback**. No step,
+no sense of progress, no evidence anything was happening.
+
+## What ships
+
+While `activity === "checking"` **and** the view is full-screen, the stage
+becomes the investigation view:
+
+- **A dark field of falling glyphs** — hex/operator characters, 26 columns,
+  deterministic (seeded PRNG, so a re-render never reshuffles the screen).
+- **A named pipeline step** that rotates every 2.6s and *holds on the last*
+  rather than looping, so a long run does not appear to restart.
+- **A plain-language detail line** for the current step.
+- **An elapsed timer**, so a long wait is visibly moving.
+
+When the investigation finishes the activity flips to `rev`/`listening`, the
+flag goes false, and the normal call orb returns.
+
+## The honesty constraint
+
+The steps are real phases of the grounded investigation pipeline, and the
+**detail line is the point** — this feature exists because the screen was
+silent. If the rain were deleted, the screen would still answer "what is
+happening?".
+
+There is deliberately **no percentage and no progress bar**: the transport does
+not report per-stage completion, so any figure would be invented. A test
+asserts no stage label or detail contains a `%`.
+
+## Motion budget
+
+The skill's rule is *"animate 1–2 key elements per view maximum"*. The rain is
+the one moving element; the step text cross-fades rather than sliding so it
+does not compete.
+
+`prefers-reduced-motion: reduce` removes the rain, the scan sweep and the grid
+pulse entirely — the overlay is `display: none` — and the status block keeps
+updating because it is *text*, not motion.
+
+## Why `pointer-events-none`
+
+The takeover is a backdrop behind the call stage's own content column, not a
+modal over a modal. The controls underneath stay reachable and focus order is
+untouched. The overlay is also `aria-hidden`; the status block inside the
+content column is the accessible channel.
+
+## Verified
+
+Rendered at 1512×900 and 390×844: glyph rain reads as a field (an early build
+used short glyph *blocks*, which left most columns off-screen and looked like a
+near-empty screen — fixed with 34-row streams), status legible over the rain
+via a backdrop scrim, zero horizontal overflow. Reduced-motion context confirms
+`animation-name: none` with the status still rendered.
+
+2070 tests pass; build clean; lint unchanged.

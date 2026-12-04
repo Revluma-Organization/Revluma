@@ -9,6 +9,7 @@ import { AuthSync } from './components/AuthSync';
 import { DashboardRoutes } from './routes';
 import { DashboardLayout } from './components/layout/DashboardLayout';
 import Overview from './pages/Overview';
+import { InvestigationPreview } from "@/components/rev/InvestigationPreview";
 import LoginRedirect, { ForgotPasswordRedirect } from './pages/LoginRedirect';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
@@ -81,6 +82,7 @@ function App() {
           <Sonner />
           <Routes>
             {import.meta.env.DEV && (
+              <>
               <Route
                 path="/dashboard/__preview"
                 element={
@@ -105,6 +107,23 @@ function App() {
                   }
                 />
               </Route>
+              {/*
+                DEV-only harness for the full-screen investigation takeover.
+                The real stage needs a live WebRTC call, which a preview
+                cannot open; this renders the same components with the same
+                props the call would pass, so the visuals can be seen and
+                compared without a microphone. Gated to localhost like the
+                preview route above.
+              */}
+              <Route
+                path="/dashboard/__preview/investigation"
+                element={
+                  ["localhost", "127.0.0.1"].includes(window.location.hostname)
+                    ? <InvestigationPreview />
+                    : <NotFound />
+                }
+              />
+              </>
             )}
             {/* Public: the "This wasn't me" link from new sign-in emails. */}
             <Route path="/dashboard/secure-account" element={<SecureAccount />} />
