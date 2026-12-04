@@ -13,7 +13,6 @@ import { SignalsTable } from "@/components/command-center/SignalsTable";
 import { OperationalActivity } from "@/components/command-center/CommandCenterSections";
 import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel";
 import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard";
-import { SyncTelemetryCard } from "@/components/command-center/SyncTelemetryCard";
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
 import { PulsePanel, resolvePulseRows } from "@/components/command-center/PulsePanel";
 import { StatusBanner } from "@/components/command-center/StatusBanner";
@@ -199,7 +198,6 @@ export default function Overview() {
   const status = useMemo(() => (data ? resolvePulseStatus(data, health) : null), [data, health]);
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
   const ordersKpi = useMemo(() => (data ? resolveOrdersKpi(data) : null), [data]);
-  const merchantName = useAuthStore((state) => state.user?.full_name || state.user?.email || "");
   const authUser = useAuthStore((state) => state.user);
 
   // A greeting computed once at mount goes stale: leave the tab open past noon
@@ -217,8 +215,6 @@ export default function Overview() {
 
   const openFindings = health?.openFindings ?? [];
   const evaluation = data?.signal_evaluation ?? null;
-  const resources = data?.evidence?.resources ?? [];
-  const verifiedResources = resources.filter((resource) => resource.availability === "available").length;
 
   // Deep links: finding ids and nav sections scroll to the band that owns them.
   // The new layout moves the queue above the fold, so `section=priority` and
@@ -496,31 +492,11 @@ export default function Overview() {
             </div>
           </section>
 
-          <Section
-            id="sync-depth"
-            title="Sync telemetry"
-            summary={
-              verifiedResources === resources.length && resources.length > 0
-                ? `${verifiedResources}/${resources.length} sources verified`
-                : resources.length > 0
-                  ? `${resources.length - verifiedResources} of ${resources.length} sources limited`
-                  : "No sources reported"
-            }
-          >
-            <SyncTelemetryCard data={data} className={pulse.flat} />
-          </Section>
-
           {/* No page-level "Ask Rev" action: the queue already owns the
               hand-off per finding, and a second entry point competing with it
               would (a) add an action to the empty state, which must offer
               none, and (b) imply the page has one canonical thing to ask
               about when it has several. */}
-          <footer className="border-t border-dc-surface-high pt-2.5">
-            <p className="text-[11px] leading-4 text-dc-on-surface-variant">
-              Figures reflect the last successful synchronization only.
-              {merchantName ? ` Signed in as ${merchantName}.` : null}
-            </p>
-          </footer>
         </>
       ) : failure ? (
         <BriefingFailureBanner failure={failure} onRetry={() => void refetch(false)} />

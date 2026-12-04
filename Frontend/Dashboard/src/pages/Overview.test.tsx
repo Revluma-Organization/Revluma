@@ -130,10 +130,6 @@ describe("Task 216 Command Center", () => {
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulsePanel = document.getElementById("pulse-heading")!;
     const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
-    // A disclosure heading's accessible name is the title plus its one-line
-    // summary, so screen readers get the fact without expanding it.
-    const telemetry = screen.getByRole("heading", { name: /^Sync telemetry/ });
-
     expect(title.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(banner.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(scale.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -142,7 +138,10 @@ describe("Task 216 Command Center", () => {
     // activity band; it was removed as internal plumbing. The rail now leads
     // straight into activity.
     expect(pulsePanel.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(activity.compareDocumentPosition(telemetry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The page ends at the activity band. Sync telemetry used to scroll below
+    // it, past the visible page; it is gone entirely.
+    expect(screen.queryByRole("heading", { name: /^Sync telemetry/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Figures reflect the last successful synchronization/)).not.toBeInTheDocument();
     expect(screen.getByText(/operational overview/i)).toBeInTheDocument();
   });
 

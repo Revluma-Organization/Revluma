@@ -121,12 +121,9 @@ describe("Operational overview composition (Stage 6)", () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
-    // `#sync-telemetry` now lives inside a closed disclosure, so it is not in
-    // the DOM until opened; its wrapper anchor is the stable contract.
     for (const selector of [
       "#priority-finding",
       "#evidence-card",
-      "#sync-depth",
       "#signals-activity",
       "#evidence-heading",
     ]) {

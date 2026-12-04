@@ -90,7 +90,7 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
     expect(document.getElementById("store-status-label")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /^Sync telemetry/ })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^Sync telemetry/ })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Signals & recorded activity" })).toBeInTheDocument();
