@@ -1,4 +1,5 @@
 'use strict';
+const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
 const allowedStatuses = new Set(['acknowledged', 'resolved', 'dismissed']);
 const allowedTypes = new Set([
   'integration_failure',
@@ -16,6 +17,7 @@ const allowedTypes = new Set([
   'active_products_zero_price',
   'unfulfilled_orders_backlog',
   'no_storefront_events',
+  ...FUNNEL_FINDING_TYPES,
 ]);
 const allowedSeverity = new Set(['low', 'medium', 'high', 'critical']);
 const uuid = value => typeof value === 'string' &&

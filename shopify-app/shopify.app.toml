@@ -1,0 +1,19 @@
+# Shopify CLI app config used ONLY to build and deploy the Revluma Web Pixel
+# extension (`shopify app deploy`). The OAuth install, scopes and webhooks are
+# handled by the Revluma backend; this file does not change them.
+#
+# Before deploying for a specific app (main or a pilot app), set client_id to
+# that app's Client ID, or run `shopify app config link` to generate a
+# shopify.app.<name>.toml for it. See shopify-app/README.md.
+client_id = "REPLACE_WITH_APP_CLIENT_ID"
+name = "Revluma"
+application_url = "https://getrevluma.com/dashboard/integrations"
+embedded = false
+
+[build]
+include_config_on_deploy = false
+
+[access_scopes]
+# Informational; the backend install URL decides the requested scopes.
+scopes = "read_customer_events,write_pixels"
+use_legacy_install_flow = true

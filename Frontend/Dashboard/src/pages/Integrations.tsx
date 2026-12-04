@@ -26,6 +26,7 @@ import { useIntegrationStates } from "@/hooks/useIntegrationStates";
 import { MerchantJourneyStatus } from "@/components/MerchantJourneyStatus";
 import { IntegrationStatusBadge } from "@/components/IntegrationStatus";
 import { SyncProgressCard } from "@/components/SyncProgress";
+import { StorePixelCard } from "@/components/integrations/StorePixelCard";
 import {
   platformStatusFromStates,
   normalizeIntegrationState,
@@ -850,6 +851,9 @@ export default function Integrations() {
                               ))}
                             </ul>
                           </section>
+                          {store.connection_status === "connected" && (
+                            <StorePixelCard storeId={store.id} onReconnect={() => void handleReconnect(store)} />
+                          )}
                           {retryFeedback?.storeId === store.id && (
                             <p role={retryFeedback.state === "failed" ? "alert" : "status"} className={cn("mt-4 rounded-lg border p-3 text-xs leading-relaxed", retryFeedback.state === "success" ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300" : retryFeedback.state === "failed" ? "border-red-500/25 bg-red-500/5 text-red-700 dark:text-red-300" : "border-slate-200 bg-white text-slate-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300")}>{retryFeedback.message}</p>
                           )}
@@ -880,7 +884,7 @@ export default function Integrations() {
                       <p className="text-sm text-t2">Retry the store list to verify your connection.</p>
                     ) : isConnected ? (
                       <button
-                        onClick={() => setWebhookDetailsStoreId(store?.id ?? null)}
+                        onClick={() => setWebhookDetailsStoreId(stores.find(item => item.platform === platform.id && item.connection_status === "connected")?.id ?? null)}
                         className="flex flex-1 items-center justify-center gap-2 rounded-md border border-border bg-glass/[0.035] py-2 text-[0.82rem] font-semibold text-t1 transition-colors hover:border-border-md hover:bg-glass/[0.06]"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" style={{ color: "hsl(var(--accent))" }} />

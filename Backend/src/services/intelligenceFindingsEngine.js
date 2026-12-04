@@ -506,4 +506,5 @@ module.exports = {
   detectUnfulfilledOrdersBacklog,
   detectNoStorefrontEvents,
   prioritizeFindings,
+  buildFinding: finding,
 };

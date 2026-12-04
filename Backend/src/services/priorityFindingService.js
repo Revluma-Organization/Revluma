@@ -5,6 +5,7 @@
 // or client-supplied evidence is involved. The persisted finding remains the
 // source of truth; this module only validates, classifies and presents it.
 const { certifiedFinding } = require('./revMerchantContext');
+const funnelContract = require('./funnelFindingContract');
 
 const CONTRACT_VERSION = 'command-center-priority-finding-v1';
 const PRIORITY_METHOD_VERSION = 'finding-priority-v1';
@@ -63,7 +64,10 @@ const STORE_SIGNAL_TYPES = new Set([
   'active_products_zero_price',
   'unfulfilled_orders_backlog',
   'no_storefront_events',
+  ...funnelContract.FUNNEL_FINDING_TYPES,
 ]);
+
+const STATISTICAL_FUNNEL = new Set(funnelContract.FUNNEL_FINDING_TYPES.filter(type => type !== funnelContract.FUNNEL_TYPES.OUT_OF_STOCK_ITEMS));
 
 const SIGNAL_CATEGORY_FOR_TYPE = {
   storefront_domain_unconfigured: 'storefront_readiness',
@@ -81,6 +85,7 @@ const SIGNAL_CATEGORY_FOR_TYPE = {
   refund_increase: 'customer_fulfillment',
   returning_customer_change: 'customer_fulfillment',
   integration_failure: 'storefront_readiness',
+  ...funnelContract.CATEGORY,
 };
 
 // Higher operational urgency / commercial impact tier ranks first within equal severity.
@@ -100,9 +105,11 @@ const IMPACT_URGENCY_RANK = {
   storefront_domain_unconfigured: 12,
   returning_customer_change: 13,
   no_storefront_events: 14,
+  ...funnelContract.URGENCY,
 };
 
 function resourceIdForFindingType(type) {
+  if (funnelContract.FUNNEL_TYPE_SET.has(type)) return funnelContract.RESOURCE[type] ?? null;
   if (type === 'refund_increase') return 'order.refunds';
   if (type === 'storefront_domain_unconfigured') return 'shop.identity';
   if (type === 'products_unpublished_or_unavailable') return 'products';
@@ -145,6 +152,8 @@ function limitationsFor(finding, freshness, resource) {
     limits.push('Fulfillment status reflects synchronized Shopify order states and does not include carrier-side delays not yet synced back to Shopify.');
   } else if (finding.type === 'no_storefront_events') {
     limits.push('Zero recorded storefront events can reflect either zero storefront visits or inactive storefront event instrumentation.');
+  } else if (funnelContract.FUNNEL_TYPE_SET.has(finding.type)) {
+    limits.push(...funnelContract.funnelLimitations(finding));
   } else if (finding.type !== 'integration_failure') {
     limits.push('The observed change does not establish its underlying cause.');
   }
@@ -175,6 +184,12 @@ function assessFinding(finding, { now = new Date(), resource = null } = {}) {
   if (!certified) {
     confidence = 'insufficient_evidence';
     confidenceReasons.push('The source evidence or comparable-period contract is not certified complete.');
+  } else if (currentValidity === 'current_evidence_verified' && STATISTICAL_FUNNEL.has(finding.type)) {
+    // Statistical comparisons: a clear difference, never a proven cause.
+    confidence = freshness.state === 'fresh' && Number(evidence.zScore) >= 4 ? 'high' : 'moderate';
+    confidenceReasons.push('Statistically clear difference on verified aggregates: the 95% interval of the gap excludes zero and the minimum sample was met.');
+    confidenceReasons.push('This is an association; it does not establish the cause.');
+    confidenceReasons.push(`Evidence freshness is ${freshness.state}.`);
   } else if (currentValidity === 'current_evidence_verified') {
     confidence = freshness.state === 'fresh' && (evidence.coverage_run_id || STORE_SIGNAL_TYPES.has(finding.type)) ? 'high' : 'moderate';
     confidenceReasons.push(
@@ -292,6 +307,7 @@ const RECOMMENDATIONS = {
   no_storefront_events: ['Confirm the storefront is published and accessible to shoppers, check traffic sources in Shopify Analytics, and verify storefront event tracking is active on the live theme.',
     'Zero recorded visitor or session events means either no traffic is reaching the storefront or event instrumentation is inactive.', 'Verify incoming storefront session events appear in synchronized event records.'],
 };
+Object.assign(RECOMMENDATIONS, funnelContract.RECOMMENDATIONS);
 function recommendationForFinding(finding, assessment) {
   const template = RECOMMENDATIONS[finding.type];
   if (!template) return { available: false, step: null, rationale: null, expected_result: null, validation_method: null,
@@ -310,6 +326,7 @@ function observationFor(finding) {
   const money = (value, label, period) => ({ label, value: finite(value), unit: 'money', currency: text(e.currency, 3), period, availability: finite(value) === null || !e.currency ? 'unknown' : 'available' });
   const count = (value, label, period) => ({ label, value: finite(value), unit: 'count', currency: null, period, availability: finite(value) === null ? 'unknown' : 'available' });
   const statusObs = (value, label, period = 'observation') => ({ label, value: text(value, 120), unit: 'status', currency: null, period, availability: text(value, 120) ? 'available' : 'unknown' });
+  if (funnelContract.FUNNEL_TYPE_SET.has(finding.type)) return funnelContract.funnelObservations(finding, { count, money, statusObs });
   if (finding.type === 'revenue_change') return [money(e.currentRevenue, 'Current net sales', 'current'), money(e.previousRevenue, 'Previous net sales', 'comparison'), count(e.currentCount, 'Current completed orders', 'current'), count(e.previousCount, 'Previous completed orders', 'comparison')];
   if (finding.type === 'refund_increase') return [money(e.currentRefundTotal, 'Current refund value', 'current'), money(e.previousRefundTotal, 'Previous refund value', 'comparison'), count(e.currentCount, 'Current refund transactions', 'current'), count(e.previousCount, 'Previous refund transactions', 'comparison')];
   if (finding.type === 'order_volume_change') return [count(e.currentCount, 'Current completed orders', 'current'), count(e.previousCount, 'Previous completed orders', 'comparison')];

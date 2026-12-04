@@ -1,0 +1,148 @@
+'use strict';
+
+// Registers the Revluma Web Pixel on a store (webPixelCreate / webPixelUpdate)
+// and tracks it in store_pixel_connections and the pixel_events ledger.
+//
+// The pixel is the only write Revluma makes to a store: it adds an analytics
+// pixel that observes consented storefront and checkout events. It changes no
+// products, prices, orders, themes or settings, and can be removed at any time.
+
+const logger = require('../utils/logger');
+const ledger = require('./syncDomainState');
+const { shopifyGraphql } = require('./shopifyGraphql');
+const { createStoreTrackingKey } = require('../controller/eventController');
+
+const DOMAIN = 'pixel_events';
+const REQUIRED_SCOPES = Object.freeze(['write_pixels', 'read_customer_events']);
+
+const CREATE = `mutation RevlumaWebPixelCreate($webPixel: WebPixelInput!) {
+  webPixelCreate(webPixel: $webPixel) { userErrors { field message code } webPixel { id } }
+}`;
+const UPDATE = `mutation RevlumaWebPixelUpdate($id: ID!, $webPixel: WebPixelInput!) {
+  webPixelUpdate(id: $id, webPixel: $webPixel) { userErrors { field message code } webPixel { id } }
+}`;
+const READ = 'query RevlumaWebPixel { webPixel { id } }';
+const DELETE = `mutation RevlumaWebPixelDelete($id: ID!) {
+  webPixelDelete(id: $id) { userErrors { field message code } deletedWebPixelId }
+}`;
+
+function grantedScopes(store) {
+  return new Set(String(store?.granted_scopes || '').split(',').map((scope) => scope.trim()).filter(Boolean));
+}
+
+function missingScopes(store) {
+  const granted = grantedScopes(store);
+  return REQUIRED_SCOPES.filter((scope) => !granted.has(scope) && !(scope.startsWith('read_') && granted.has(`write_${scope.slice(5)}`)));
+}
+
+function collectEndpoint(env = process.env) {
+  const base = String(env.PIXEL_COLLECT_BASE_URL || env.BACKEND_URL || 'https://api.getrevluma.com').replace(/\/+$/, '');
+  return `${base}/api/v1/pixel/collect`;
+}
+
+function pixelSettings(storeId, env = process.env) {
+  // Field names must match extensions/revluma-pixel/shopify.extension.toml.
+  return JSON.stringify({ trackingKey: createStoreTrackingKey(storeId), endpoint: collectEndpoint(env) });
+}
+
+function userErrorMessage(errors) {
+  return (errors || []).map((error) => error?.message).filter(Boolean).join('; ').slice(0, 280) || null;
+}
+
+async function saveConnection(prisma, store, data) {
+  const now = new Date();
+  return prisma.store_pixel_connections.upsert({
+    where: { store_id: store.id },
+    create: { store_id: store.id, organization_id: store.organization_id, ...data, updated_at: now },
+    update: { ...data, updated_at: now },
+  });
+}
+
+/**
+ * Create (or refresh the settings of) the Revluma pixel on a store.
+ * Returns { status: 'connected'|'missing_scope'|'failed', ... }.
+ */
+async function connectPixel(prisma, store, { graphql = shopifyGraphql, env = process.env, recorder = ledger } = {}) {
+  if (!store?.id || !store.organization_id) throw new Error('store required');
+  const missing = missingScopes(store);
+  if (missing.length) {
+    await saveConnection(prisma, store, { status: 'missing_scope', last_error: `Missing Shopify access: ${missing.join(', ')}` });
+    await recorder.recordBlocked(store.id, DOMAIN, { kind: 'missing_scope', missingScopes: missing }, prisma);
+    return { status: 'missing_scope', missing_scopes: missing };
+  }
+  const webPixel = { settings: pixelSettings(store.id, env) };
+  try {
+    const existing = await prisma.store_pixel_connections.findUnique({ where: { store_id: store.id }, select: { web_pixel_id: true } });
+    let id = existing?.web_pixel_id || null;
+    if (!id) {
+      const read = await graphql(store, READ, {}).catch(() => null);
+      id = read?.webPixel?.id || null;
+    }
+    let result;
+    if (id) {
+      const data = await graphql(store, UPDATE, { id, webPixel });
+      result = data?.webPixelUpdate;
+    } else {
+      const data = await graphql(store, CREATE, { webPixel });
+      result = data?.webPixelCreate;
+    }
+    const message = userErrorMessage(result?.userErrors);
+    if (message || !result?.webPixel?.id) {
+      await saveConnection(prisma, store, { status: 'failed', last_error: message || 'Shopify did not return a pixel id.' });
+      await recorder.recordFailure(store.id, DOMAIN, Object.assign(new Error(message || 'webPixel mutation returned no id'), { code: 'WEB_PIXEL_USER_ERROR' }), {}, prisma);
+      return { status: 'failed', error: message || 'no_pixel_id' };
+    }
+    await saveConnection(prisma, store, { status: 'awaiting_events', web_pixel_id: result.webPixel.id, last_error: null, enabled_at: new Date() });
+    await recorder.recordSuccess(store.id, DOMAIN, { discovered: 1, inserted: id ? 0 : 1, updated: id ? 1 : 0, paginationComplete: true }, prisma);
+    logger.info('web_pixel_connected', { store_id: store.id, updated: Boolean(id) });
+    return { status: 'connected', web_pixel_id: result.webPixel.id };
+  } catch (error) {
+    const reason = String(error?.message || 'Pixel registration failed').slice(0, 280);
+    await saveConnection(prisma, store, { status: 'failed', last_error: reason }).catch(() => null);
+    await recorder.recordFailure(store.id, DOMAIN, error, {}, prisma);
+    logger.warn('web_pixel_connect_failed', { store_id: store.id, error_code: error?.code || 'unknown' });
+    return { status: 'failed', error: reason };
+  }
+}
+
+async function disconnectPixel(prisma, store, { graphql = shopifyGraphql } = {}) {
+  const existing = await prisma.store_pixel_connections.findUnique({ where: { store_id: store.id }, select: { web_pixel_id: true } });
+  if (existing?.web_pixel_id) {
+    const data = await graphql(store, DELETE, { id: existing.web_pixel_id });
+    const message = userErrorMessage(data?.webPixelDelete?.userErrors);
+    if (message) return { status: 'failed', error: message };
+  }
+  await saveConnection(prisma, store, { status: 'removed', web_pixel_id: null, last_error: null });
+  return { status: 'removed' };
+}
+
+/** Merchant-facing state; never includes the tracking key. */
+async function pixelStatus(prisma, store, now = new Date()) {
+  const row = await prisma.store_pixel_connections.findUnique({
+    where: { store_id: store.id },
+    select: { status: true, last_error: true, enabled_at: true, last_event_at: true },
+  });
+  const missing = missingScopes(store);
+  const lastEvent = row?.last_event_at ? new Date(row.last_event_at) : null;
+  let state = row?.status || 'not_installed';
+  if (state === 'active' && lastEvent && now.getTime() - lastEvent.getTime() > 3 * 86400000) state = 'silent';
+  return {
+    state,
+    missing_scopes: missing,
+    can_connect: missing.length === 0,
+    enabled_at: row?.enabled_at ? new Date(row.enabled_at).toISOString() : null,
+    last_event_at: lastEvent ? lastEvent.toISOString() : null,
+    last_error: row?.last_error || null,
+  };
+}
+
+module.exports = {
+  DOMAIN,
+  REQUIRED_SCOPES,
+  missingScopes,
+  collectEndpoint,
+  pixelSettings,
+  connectPixel,
+  disconnectPixel,
+  pixelStatus,
+};

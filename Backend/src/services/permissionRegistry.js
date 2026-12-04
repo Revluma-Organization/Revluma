@@ -192,10 +192,9 @@ const CAPABILITIES = Object.freeze([
   },
   {
     id: 'analytics_reports', label: 'Shopify Analytics reports', materiality: MATERIALITY.EXTENDED,
-    availability: AVAILABILITY.UNSUPPORTED, scopes: ['read_reports'],
+    availability: AVAILABILITY.REQUESTABLE, scopes: ['read_reports'],
     domains: ['analytics.reports'],
-    explanation: 'Shopify removed saved Analytics reports from its public API.',
-    unavailableReason: 'Shopify removed saved Analytics reports from its public API; Revluma computes metrics from synced records instead.',
+    explanation: 'Funnel answers (visits, add to cart, checkout, purchase by channel and device) use Shopify session analytics read with ShopifyQL.',
   },
 ]);
 

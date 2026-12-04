@@ -30,6 +30,8 @@ const { missingAutomationEmailConfig } = require('./utils/mailer');
 const commerceActionRoutes = require('./route/commerceActionRoute');
 const merchantCapabilityRoutes = require('./route/merchantCapabilityRoute');
 const activityRoutes = require('./route/activityRoute');
+const pixelRoutes = require('./route/pixelRoute');
+const funnelRoutes = require('./route/funnelRoute');
 const { serverErrorRecorder } = require('./services/merchantActivity');
 const subscriptionController = require('./controller/subscriptionController');
 const { prisma } = require('./configs/database');
@@ -69,6 +71,10 @@ app.use(helmet({
   contentSecurityPolicy: false, // CSP is handled at CDN level
   crossOriginEmbedderPolicy: false,
 }));
+
+// ── Web Pixel collection: credential-free CORS for every merchant domain, so it
+// is mounted before the credentialed allowlist below (see route/pixelRoute.js).
+app.use('/api/v1/pixel', pixelRoutes);
 
 // ── CORS — explicit allowlist of origins Revluma controls (utils/corsOrigins).
 // Any listed origin can read credentialed responses, so nothing claimable by a
@@ -143,6 +149,7 @@ app.use("/api/v1/memory",        memoryRoutes);
 app.use('/api/v1/commerce/actions', commerceActionRoutes);
 app.use('/api/v1/commerce', merchantCapabilityRoutes);
 app.use('/api/v1/activity', activityRoutes);
+app.use('/api/v1/funnel', funnelRoutes);
 app.use('/internal', internalRoutes);
 
 

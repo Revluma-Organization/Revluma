@@ -5,6 +5,7 @@ import { ArrowRight, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react"
 import { cn } from "@/lib/utils";
 import { SheetOverlay, SheetPortal, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StateBadge } from "./StateBadge";
+import { FindingFeedback } from "./FindingFeedback";
 import { cc, palette, roleColor } from "./tokens";
 import {
   categoryLabelFor,
@@ -393,6 +394,8 @@ export function FindingDetailsDrawer({
               </div>
             </div>
           )}
+
+          <FindingFeedback findingId={finding.id} />
 
           {/* Provenance metadata */}
           <div

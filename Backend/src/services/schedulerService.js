@@ -52,6 +52,7 @@ const { intSetting } = require('../utils/intSetting');
 const {
     evaluateOrganizationFindings,
 } = require('./intelligenceFindingsAggregator');
+const { refreshOrganizationFunnels } = require('./funnelSnapshotService');
 const {
     persistVerifiedFindings,
 } = require('./intelligenceFindingsRepository');
@@ -971,6 +972,15 @@ async function runIntelligenceFindingsRefresh() {
             // One tenant failing must not stop the remaining tenants, and must
             // not leak another tenant's data into this evaluation.
             try {
+                // Refresh the ShopifyQL sessions funnel first (6-hour guard per
+                // store) so funnel detectors read current snapshots. A funnel
+                // failure never blocks the findings pass.
+                await refreshOrganizationFunnels(prisma, organizationId).catch((error) => {
+                    logger.warn('scheduler_funnel_refresh_failed', {
+                        organization_id: organizationId,
+                        error_type: error?.code || error?.name || 'unknown',
+                    });
+                });
                 const evaluated = await evaluateOrganizationFindings(
                     prisma,
                     organizationId

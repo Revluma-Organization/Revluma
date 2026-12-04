@@ -24,6 +24,7 @@ const {
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
 
 const DAY = 86400000;
+const { evaluateFunnelFindings, loadDisabledTypes } = require('./funnelEvidenceService');
 const STALE_THRESHOLD_MS = 48 * 3600_000;
 const UNFULFILLED_AGE_HOURS = 48;
 const EXCLUDED_RECOVERY_STATUSES = new Set(['cancelled', 'canceled', 'voided', 'deleted']);
@@ -566,7 +567,7 @@ async function evaluateTrackedPhysicalStockouts(prisma, storeId) {
   const physicalItemIds = items.filter(i => i.tracked === true && i.requires_shipping === true).map(i => i.external_id);
   const variants = await findManyIn(prisma, 'product_variants', 'inventory_item_external_id', physicalItemIds, {
     where: { store_id: storeId },
-    select: { inventory_item_external_id: true, product_external_id: true },
+    select: { external_id: true, inventory_item_external_id: true, product_external_id: true },
   });
   const activeProducts = await findManyIn(prisma, 'products', 'external_id', variants.map(v => v.product_external_id), {
     where: { store_id: storeId, status: 'active' },
@@ -612,14 +613,16 @@ async function evaluateTrackedPhysicalStockouts(prisma, storeId) {
 
   let outOfStockVariantsCount = 0;
   const affected = new Map();
+  const outOfStockItems = new Set();
   for (const [itemId, state] of perItem) {
     if (state.known > 0 && state.positive === 0) {
       outOfStockVariantsCount += 1;
+      outOfStockItems.add(itemId);
       const productId = productByItem.get(itemId);
       affected.set(productId, (affected.get(productId) || 0) + 1);
     }
   }
-  return {
+  const result = {
     ...counts,
     methodology: INVENTORY_STOCKOUT_METHOD,
     trackedPhysicalVariantsCount: perItem.size,
@@ -627,6 +630,13 @@ async function evaluateTrackedPhysicalStockouts(prisma, storeId) {
     affectedProductsCount: affected.size,
     affectedProducts: productSample(affected, activeProductNames),
   };
+  // Variant ids for the abandoned-checkout check. Non-enumerable so it never
+  // travels into finding evidence when the result is spread.
+  Object.defineProperty(result, 'outOfStockVariantIds', {
+    value: new Set(variants.filter(v => outOfStockItems.has(v.inventory_item_external_id) && v.external_id).map(v => String(v.external_id))),
+    enumerable: false,
+  });
+  return result;
 }
 
 /**
@@ -686,6 +696,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
   const candidates = [];
   const diagnostics = [];
   let primarySignalEvaluation = null;
+  const funnelDisabledTypes = await loadDisabledTypes(prisma);
+  const funnelDiagnostics = [];
 
   for (const store of stores) {
     const scope = { organizationId, storeId: store.id };
@@ -833,12 +845,29 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     let verifiedSessions = null;
     let trafficEvaluated = false;
     let trafficSource = 'analytics.reports';
+    let trafficWindow = null;
 
     if (providedAnalytics && providedAnalytics.status === 'ok' && Number.isInteger(providedAnalytics.sessions) && providedAnalytics.sessions >= 0) {
       trafficEvaluated = true;
       verifiedSessions = providedAnalytics.sessions;
       trafficSource = providedAnalytics.source || 'shopify_analytics';
-    } else if (analyticsCheck.state === 'fresh' && prisma.events && typeof prisma.events.count === 'function') {
+    } else if (analyticsCheck.state === 'fresh' && modelReady(prisma, 'funnel_daily_snapshots')) {
+      // ShopifyQL human sessions for the complete days inside the window. The
+      // latest day or two may not be reported yet, so the window is narrowed
+      // to the days actually covered, and too little coverage evaluates nothing.
+      const days = await prisma.funnel_daily_snapshots.findMany({
+        where: { store_id: store.id, dimension: 'total', day: { gte: new Date(currentStart), lt: new Date(currentEnd) } },
+        select: { day: true, sessions: true },
+      });
+      const covered = [...new Set(days.map(row => new Date(row.day).getTime()))].sort((a, b) => a - b);
+      if (covered.length >= Math.max(1, periodDays - 2)) {
+        trafficEvaluated = true;
+        verifiedSessions = days.reduce((sum, row) => sum + (Number.isInteger(row.sessions) ? row.sessions : 0), 0);
+        trafficSource = 'shopifyql_sessions';
+        trafficWindow = { start: covered[0], end: covered[covered.length - 1] + DAY, days: covered.length };
+      }
+    } else if (analyticsCheck.state === 'fresh' && !prisma.funnel_daily_snapshots && prisma.events && typeof prisma.events.count === 'function') {
+      // Legacy path for deployments without the funnel snapshot table.
       trafficEvaluated = true;
       verifiedSessions = await prisma.events.count({
         where: { store_id: store.id, created_at: { gte: new Date(currentStart), lt: new Date(currentEnd) } },
@@ -864,9 +893,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
           source: trafficSource,
           storeId: store.id,
           verifiedSessions: 0,
-          windowDays: periodDays,
-          currentStart: windowIso(currentStart),
-          currentEnd: windowIso(currentEnd),
+          windowDays: trafficWindow ? trafficWindow.days : periodDays,
+          currentStart: windowIso(trafficWindow ? trafficWindow.start : currentStart),
+          currentEnd: windowIso(trafficWindow ? trafficWindow.end : currentEnd),
           observed_at: observedAtIso,
         },
       }));
@@ -926,8 +955,10 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     // ------------------------------------------------------------------
     const inventorySync = domainByKey.get('inventory') ? domainFreshness(domainByKey.get('inventory'), now) : null;
     const inventoryAllowed = !inventorySync || inventorySync.state === 'fresh';
+    let outOfStockVariantIds = null;
     if (inventoryAllowed && productsAllowed) {
       const stock = await evaluateTrackedPhysicalStockouts(prisma, store.id);
+      if (stock?.outOfStockVariantIds) outOfStockVariantIds = stock.outOfStockVariantIds;
       if (stock && stock.outOfStockVariantsCount > 0) {
         storeCandidates.push(detectInventoryStockouts({
           scope,
@@ -942,6 +973,22 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
           },
         }));
       }
+    }
+
+    // ------------------------------------------------------------------
+    // G. Funnel leaks and abandonment patterns (ShopifyQL sessions, Revluma
+    //    Web Pixel, payment attempts, checkouts with out-of-stock items)
+    // ------------------------------------------------------------------
+    try {
+      const funnel = await evaluateFunnelFindings(prisma, {
+        store, scope, now, domainByKey, outOfStockVariantIds,
+        disabledTypes: funnelDisabledTypes,
+      });
+      storeCandidates.push(...funnel.findings);
+      funnelDiagnostics.push(...funnel.diagnostics);
+    } catch (error) {
+      // A funnel failure must never hide the other findings.
+      funnelDiagnostics.push({ storeId: store.id, status: 'funnel_evaluation_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
     }
 
     // ------------------------------------------------------------------
@@ -1220,7 +1267,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
 
   return {
     findings: prioritizeFindings(candidates),
-    diagnostics,
+    diagnostics: [...diagnostics, ...funnelDiagnostics],
     signal_evaluation: primarySignalEvaluation || buildSignalEvaluationSummary({ store: null, now, periodDays }),
     evaluated_at: now.toISOString(),
     period_days: periodDays,

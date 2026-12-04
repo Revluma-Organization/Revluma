@@ -53,7 +53,26 @@ _SCALAR_KEYS = {
     "physicalPurchasableZeroPriceVariantsCount",
     "unfulfilledOrdersCount", "ageThresholdHours",
     "recordedEventsCount", "activeProductsCount", "lastOrderAt", "observed_at",
+    # Funnel leak findings (Backend/src/services/funnelFindingContract.js).
+    "source", "dimension", "dimensionValue", "segmentSessions", "segmentCompleted",
+    "referenceSessions", "referenceCompleted", "relativeGapPct", "zScore", "weeksEvaluated", "weeksBelow", "recurring",
+    "stage", "currentDenominator", "currentSuccesses", "baselineDenominator", "baselineSuccesses", "relativeDropPct",
+    "baselineStart", "baselineEnd", "baselineDays", "coincidingChangesCount",
+    "mobileSessions", "mobileBounces", "desktopSessions", "desktopBounces", "mobileBounceRatePct", "desktopBounceRatePct",
+    "shippingShareThresholdPct", "highShippingCompleted", "highShippingAbandoned", "lowShippingCompleted", "lowShippingAbandoned",
+    "checkoutsWithAlert", "checkoutsWithAlertCompleted", "checkoutsWithoutAlert", "checkoutsWithoutAlertCompleted",
+    "ordersWithPaymentAttempt", "ordersWithFailedPayment", "failedPaymentAttempts",
+    "checkoutsWithPaymentAlert", "checkoutsWithPaymentAlertCompleted",
+    "outOfStockCheckoutsCount", "outOfStockCheckoutsValue",
+    "searchesCount", "zeroResultSearchesCount", "zeroResultSharePct",
+    "estimateLabel", "estimateMethod", "estimateFormula", "estimateWindowDays", "affectedCount", "affectedUnit",
+    "comparisonRate", "affectedRate", "rateGapLow", "rateGap", "downstreamRate", "estimatedOrdersLow", "estimatedOrders",
+    "averageOrderValue", "aovOrdersCount", "estimatedValueLow", "estimatedValue",
 }
+
+# Funnel stage drops compare session rates, not orders: attaching the period's
+# order rows as their evidence would misdescribe what was measured.
+_NO_ORDER_RECORD_TYPES = {"funnel_stage_rate_drop"}
 
 _POINT_OBSERVATION_TYPES = {
     "integration_failure",
@@ -66,6 +85,14 @@ _POINT_OBSERVATION_TYPES = {
     "active_products_zero_price",
     "unfulfilled_orders_backlog",
     "no_storefront_events",
+    # Funnel findings measured over a window without a comparison period.
+    "funnel_segment_conversion_gap",
+    "mobile_engagement_gap",
+    "abandonment_shipping_cost_shock",
+    "abandonment_checkout_errors",
+    "abandonment_payment_failures",
+    "abandonment_out_of_stock_items",
+    "search_zero_results",
 }
 
 
@@ -178,7 +205,7 @@ def retrieve_finding_evidence(organization_id: str, db, *, now: datetime | None 
         valid_period = bool(previous_start and current_end_value and previous_start < current_end_value)
         if previous_start and current_end_value and not valid_period:
             warnings.append(f"finding_measurement_period_invalid:{finding_id}")
-        if valid_period:
+        if valid_period and _get(row, "type") not in _NO_ORDER_RECORD_TYPES:
             is_refund = _get(row, "type") == "refund_increase"
             record_rows, record_error = safe_query(db, _REFUND_SQL if is_refund else _ORDER_SQL, {
                 "org_id": organization_id, "finding_id": finding_id,
