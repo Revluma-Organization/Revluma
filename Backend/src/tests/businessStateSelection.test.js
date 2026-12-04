@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const demand = require('../services/businessStateDemand');
-const { selectBusinessStateOrganization } = require('../services/businessStateSelection');
+const { selectBusinessStateOrganization, CONNECTED_STORE_STATUSES } = require('../services/businessStateSelection');
 
 const ORG_PILOT = 'dd4dcd97-d08c-4bee-8a06-71f3688c90d5';
 const ORG_EMPTY = 'fe62c83d-f024-4ca7-87b9-9d38e76229e3';
@@ -26,16 +26,16 @@ function fakePrisma(orgs) {
         const ids = new Set(where.organization_id.in);
         return orgs
           .filter((org) => ids.has(org.id))
-          .flatMap((org) => org.stores.filter((s) => s.status === where.status).map(() => ({ organization_id: org.id })));
+          .flatMap((org) => org.stores.filter((s) => where.status.in.includes(s.status)).map(() => ({ organization_id: org.id })));
       },
     },
     organizations: {
       async findMany({ where, take }) {
         calls.push('organizations');
         assert.deepEqual(where.business_states, { none: { is_current: true } });
-        assert.deepEqual(where.stores, { some: { status: 'active' } });
+        assert.deepEqual(where.stores, { some: { status: { in: CONNECTED_STORE_STATUSES } } });
         return orgs
-          .filter((org) => !org.current && org.stores.some((s) => s.status === 'active'))
+          .filter((org) => !org.current && org.stores.some((s) => CONNECTED_STORE_STATUSES.includes(s.status)))
           .sort((a, b) => a.created_at - b.created_at)
           .slice(0, take)
           .map((org) => ({ id: org.id }));
@@ -60,8 +60,9 @@ const production = () => [
   { id: ORG_EMPTY, created_at: new Date('2026-07-10T00:20:00Z'), stores: [], current: null },
   { id: ORG_DUE_A, created_at: new Date('2026-08-01T00:00:00Z'), stores: [{ status: 'active' }], current: { valid_until: new Date('2026-12-04T08:24:00Z') } },
   { id: ORG_DUE_B, created_at: new Date('2026-08-02T00:00:00Z'), stores: [{ status: 'active' }], current: { valid_until: new Date('2026-12-04T08:25:00Z') } },
-  // The pilot: connected yesterday, never had a snapshot.
-  { id: ORG_PILOT, created_at: new Date('2026-12-03T19:28:00Z'), stores: [{ status: 'active' }], current: null },
+  // The pilot: connected yesterday, never had a snapshot, and - as in
+  // production at 11:06 on 4 Dec - in the middle of a routine sync.
+  { id: ORG_PILOT, created_at: new Date('2026-12-03T19:28:00Z'), stores: [{ status: 'syncing' }], current: null },
 ];
 
 test.beforeEach(() => demand._reset());
@@ -128,4 +129,23 @@ test('requests are validated, deduplicated and bounded', () => {
     demand.request(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, 10 + i);
   }
   assert.equal(demand.pendingRequests().length, 200);
+});
+
+test('stores that are syncing or in error still count; disconnected or pending do not', async () => {
+  for (const status of ['active', 'connected', 'syncing', 'error']) {
+    demand._reset();
+    const orgs = [{ id: ORG_PILOT, created_at: new Date(), stores: [{ status }], current: null }];
+    assert.deepEqual(await selectBusinessStateOrganization({ prisma: fakePrisma(orgs), now: NOW }), { id: ORG_PILOT, reason: 'first_snapshot' }, status);
+  }
+  for (const status of ['inactive', 'deleted', 'redacted', 'disconnected', 'pending', 'not_connected']) {
+    demand._reset();
+    const orgs = [{ id: ORG_PILOT, created_at: new Date(), stores: [{ status }], current: null }];
+    assert.equal(await selectBusinessStateOrganization({ prisma: fakePrisma(orgs), now: NOW }), null, status);
+  }
+});
+
+test('a requested organization whose store is mid-sync is served', async () => {
+  demand.request(ORG_PILOT, NOW.getTime());
+  const orgs = production().filter((org) => org.id !== ORG_EMPTY);
+  assert.deepEqual(await selectBusinessStateOrganization({ prisma: fakePrisma(orgs), now: NOW }), { id: ORG_PILOT, reason: 'requested' });
 });
