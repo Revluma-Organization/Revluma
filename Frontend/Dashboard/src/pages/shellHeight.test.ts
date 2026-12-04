@@ -3,26 +3,24 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * Guards the height contract between <body> and the app shell.
- *
- * This is a stylesheet assertion rather than a rendered one because the bug is
- * purely a CSS cascade interaction (100vh on body against 100dvh on the shell)
- * and jsdom has no layout engine to observe the resulting band. The failure it
- * prevents was measured on a real device: a 199px strip of page background below
- * the app, exposed by scrolling.
+ * Guards the viewport-height contract between the document, React mount point,
+ * and dashboard shell. This prevents page background from appearing below the
+ * dashboard when the body is taller than the fixed-height app.
  */
 const css = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8");
 const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("shell height contract", () => {
-  it("the body never demands more viewport than the app shell", () => {
-    // body { min-height: 100vh } + .app-h { height: 100dvh } = a band of
-    // page background below the app on every device where vh > dvh.
-    const bodyRule = cssNoComments.match(/body\s*\{[^}]*\}/g)?.join("\n") ?? "";
-    expect(bodyRule).toMatch(/min-height:\s*100vh/);
-    // So the dvh branch of the shell must also cap the body.
+  it("keeps html, body, the React root, and app shell at the same viewport height", () => {
+    const baseViewportRule = cssNoComments.match(/html,\s*body,\s*#root\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(baseViewportRule).toMatch(/height:\s*100vh/);
+
+    const shellRule = cssNoComments.match(/\.app-h\s*\{[^}]*\}/)?.[0] ?? "";
+    expect(shellRule).toMatch(/height:\s*100vh/);
+    expect(shellRule).toMatch(/min-height:\s*100vh/);
+
     const supportsDvh = cssNoComments.match(/@supports\s*\(height:\s*100dvh\)\s*\{[\s\S]*?\n\}/)?.[0] ?? "";
-    expect(supportsDvh).toMatch(/\.app-h\s*\{\s*height:\s*100dvh\s*;?\s*\}/);
-    expect(supportsDvh).toMatch(/body\s*\{\s*min-height:\s*100dvh\s*;?\s*\}/);
+    expect(supportsDvh).toMatch(/html,\s*body,\s*#root\s*\{\s*height:\s*100dvh\s*;?\s*\}/);
+    expect(supportsDvh).toMatch(/\.app-h\s*\{\s*height:\s*100dvh\s*;\s*min-height:\s*100dvh\s*;?\s*\}/);
   });
 });
