@@ -24,6 +24,7 @@ import { resolveStoreHealth } from "@/lib/storeHealth";
 import { pulse } from "@/components/command-center/tokens";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
+import { formatWelcomeGreeting } from "@/lib/commandCenterWelcome";
 
 /**
  * Command Center — rebuilt to the dashboard-design skill's **Status board**
@@ -198,6 +199,20 @@ export default function Overview() {
   const status = useMemo(() => (data ? resolvePulseStatus(data, health) : null), [data, health]);
   const kpiData = useMemo(() => (data ? resolvePulseRows(metric, data) : null), [data, metric]);
   const merchantName = useAuthStore((state) => state.user?.full_name || state.user?.email || "");
+  const authUser = useAuthStore((state) => state.user);
+
+  // A greeting computed once at mount goes stale: leave the tab open past noon
+  // and it still says "Good morning". The clock is re-read on an interval so
+  // the salutation follows the merchant's actual time of day.
+  const [clock, setClock] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const greeting = useMemo(
+    () => formatWelcomeGreeting(authUser, data ?? null, clock),
+    [authUser, data, clock],
+  );
 
   const openFindings = health?.openFindings ?? [];
   const evaluation = data?.signal_evaluation ?? null;
@@ -275,11 +290,41 @@ export default function Overview() {
                   data.context?.store?.shop_domain ??
                   "No store connected"}
               </p>
-              <h1 className="mt-1 font-display text-[24px] font-semibold leading-7 tracking-[-0.025em] text-dc-on-surface sm:text-[26px]">
+              {/*
+                Order is store → title → greeting. An earlier attempt put the
+                greeting between the eyebrow and the heading, which made a
+                26px page title read like a caption under a sentence. The
+                greeting now descends from the title as its supporting line.
+
+                It is a separate <p>, never part of the <h1>: the heading's
+                accessible name must stay the title, because a time-of-day
+                salutation in a document outline is noise to a screen reader
+                and breaks every label that names the page.
+
+                No name is invented. `formatWelcomeGreeting` reads the
+                authenticated profile and appends the merchant's name only when
+                one is actually recorded, so it degrades to a bare "Good
+                morning." rather than "Good morning, undefined".
+              */}
+              <h1 className="mt-0.5 font-display text-[24px] font-semibold leading-7 tracking-[-0.025em] text-dc-on-surface sm:text-[26px]">
                 Operational overview
               </h1>
+              <p
+                className="mt-1 text-[12.5px] leading-5 text-dc-on-surface-variant"
+                data-greeting
+              >
+                <span className="font-medium text-dc-on-surface">{greeting.text}</span>
+                <span className="text-dc-on-surface-variant/85">
+                  {" — "}
+                  {greeting.period === "morning"
+                    ? "here's your store at a glance."
+                    : greeting.period === "afternoon"
+                      ? "here's how the store is tracking."
+                      : "here's the close of the day."}
+                </span>
+              </p>
             </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 pb-0.5">
               <ReadinessPill data={data} />
               <SnapshotPill data={data} refreshing={refreshing} />
               <button
