@@ -271,7 +271,7 @@ export function StoreHealthPulse({
                 ordersValue === null ? "bg-dc-outline-variant" : "bg-dc-success",
               )}
             />
-            Live orders ({ordersValue ?? 0})
+            Live orders ({ordersValue === null ? "—" : ordersValue.toLocaleString()})
           </li>
         </ul>
       </div>

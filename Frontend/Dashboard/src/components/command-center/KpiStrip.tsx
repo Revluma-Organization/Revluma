@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import type { CommandCenterData, Finding } from "./types";
 import { selectQueueFindings } from "./findingDisplay";
 import { healthFormulaLines, type StoreHealth } from "@/lib/storeHealth";
+import { resolveOrdersKpi } from "./ordersKpi";
 
 /**
  * KPI cards — rebuilt to the supplied reference (image-4.png).
@@ -25,7 +26,9 @@ import { healthFormulaLines, type StoreHealth } from "@/lib/storeHealth";
  * - **No fake time series.** The contract carries distributions, not daily
  *   points, so the chart mark is a *categorical* bar group or a ratio track —
  *   never a line, which would imply a time axis that does not exist.
- * - **Missing is not zero.** A metric with no value shows a muted em dash.
+ * - **Missing is not zero.** A metric with no value shows a muted em dash,
+ *   and its baseline names why (e.g. "no access", "sync failed"). A verified
+ *   zero is shown as 0.
  * - Selection is `aria-pressed` and still drives the pulse panel.
  */
 
@@ -58,13 +61,6 @@ const TILE_ICON = {
   health: Gauge,
 } as const;
 
-/** The recorded orders metric, if the contract carries one. */
-function ordersMetric(data: CommandCenterData) {
-  return (
-    data.metrics.find((metric) => metric.id === "orders_today" || metric.id === "net_orders") ?? null
-  );
-}
-
 export function resolvePulseKpis(
   data: CommandCenterData,
   health: StoreHealth | null,
@@ -73,11 +69,7 @@ export function resolvePulseKpis(
   const evaluation = data.signal_evaluation ?? null;
 
   const actionable = queue.length;
-  const orders = ordersMetric(data);
-  const ordersValue =
-    orders && typeof orders.value === "number" && orders.availability === "available"
-      ? orders.value
-      : null;
+  const orders = resolveOrdersKpi(data);
 
   const resources = data.evidence?.resources ?? [];
   const verified = resources.filter((resource) => resource.availability === "available").length;
@@ -113,15 +105,12 @@ export function resolvePulseKpis(
     {
       id: "orders",
       label: "Live orders",
-      value: ordersValue === null ? "—" : ordersValue.toLocaleString(),
+      value: orders.value === null ? "—" : orders.value.toLocaleString(),
       suffix: null,
-      baseline: ordersValue === null ? "not recorded" : "this window",
-      title:
-        ordersValue === null
-          ? "No orders metric is available for this window, so no value is shown."
-          : `${ordersValue.toLocaleString()} recorded orders in the reporting window.`,
-      selectable: ordersValue !== null,
-      tone: "neutral",
+      baseline: orders.baseline,
+      title: orders.title,
+      selectable: orders.value !== null,
+      tone: orders.needsAttention ? "attention" : "neutral",
     },
     {
       id: "coverage",
