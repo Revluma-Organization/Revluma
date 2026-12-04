@@ -146,6 +146,25 @@ exports.getEvidence = async (req, res, next) => {
 // identity is resolved from the verified session; no tenant or metric input is
 // accepted from the browser. The response is never shared or cached across
 // merchants.
+// A merchant looking at a missing or stale business picture is real use of
+// the intelligence service: queue this organization for the next Business
+// State build and start waking Python (on demand mode), so the picture fills
+// in within a minute or two instead of waiting for someone to open Rev.
+// Fire-and-forget; never affects the response.
+function requestBusinessStateIfNeeded(organizationId, data) {
+  try {
+    const status = data?.business_state?.presentation_status;
+    if (!data?.context?.store || !['unavailable', 'stale', 'failed'].includes(status)) return;
+    const businessStateDemand = require('../services/businessStateDemand');
+    const pythonPresence = require('../services/pythonPresence');
+    if (!businessStateDemand.request(organizationId)) return;
+    pythonPresence.markInteractiveUse();
+    pythonPresence.prewarm();
+  } catch (error) {
+    logger.warn('command_center_business_state_request_failed', { error_type: error?.name || 'error' });
+  }
+}
+
 exports.getCommandCenter = async (req, res, next) => {
   try {
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
@@ -159,6 +178,7 @@ exports.getCommandCenter = async (req, res, next) => {
       storeId,
       periodDays: rawPeriod || 7,
     });
+    requestBusinessStateIfNeeded(org.id, data);
     res.set('Cache-Control', 'private, no-store');
     return res.status(200).json({ success: true, data });
   } catch (error) { return next(error); }
