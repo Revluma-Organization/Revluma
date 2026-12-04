@@ -42,7 +42,7 @@ function withEnv(values, fn) {
 
 function recordingAdapter(calls) {
   return async (config) => {
-    calls.push({ method: config.method, url: config.url });
+    calls.push({ method: config.method, url: config.url, timeout: config.timeout });
     if (config.url.endsWith('/health')) {
       return { status: 200, statusText: 'OK', headers: {}, config, data: { status: 'ok' } };
     }
@@ -165,4 +165,21 @@ test('a failed wake-up resolves false instead of throwing', () => withEnv({ PYTH
   const http = { get: async () => { const error = new Error('down'); error.code = 'ECONNREFUSED'; throw error; } };
   assert.equal(await presence.ensureAwake({ pythonUrl: 'http://python.test', http }), false);
   assert.equal(presence.isKnownAwake(), false);
+}));
+
+test('a Business State build gets its own longer timeout than interactive calls', () => withEnv({ PYTHON_ON_DEMAND: 'false', RENDER: undefined }, async () => {
+  presence._reset();
+  const calls = await withAdapter(async () => {
+    await mlService.rebuildBusinessState({
+      organizationId: '33333333-3333-4333-8333-333333333333',
+      correlationId: '11111111-1111-4111-8111-111111111111',
+    });
+    await mlService.getToolCatalog({ correlationId: '22222222-2222-4222-8222-222222222222' });
+  });
+  const build = calls.find((call) => call.url.endsWith('/internal/business-state/rebuild'));
+  assert.ok(build, 'the build request was sent');
+  assert.equal(build.timeout, 180000, 'a large store took 40 s; 45 s left no headroom');
+  assert.ok(build.timeout < 600000, 'never outlives the 600 s build lease');
+  const interactive = calls.find((call) => call !== build);
+  assert.ok(interactive.timeout < build.timeout, 'interactive calls keep their shorter budget');
 }));
