@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { resolveSectionTitle } from "./DashboardLayout";
 
 // Stage 2 — the breadcrumb names the nav-owned `?section=` overview views.
-// Priorities / Signals are anchors, not routes, so the title comes from the
-// query string; every other state keeps the route-level workspace title.
+// Signals is an anchor, not a route, so the title comes from the query string;
+// every other state keeps the route-level workspace title.
 describe("resolveSectionTitle", () => {
-  it("names the Priorities view", () => {
-    expect(resolveSectionTitle("/dashboard/overview", "priority")).toBe("Priorities");
+  it("keeps the workspace title on the priority queue, which is part of the overview", () => {
+    // Priorities used to have its own sidebar entry and breadcrumb. It is a
+    // section of the Command Center, so the breadcrumb must not invent a page.
+    expect(resolveSectionTitle("/dashboard/overview", "priority")).toBe("Overview");
   });
   it("names the Signals view", () => {
     expect(resolveSectionTitle("/dashboard/overview", "signals")).toBe("Signals");

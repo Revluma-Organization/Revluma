@@ -39,8 +39,10 @@ const OWNED_OVERVIEW_SECTIONS = new Set(
  * three share `/dashboard/overview`) and triple `aria-current`. Plain Links
  * with this manual match keep exactly one current page:
  * - a deep-link item is active on its exact `?section=`;
- * - `?finding=` deep-links land on the priority finding, so Priorities owns them;
- * - non-nav sections (briefing/activity/evidence/health) keep Command Center lit.
+ * - `?finding=` deep-links land on the priority finding, which is part of the
+ *   Command Center, so Command Center owns them;
+ * - non-nav sections (priority/briefing/activity/evidence/health) keep Command
+ *   Center lit.
  */
 function isNavItemActive(
   item: NavItem,
@@ -52,13 +54,13 @@ function isNavItemActive(
   const itemSection = overviewSectionOf(item.to);
   if (itemSection !== null) {
     if (pathname !== itemPath) return false;
-    if (itemSection === "priority") return overviewSection === "priority" || findingDeepLink;
-    return overviewSection === itemSection && !findingDeepLink;
+    return overviewSection === itemSection;
   }
   if (itemPath === "/dashboard/overview") {
+    // Every overview view that no other nav item owns — including a selected
+    // finding, which is the priority queue inside this page — belongs here.
     return (
       pathname === itemPath &&
-      !findingDeepLink &&
       (overviewSection === null || !OWNED_OVERVIEW_SECTIONS.has(overviewSection))
     );
   }
