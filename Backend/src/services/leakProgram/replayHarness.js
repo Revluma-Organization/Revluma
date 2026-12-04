@@ -428,14 +428,36 @@ async function loadFeedbackRows(db, storeId, asOf) {
 async function readSnapshot(db, { store, asOf, mode, probes, evaluate, savepoints }) {
   const probeResults = await runProbes(db, { storeId: store.id, asOf, probes, savepoints });
   let findings;
+  let assessments = null;
   if (mode === MODES.EVALUATE) {
     const evaluated = await evaluate(db, store.organization_id, { now: asOf });
     findings = (evaluated?.findings || []).filter((f) => (f?.scope?.storeId || f?.store_id || f?.evidence?.storeId) === store.id);
+    if (Array.isArray(evaluated?.detector_assessments)) {
+      assessments = evaluated.detector_assessments.filter((item) => item?.storeId === store.id);
+    }
   } else {
     findings = await loadRecordedFindings(db, store.id, asOf);
   }
   const feedbackRows = await loadFeedbackRows(db, store.id, asOf);
-  return { probeResults, findings, feedbackRows };
+  return { probeResults, findings, feedbackRows, assessments };
+}
+
+/**
+ * Replay view of the per-detector data contracts: counts by state and, for each
+ * detector that could not assess, its first reasons. null when not evaluated
+ * (recorded mode).
+ */
+function summarizeDetectorAssessments(assessments) {
+  if (!Array.isArray(assessments)) return null;
+  const counts = { detected: 0, not_detected: 0, cannot_assess: 0 };
+  const cannotAssess = [];
+  for (const item of assessments) {
+    counts[item.state] = (counts[item.state] || 0) + 1;
+    if (item.state === 'cannot_assess') {
+      cannotAssess.push({ type: item.type, reasons: (item.reasons || []).slice(0, 3).map((reason) => reason.code + (reason.resource ? `:${reason.resource}` : reason.precondition ? `:${reason.precondition}` : reason.sample ? `:${reason.sample}` : '')) });
+    }
+  }
+  return { ...counts, cannot_assess_detectors: cannotAssess };
 }
 
 function defaultEvaluate(db, organizationId, options) {
@@ -487,7 +509,8 @@ async function runReplay(prisma, {
     const scored = scoreReplay({ probeResults: snapshot.probeResults, findings: snapshot.findings, probes });
     const fidelity = now().getTime() - instant.getTime() > CURRENT_STATE_SKEW_MS
       ? 'current_state_tables_read_now' : 'as_of_now';
-    const summary = { ...scored.summary, mode, as_of: instant.toISOString(), fidelity, transaction: snapshot.transactionMode };
+    const summary = { ...scored.summary, mode, as_of: instant.toISOString(), fidelity, transaction: snapshot.transactionMode,
+      detector_assessments: summarizeDetectorAssessments(snapshot.assessments) };
     const ledger = buildLedgerRows({ storeId: store.id, scored, feedbackRows: snapshot.feedbackRows, probes });
 
     stage = 'persist';
@@ -554,6 +577,7 @@ module.exports = {
   runReplay,
   runProbes,
   scoreReplay,
+  summarizeDetectorAssessments,
   buildLedgerRows,
   normalizeProbeRow,
   normalizeFinding,

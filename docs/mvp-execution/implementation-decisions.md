@@ -258,3 +258,18 @@ Alternatives rejected:
 - fixing only the enrichment query: it costs one API call per order, and a failure stays isolated and invisible;
 - a separate `order_shipping_lines` table: a JSON column on `orders` holds method and price without another join for a 1–2-row list;
 - computing `discount_pct` against `subtotal + discount` everywhere: on Shopify that counts a free-shipping code as a merchandise discount.
+
+## REV-DEC-0038 — Traffic is judged on qualified sessions, against the store's own weeks, and a detector that cannot see says so
+
+2026-12-04. Revenue-leak program, Phase 1 (part B). Related: REV-DEC-0036 (ground truth), REV-DEC-0037 (order money).
+
+Decisions:
+1. **Non-buying traffic is classified by evidence, not by a list.** A country is non-buying when, over the last 8 complete weeks, it was seen in at least 4 weeks, had at least 100 sessions and no cart, checkout or order, and its session count makes zero carts implausible at the rest of the store's cart rate (expected carts ≥ 5, so P(0) ≤ 0.7%). Small segments with zero carts stay qualified with the reason `zero_carts_not_significant`. A segment whose bounce rate is ≥ 90% and whose average session lasts ≤ 5 s is flagged `bot_like_engagement` (`suspected_bot` when it is not already non-buying). Only non-buying countries are excluded from the qualified denominator.
+2. **Qualified sessions come from Shopify, not from subtraction.** The funnel sync asks ShopifyQL for the same days with the excluded segments filtered out (`human_or_bot_session = 'human' AND session_country != …`, falling back to `NOT session_country IN (…)`), and stores the result under an exclusion signature. Gate 1.3 reconciles our raw-minus-excluded figure with that reference within ±1%. Raw sessions are always shown beside the qualified figure.
+3. **The running week is compared like for like.** A partial week is compared with the same weekdays of the previous 4 complete weeks (`equivalent_partial`); when those weeks have gaps, per-day rates are scaled (`pro_rata`). A change is a drop or rise only when it exceeds 20% *and* falls outside the store's own weekly range, and only when at least 5 events were expected; otherwise the verdict is `within_range` or `insufficient_volume`.
+4. **Baselines are the store's own.** Rolling 4- and 8-week baselines per funnel stage, for the store total on qualified sessions and per segment, with Wilson intervals and the weekly spread.
+5. **Every detector declares a data contract** (resources with a maximum age, preconditions, minimum samples). Each findings pass returns one assessment per detector: `detected`, `not_detected` (contract met, nothing found) or `cannot_assess` (with reasons). A detector without a contract is `cannot_assess` (`no_data_contract`). An open finding is never cleared by a detector that cannot assess.
+6. **Product-level traffic is probed, not assumed.** The `products` ShopifyQL dataset is undocumented in the verified catalog; the sync probes it, stores rows when it answers and records `unsupported` otherwise, re-probing weekly. It can never fail the funnel sync.
+7. **Content product links are extracted before body truncation**, so a 4 KB body cap cannot hide a link.
+
+Alternatives rejected: a fixed bot-country list (wrong for stores that sell there); excluding segments by subtracting from the raw total without a Shopify reference (cannot be reconciled); pro-rating every partial week by elapsed days (weekday mix differs; the replay week would still read as a drop); a global threshold without the store's range (carts −57% "drop" inside the store's normal range).

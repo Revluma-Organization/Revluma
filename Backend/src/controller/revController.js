@@ -1553,6 +1553,9 @@ exports.refreshIntelligenceFindings = async (req, res, next) => {
     const cleared = await clearUnobservedFindings(prisma, org.id, evaluated);
     return res.status(200).json({ success: true, data: {
       persisted, cleared, diagnostics: evaluated.diagnostics, evaluated_at: evaluated.evaluated_at,
+      // Per-detector data contracts: detected | not_detected | cannot_assess.
+      detector_assessments: evaluated.detector_assessments || [],
+      detector_assessment_summary: evaluated.detector_assessment_summary || null,
     } });
   } catch (error) { next(error); }
 };

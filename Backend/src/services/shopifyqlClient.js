@@ -75,6 +75,85 @@ function buildSessionsQuery({ dimension = 'total', since, until, limit = MAX_ROW
   ].join(' ');
 }
 
+// Values allowed inside a ShopifyQL string literal (see trafficQuality.isQuotableValue).
+const QUOTABLE = /^[\p{L}\p{M}\p{N} .,()&-]{1,80}$/u;
+
+function validWindow(since, until) {
+  if (!DATE.test(String(since)) || !DATE.test(String(until))) {
+    throw shopifyqlError('SHOPIFYQL_INVALID_WINDOW', 'since and until must be YYYY-MM-DD dates');
+  }
+  if (since > until) throw shopifyqlError('SHOPIFYQL_INVALID_WINDOW', 'since must not be after until');
+}
+
+/**
+ * Daily human sessions with non-buying countries removed: the ShopifyQL side of
+ * the qualified-sessions reconciliation (trafficQuality.reconcileQualified).
+ * variant 'ne_chain' writes session_country != 'A' AND ...; 'not_in' writes
+ * NOT session_country IN ('A', ...). Countries outside the quotable set are
+ * refused, never escaped.
+ */
+function buildQualifiedSessionsQuery({ since, until, excludeCountries = [], variant = 'ne_chain' }) {
+  validWindow(since, until);
+  const countries = [...new Set(excludeCountries.map(String))];
+  if (!countries.length) throw shopifyqlError('SHOPIFYQL_INVALID_FILTER', 'at least one excluded country is required');
+  if (countries.length > 20) throw shopifyqlError('SHOPIFYQL_INVALID_FILTER', 'too many excluded countries');
+  if (!countries.every((country) => QUOTABLE.test(country))) {
+    throw shopifyqlError('SHOPIFYQL_INVALID_FILTER', 'an excluded country contains characters that are never interpolated');
+  }
+  const filter = variant === 'not_in'
+    ? `NOT session_country IN (${countries.map((country) => `'${country}'`).join(', ')})`
+    : countries.map((country) => `session_country != '${country}'`).join(' AND ');
+  const show = Object.keys(SESSION_METRICS).join(', ');
+  return [
+    'FROM sessions',
+    `SHOW ${show}`,
+    `WHERE human_or_bot_session = 'human' AND ${filter}`,
+    'TIMESERIES day',
+    `SINCE ${since} UNTIL ${until}`,
+    'ORDER BY day ASC',
+    `LIMIT ${MAX_ROWS}`,
+  ].join(' ');
+}
+
+// Product-level traffic. Shopify documents a products dataset with
+// view/cart/checkout/purchase sessions per product, but its availability through
+// shopifyqlQuery is not guaranteed for every API version and plan, so the
+// funnel sync treats it as a capability that is probed and recorded
+// (analytics.product_traffic), never assumed.
+const PRODUCT_METRICS = Object.freeze({
+  view_sessions: 'sessions',
+  cart_sessions: 'cart_sessions',
+  checkout_sessions: 'checkout_sessions',
+  purchase_sessions: 'completed_sessions',
+});
+
+function buildProductTrafficQuery({ since, until, limit = MAX_ROWS }) {
+  validWindow(since, until);
+  const rows = Math.max(1, Math.min(MAX_ROWS, Number(limit) || MAX_ROWS));
+  return [
+    'FROM products',
+    `SHOW ${Object.keys(PRODUCT_METRICS).join(', ')}`,
+    'GROUP BY product_id, day',
+    `SINCE ${since} UNTIL ${until}`,
+    'ORDER BY day ASC',
+    `LIMIT ${rows}`,
+  ].join(' ');
+}
+
+/** Map product rows into funnel_daily_snapshots records (dimension 'product_id'). */
+function productRowsToSnapshots(rows) {
+  const out = [];
+  for (const row of rows || []) {
+    const day = toDay(row.day);
+    const id = String(row.product_id ?? '').trim();
+    if (!day || !/^\d{1,20}$/.test(id)) continue;
+    const record = { day, dimension: 'product_id', dimension_value: id, visitors: null, bounces: null, pageviews: null, avg_session_seconds: null };
+    for (const [metric, column] of Object.entries(PRODUCT_METRICS)) record[column] = toInt(row[metric]) ?? 0;
+    out.push(record);
+  }
+  return out;
+}
+
 function parseErrorMessages(parseErrors) {
   return (Array.isArray(parseErrors) ? parseErrors : [])
     .map((item) => (typeof item === 'string' ? item : item?.message || JSON.stringify(item)))
@@ -173,6 +252,10 @@ function sessionRowsToSnapshots(rows, dimension) {
 
 module.exports = {
   SHOPIFYQL_DOCUMENT,
+  PRODUCT_METRICS,
+  buildQualifiedSessionsQuery,
+  buildProductTrafficQuery,
+  productRowsToSnapshots,
   SESSION_METRICS,
   SESSION_DIMENSIONS,
   MAX_ROWS,

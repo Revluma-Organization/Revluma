@@ -24,6 +24,9 @@ const {
   detectZeroResultSearches,
 } = require('./funnelLeakDetectors');
 const { PIXEL_SOURCE } = require('./pixelEventNormalizer');
+const trafficQuality = require('./leakProgram/trafficQuality');
+const { buildFunnelBaselines } = require('./leakProgram/funnelBaselines');
+const { compareCurrentPeriod } = require('./leakProgram/periodNormalisation');
 
 const DAY = 86400000;
 const CURRENT_DAYS = 28;
@@ -37,6 +40,9 @@ const PURCHASE_FOLLOW_MS = DAY;
 const MIN_AOV_ORDERS = 10;
 const SPLIT_TOLERANCE = 0.03;
 const EXCLUDED_ORDER_STATUSES = new Set(['cancelled', 'canceled', 'voided', 'test']);
+// Snapshot dimensions that are not a split of the session total: the store
+// total itself, the ShopifyQL qualified-sessions reference and product traffic.
+const NON_SPLIT_DIMENSIONS = new Set(['total', trafficQuality.QUALIFIED_DIMENSION, 'product_id']);
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 const dayMs = (value) => {
@@ -68,8 +74,14 @@ function addRow(totals, row) {
 /**
  * Pure: turns snapshot rows into detector inputs. `rows` are funnel_daily_snapshots.
  * Returns { status, ... } where status is ok | no_data | stale | insufficient_history.
+ *
+ * Traffic quality (optional): `exclusions` are non-buying countries removed from
+ * the stage denominators (qualified sessions); `nonBuying` holds
+ * `${dimension}\u0000${value}` keys of non-buying segments, which are not
+ * offered to the segment detector - their gap is explained by traffic quality,
+ * not by a leak the merchant can fix in the funnel.
  */
-function buildSnapshotEvidence(rows, now) {
+function buildSnapshotEvidence(rows, now, { exclusions = [], nonBuying = new Set() } = {}) {
   const totalRows = rows.filter((row) => row.dimension === 'total');
   if (!totalRows.length) return { status: 'no_data' };
   const latest = Math.max(...totalRows.map((row) => dayMs(row.day)));
@@ -88,22 +100,38 @@ function buildSnapshotEvidence(rows, now) {
 
   const current = emptyTotals();
   currentTotalRows.forEach((row) => addRow(current, row));
+  const excludedSet = new Set(exclusions.map(String));
+  const excludedRows = excludedSet.size
+    ? rows.filter((row) => row.dimension === trafficQuality.EXCLUSION_DIMENSION && excludedSet.has(String(row.dimension_value)))
+    : [];
+  const excludedCurrent = emptyTotals();
+  excludedRows.filter(inCurrent).forEach((row) => addRow(excludedCurrent, row));
   const weeklyTotal = [0, 1, 2, 3].map(() => emptyTotals());
   currentTotalRows.forEach((row) => { const w = weekOf(row); if (weeklyTotal[w]) addRow(weeklyTotal[w], row); });
 
   const baselineRows = totalRows.filter(inBaseline);
   const baselineDays = new Set(baselineRows.map((row) => dayMs(row.day))).size;
   let baseline = null;
+  const excludedBaseline = emptyTotals();
   if (baselineDays >= BASELINE_DAYS - 2) {
     baseline = emptyTotals();
     baselineRows.forEach((row) => addRow(baseline, row));
+    excludedRows.filter(inBaseline).forEach((row) => addRow(excludedBaseline, row));
   }
+  const qualify = (totals, excluded) => ({
+    sessions: Math.max(0, totals.sessions - excluded.sessions),
+    cart: Math.max(0, totals.cart - excluded.cart),
+    checkout: Math.max(0, totals.checkout - excluded.checkout),
+    completed: Math.max(0, totals.completed - excluded.completed),
+    rawSessions: totals.sessions,
+    excludedSessions: excluded.sessions,
+  });
 
   // Splits. A dimension is used only when its values add up to the total for
   // the same window; otherwise part of it is missing and the split is unsafe.
   const byDimension = new Map();
   for (const row of rows) {
-    if (row.dimension === 'total' || !inCurrent(row)) continue;
+    if (NON_SPLIT_DIMENSIONS.has(row.dimension) || !inCurrent(row)) continue;
     if (!byDimension.has(row.dimension)) byDimension.set(row.dimension, new Map());
     const values = byDimension.get(row.dimension);
     if (!values.has(row.dimension_value)) values.set(row.dimension_value, { totals: emptyTotals(), weekly: [0, 1, 2, 3].map(() => emptyTotals()) });
@@ -122,6 +150,7 @@ function buildSnapshotEvidence(rows, now) {
       continue;
     }
     for (const [value, entry] of values) {
+      if (nonBuying.has(`${dimension}\u0000${value}`)) continue;
       segments.push({
         dimension,
         value,
@@ -173,8 +202,11 @@ function buildSnapshotEvidence(rows, now) {
       changeSince: new Date(currentStart).toISOString(),
     },
     total: { sessions: current.sessions, completed: current.completed },
-    current: { sessions: current.sessions, cart: current.cart, checkout: current.checkout, completed: current.completed },
-    baseline: baseline ? { sessions: baseline.sessions, cart: baseline.cart, checkout: baseline.checkout, completed: baseline.completed } : null,
+    // Stage inputs use qualified sessions (raw minus non-buying countries).
+    current: qualify(current, excludedCurrent),
+    baseline: baseline ? qualify(baseline, excludedBaseline) : null,
+    denominator: excludedSet.size ? 'qualified_sessions' : 'sessions',
+    excludedSegments: [...excludedSet],
     segments,
     devices,
     stageSplits,
@@ -538,18 +570,42 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
   };
   const ordersFresh = isFresh(domainByKey.get('orders'), now, SNAPSHOT_SYNC_MAX_AGE_MS);
   const aov = ordersFresh ? await loadAverageOrderValue(prisma, store.id, now) : null;
-  const evidence = { aov, snapshots: null, pixel: null };
+  const evidence = { aov, snapshots: null, pixel: null, trafficQuality: null, baselines: null, weeklyTrend: null };
+  // Inputs for the per-detector data contracts (leakProgram/detectorContracts).
+  const facts = { funnel_snapshots_ok: false, funnel_baseline_available: false, device_split_available: false, pixel_live: false,
+    stock_state_known: Boolean(outOfStockVariantIds) };
+  const samples = {};
 
   // ShopifyQL sessions
   if (isFresh(domainByKey.get('analytics.reports'), now, SNAPSHOT_SYNC_MAX_AGE_MS)) {
     const rows = await loadSnapshotRows(prisma, store.id, now);
-    const snap = rows ? buildSnapshotEvidence(rows, now) : { status: 'unavailable' };
-    evidence.snapshots = { status: snap.status, window: snap.window || null, current: snap.current || null, baseline: snap.baseline || null };
+    const quality = rows ? buildTrafficQualityEvidence(rows) : null;
+    const snap = rows ? buildSnapshotEvidence(rows, now, { exclusions: quality?.exclusions || [], nonBuying: quality?.nonBuying || new Set() }) : { status: 'unavailable' };
+    evidence.snapshots = { status: snap.status, window: snap.window || null, current: snap.current || null, baseline: snap.baseline || null,
+      denominator: snap.denominator || null, excludedSegments: snap.excludedSegments || [] };
+    if (quality) {
+      evidence.trafficQuality = quality.summary;
+      evidence.baselines = quality.baselines;
+      evidence.weeklyTrend = quality.weeklyTrend;
+    }
     if (snap.status === 'ok') {
+      facts.funnel_snapshots_ok = true;
+      facts.funnel_baseline_available = Boolean(snap.baseline);
+      facts.device_split_available = Boolean(snap.devices.mobile && snap.devices.desktop && snap.devices.mobile.bounces !== null && snap.devices.desktop.bounces !== null);
+      samples.qualified_sessions_28d = snap.current.sessions;
+      samples.mobile_sessions_28d = snap.devices.mobile ? snap.devices.mobile.sessions : 0;
+      samples.desktop_sessions_28d = snap.devices.desktop ? snap.devices.desktop.sessions : 0;
       push(detectSegmentConversionGaps({ scope, total: snap.total, segments: snap.segments, window: snap.window, aov, observedAt }));
       const changes = snap.baseline ? await loadStoreChanges(prisma, store.id, snap.window.changeSince) : [];
       const drops = snap.baseline ? detectStageRateDrops({ scope, current: snap.current, baseline: snap.baseline, window: snap.window, aov, changes, observedAt }) : [];
       for (const drop of drops) {
+        if (snap.denominator === 'qualified_sessions') {
+          drop.evidence.denominator = 'qualified_sessions';
+          drop.evidence.excludedSegments = snap.excludedSegments.slice(0, 10).map((value) => String(value).slice(0, 80));
+          if (drop.evidence.stage === 'add_to_cart') {
+            drop.description += ` Sessions from countries that never buy (${snap.excludedSegments.slice(0, 3).join(', ')}) are left out of both periods.`;
+          }
+        }
         const concentration = concentrationFor(drop.evidence.stage, snap.stageSplits);
         if (concentration) {
           drop.evidence.concentratedIn = { dimension: concentration.dimension, value: String(concentration.value).slice(0, 100),
@@ -570,6 +626,9 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
   const pixel = await loadPixelEvidence(prisma, store.id, now);
   evidence.pixel = { status: pixel.status, window: pixel.window || null, checkoutsObserved: pixel.checkoutsObserved ?? null, steps: pixel.steps || null };
   if (pixel.status === 'ok') {
+    facts.pixel_live = true;
+    samples.pixel_checkouts = Number.isFinite(pixel.checkoutsObserved) ? pixel.checkoutsObserved : 0;
+    samples.pixel_searches = Number.isFinite(pixel.searches?.total) ? pixel.searches.total : 0;
     if (pixel.shipping) push(detectShippingCostShock({ scope, ...pixel.shipping, window: pixel.window, aov, observedAt }));
     push(detectCheckoutErrors({ scope, checkouts: pixel.checkouts, topAlerts: pixel.topAlerts, topExtensionErrors: pixel.topExtensionErrors, window: pixel.window, aov, observedAt }));
     push(detectZeroResultSearches({ scope, searches: pixel.searches, visitors: pixel.visitors, topQueries: pixel.topZeroResultQueries, window: pixel.window, aov, observedAt }));
@@ -578,6 +637,7 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
   // Payment attempts (Admin) plus the pixel payment step when available
   const transactionsFresh = isFresh(domainByKey.get('transactions'), now, SNAPSHOT_SYNC_MAX_AGE_MS);
   const payments = transactionsFresh ? await loadPaymentEvidence(prisma, store.id, now) : null;
+  if (transactionsFresh) samples.orders_with_payment_attempt = payments ? payments.ordersWithPaymentAttempt : 0;
   if (payments || pixel.status === 'ok') {
     push(detectPaymentFailures({ scope, transactions: payments, pixel: pixel.status === 'ok' ? pixel.payment : null,
       window: { currentStart: isoDay(now.getTime() - CURRENT_DAYS * DAY), currentEnd: isoDay(now.getTime()), windowDays: CURRENT_DAYS }, aov, observedAt }));
@@ -592,13 +652,48 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
     }
   }
 
-  return { findings, diagnostics, evidence };
+  return { findings, diagnostics, evidence, contract: { facts, samples } };
+}
+
+/**
+ * Pure: traffic quality, rolling baselines and the partial-week trend from the
+ * same snapshot rows. Never throws; a failure leaves the detectors on raw
+ * sessions exactly as before.
+ */
+function buildTrafficQualityEvidence(rows) {
+  try {
+    const classification = trafficQuality.classifyTrafficSegments(rows);
+    if (classification.status !== 'ok') return { exclusions: [], nonBuying: new Set(), summary: { status: classification.status } };
+    const nonBuying = new Set(classification.segments.filter((segment) => segment.nonBuying).map((segment) => `${segment.dimension}\u0000${segment.value}`));
+    const reconciliation = trafficQuality.reconcileQualified(rows, classification);
+    const flagged = classification.segments.filter((segment) => segment.class !== 'qualified');
+    const daily = trafficQuality.qualifiedDaily(rows, classification.exclusions);
+    return {
+      exclusions: classification.exclusions,
+      nonBuying,
+      summary: {
+        status: 'ok',
+        window: classification.window,
+        rawSessions: classification.store.sessions,
+        qualifiedSessions: classification.store.sessions - classification.segments.filter((segment) => segment.excluded).reduce((sum, segment) => sum + segment.sessions, 0),
+        exclusions: classification.exclusions,
+        signature: classification.signature,
+        segments: flagged.slice(0, 20),
+        reconciliation,
+      },
+      baselines: buildFunnelBaselines(rows, { exclusions: classification.exclusions, nonBuying }),
+      weeklyTrend: compareCurrentPeriod(daily, { comparisonWeeks: 4 }),
+    };
+  } catch (error) {
+    return { exclusions: [], nonBuying: new Set(), summary: { status: 'failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) } };
+  }
 }
 
 module.exports = {
   CURRENT_DAYS,
   BASELINE_DAYS,
   buildSnapshotEvidence,
+  buildTrafficQualityEvidence,
   buildPixelEvidence,
   concentrationFor,
   loadPixelEvidence,
