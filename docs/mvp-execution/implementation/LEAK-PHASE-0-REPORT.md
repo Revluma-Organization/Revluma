@@ -7,9 +7,9 @@ Plan: [revenue-leak-program.md](../revenue-leak-program.md) §4, Phase 0. Decisi
 | Gate | Check | Result | Evidence |
 |---|---|---|---|
 | 0.1 | Ground-truth register with ≥10 entries for the pilot store, each with a reproducible query | **PASS** | [GROUND-TRUTH-REGISTER.md](../leak-program/GROUND-TRUTH-REGISTER.md): 16 present leaks plus 4 data-integrity defects. Every entry is a probe in `groundTruthProbes.js`, reproducible by CLI, admin API or plain SQL. Each was checked by hand against production rows (read-only). Test `leakGroundTruthProbes.test.js` (15) pins the registry contract. |
-| 0.2 | The replay harness runs the current detectors and produces the baseline score | **PASS in code and CI; production run after deploy** | Harness `replayHarness.js`, `leakReplayHarness.test.js` (21), `leakReplay.integration.js` (6, real PostgreSQL, real detectors, run in the release-candidate workflow). Recorded baseline at 2026-12-04 15:30 UTC below. The production `evaluate` baseline is written by the first scheduled `leak-replay` pass after deploy and checked by hand. |
+| 0.2 | The replay harness runs the current detectors and produces the baseline score | **PASS in CI. Production: FAILED on first deploy, fix in follow-up PR** (see Post-deploy verification) | Harness `replayHarness.js`, `leakReplayHarness.test.js` (21), `leakReplay.integration.js` (6, real PostgreSQL, real detectors, run in the release-candidate workflow). Recorded baseline at 2026-12-04 15:30 UTC below. The production `evaluate` baseline is written by the first scheduled `leak-replay` pass after deploy and checked by hand. |
 | 0.3 | Seeded-fault plan written (injection just before Phase 10) | **PASS** | [SEEDED-FAULT-PLAN.md](../leak-program/SEEDED-FAULT-PLAN.md): 16 faults with injection steps, expected finding, detector, data dependency, scoring and fault log. |
-| 0.4 | Precision-ledger migration deployed | **PASS in CI; production on deploy** | `20261213000000_leak_precision_ledger`, applied by Render `prestart` (`prisma migrate deploy`). The release-candidate workflow applies it on top of the bootstrapped schema and re-asserts zero drift. Verify after deploy: `SELECT count(*) FROM leak_replay_runs` succeeds and `_prisma_migrations` lists the migration. |
+| 0.4 | Precision-ledger migration deployed | **PASS** (applied in production 2026-12-04 16:05:50 UTC) | `20261213000000_leak_precision_ledger`, applied by Render `prestart` (`prisma migrate deploy`). The release-candidate workflow applies it on top of the bootstrapped schema and re-asserts zero drift. Verify after deploy: `SELECT count(*) FROM leak_replay_runs` succeeds and `_prisma_migrations` lists the migration. |
 
 ## Baseline
 
@@ -83,3 +83,30 @@ Local runs used a Prisma client generated with the WASM query compiler (`driverA
 3. After the next checkout sync, the `integrity_abandoned_checkout_state` probe is absent.
 4. The first scheduled `leak-replay` pass writes completed `evaluate` and `recorded` runs for each active store, plus ledger rows (one per detector type).
 5. Compare the production recorded baseline with the hand-computed one above. Record both run ids in the Phase 1 report.
+
+## Post-deploy verification
+
+### First deploy (#612, `68d8f07`), 2026-12-04 16:05 UTC
+
+| Check | Result | Evidence |
+|---|---|---|
+| Both migrations applied | **PASS** | `_prisma_migrations`: `20261213000000_leak_precision_ledger` finished 16:05:50, `20261214000000_abandoned_cart_identity` finished 16:05:51, neither rolled back |
+| Checkout identity backfill | **PASS** | GID-form identities went from 53 to 8 (pilot store: 45 to 0). The 8 left are on the seeded-fault store, and each one already has a numeric copy, so the migration skips them as designed. |
+| Checkout state corrected (DI-02) | **Pending** | Needs a completed checkout sync on the new code. The sync running at deploy time was interrupted by the restart and closed by the stall reaper. |
+| Startup replay pass | **FAIL** | All 6 runs (3 stores × 2 modes) failed with `P2010` in about 0.8 s, before any probe ran |
+| Pilot store graded | **FAIL** | Not attempted: the pilot was `syncing`, and the job took `active` stores only |
+
+**Cause of the P2010 failures (confirmed).**
+1. Production connects through Supavisor with `pgbouncer=true`. In that mode, Prisma opens an interactive transaction as `BEGIN`, then its own isolation option, then `DEALLOCATE ALL` (prisma-engines `quaint/src/connector/transaction.rs`, `server_reset_query`).
+2. `DEALLOCATE` takes a snapshot. The harness's raw `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY` came after it, and PostgreSQL rejects an isolation change once a snapshot exists (SQLSTATE 25001).
+3. Reproduced read-only on production PostgreSQL 17.6:
+   - `BEGIN; DEALLOCATE ALL; SET TRANSACTION ISOLATION LEVEL …` gives 25001;
+   - without `DEALLOCATE ALL` it succeeds;
+   - `SET TRANSACTION READ ONLY` after `DEALLOCATE ALL` succeeds.
+4. CI connected directly, without `pgbouncer=true`, so it never saw this.
+
+**Fix (follow-up PR).**
+- **Snapshot opening:** REPEATABLE READ is requested through Prisma's `isolationLevel` option, which Prisma sets before `DEALLOCATE ALL`. READ ONLY is set afterwards. Both are read back and verified before any probe runs; otherwise the run fails with `SNAPSHOT_NOT_ISOLATED`.
+- **Diagnostics:** a failed run records the SQLSTATE (`P2010:25001`) and the failing stage, but never the error message.
+- **Store selection:** the scheduled job also grades stores that are `syncing` after at least one completed sync.
+- **Regression coverage:** the RC integration test now runs the replay through a `pgbouncer=true` client, plus a control proving that client reproduces the 25001.

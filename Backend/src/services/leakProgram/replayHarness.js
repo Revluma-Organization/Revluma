@@ -52,6 +52,38 @@ function harnessError(code, statusCode = 400) {
   return Object.assign(new Error(code), { code, statusCode });
 }
 
+/**
+ * Prisma error code plus, for a failed raw statement (P2010), the PostgreSQL
+ * SQLSTATE: "P2010:25001". Never the message, which can quote data values.
+ */
+function errorCodeOf(error, fallback = 'REPLAY_FAILED') {
+  const code = String(error?.code || error?.name || fallback);
+  const sqlstate = error?.meta?.code;
+  const suffix = typeof sqlstate === 'string' && /^[0-9A-Z]{5}$/.test(sqlstate) ? `:${sqlstate}` : '';
+  return `${code}${suffix}`.slice(0, 80);
+}
+
+/**
+ * Open the consistent read: REPEATABLE READ is requested through Prisma, never
+ * a raw SET TRANSACTION ISOLATION LEVEL. Behind the Supabase pooler the DSN
+ * carries pgbouncer=true, and Prisma then sends DEALLOCATE ALL right after
+ * BEGIN (after its own isolation statement). DEALLOCATE takes a snapshot, so a
+ * raw isolation change after it fails with SQLSTATE 25001. READ ONLY may still
+ * be set at that point. Both are verified before the first read.
+ */
+const SNAPSHOT_ISOLATION = 'RepeatableRead';
+const TRANSACTION_MODE_SQL = "SELECT current_setting('transaction_isolation') AS isolation, current_setting('transaction_read_only') AS read_only";
+
+async function openReadOnlySnapshot(tx) {
+  await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
+  const rows = await tx.$queryRawUnsafe(TRANSACTION_MODE_SQL);
+  const mode = { isolation: String(rows?.[0]?.isolation || ''), read_only: rows?.[0]?.read_only === 'on' };
+  if (mode.isolation !== 'repeatable read' || !mode.read_only) {
+    throw Object.assign(harnessError('SNAPSHOT_NOT_ISOLATED', 500), { mode });
+  }
+  return mode;
+}
+
 /** JSON-safe copy: BigInt -> Number, Date -> ISO, Decimal -> Number, bounded depth. */
 function jsonSafe(value, depth = 0) {
   if (value === null || value === undefined) return null;
@@ -112,7 +144,7 @@ function normalizeProbeRow(probe, row) {
 }
 
 function probeErrorResult(probe, error) {
-  const code = String(error?.code || error?.name || 'PROBE_FAILED').slice(0, 80);
+  const code = errorCodeOf(error, 'PROBE_FAILED');
   return {
     probe_id: probe.id,
     probe_version: probe.version,
@@ -441,20 +473,24 @@ async function runReplay(prisma, {
     select: { id: true },
   }) : null;
 
+  let stage = 'snapshot';
   try {
     const snapshot = useTransaction
       ? await prisma.$transaction(async (tx) => {
-        await tx.$executeRawUnsafe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-        return readSnapshot(tx, { store, asOf: instant, mode, probes, evaluate, savepoints: true });
-      }, { timeout: TRANSACTION_TIMEOUT_MS, maxWait: 15_000 })
-      : await readSnapshot(prisma, { store, asOf: instant, mode, probes, evaluate, savepoints: false });
+        const transactionMode = await openReadOnlySnapshot(tx);
+        stage = 'read';
+        return { ...(await readSnapshot(tx, { store, asOf: instant, mode, probes, evaluate, savepoints: true })), transactionMode };
+      }, { isolationLevel: SNAPSHOT_ISOLATION, timeout: TRANSACTION_TIMEOUT_MS, maxWait: 15_000 })
+      : { ...(await readSnapshot(prisma, { store, asOf: instant, mode, probes, evaluate, savepoints: false })), transactionMode: null };
+    stage = 'score';
 
     const scored = scoreReplay({ probeResults: snapshot.probeResults, findings: snapshot.findings, probes });
     const fidelity = now().getTime() - instant.getTime() > CURRENT_STATE_SKEW_MS
       ? 'current_state_tables_read_now' : 'as_of_now';
-    const summary = { ...scored.summary, mode, as_of: instant.toISOString(), fidelity };
+    const summary = { ...scored.summary, mode, as_of: instant.toISOString(), fidelity, transaction: snapshot.transactionMode };
     const ledger = buildLedgerRows({ storeId: store.id, scored, feedbackRows: snapshot.feedbackRows, probes });
 
+    stage = 'persist';
     if (run) {
       await prisma.$transaction([
         prisma.leak_precision_ledger.createMany({ data: ledger.map((row) => ({ ...row, run_id: run.id })) }),
@@ -497,7 +533,12 @@ async function runReplay(prisma, {
     if (run) {
       await prisma.leak_replay_runs.update({
         where: { id: run.id },
-        data: { status: 'failed', error_code: String(error?.code || error?.name || 'REPLAY_FAILED').slice(0, 80), completed_at: now() },
+        data: {
+          status: 'failed',
+          error_code: errorCodeOf(error),
+          summary: { mode, as_of: instant.toISOString(), failed_stage: stage, error_code: errorCodeOf(error) },
+          completed_at: now(),
+        },
       }).catch(() => {});
     }
     throw error;
@@ -518,4 +559,7 @@ module.exports = {
   normalizeFinding,
   findingMoney,
   jsonSafe,
+  errorCodeOf,
+  openReadOnlySnapshot,
+  SNAPSHOT_ISOLATION,
 };
