@@ -330,7 +330,9 @@ function classifyFailure(code, details) {
   }
   // Transient markers (safe to retry with backoff, within the cap).
   if (has('TIMEOUT', 'TIMED_OUT', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND',
-    'NETWORK_ERROR', 'SOCKET', 'UNAVAILABLE', '503', '502', '504', 'OVERLOADED', 'EAI_AGAIN')) {
+    'NETWORK_ERROR', 'SOCKET', 'UNAVAILABLE', '503', '502', '504', 'OVERLOADED', 'EAI_AGAIN',
+    // A worker restart/crash mid-resource (orphaned run reaped by the stall reaper).
+    'SYNC_INTERRUPTED')) {
     return FAILURE_CLASS.TRANSIENT;
   }
   return FAILURE_CLASS.UNKNOWN;

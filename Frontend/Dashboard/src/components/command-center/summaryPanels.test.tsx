@@ -318,7 +318,20 @@ describe("Overview status pills", () => {
     );
     expect(screen.getByText(/Snapshot · 4m ago/)).toBeInTheDocument();
 
+    // Already synchronized once: a running sync is a background refresh.
     rerender(<SnapshotPill data={commandCenterFixture()} refreshing now={new Date()} />);
+    expect(screen.getByText("Refreshing data")).toBeInTheDocument();
+    expect(screen.queryByText("Syncing now")).not.toBeInTheDocument();
+
+    // Never synchronized: the first sync is still running.
+    const firstSync = commandCenterFixture();
+    rerender(
+      <SnapshotPill
+        data={{ ...firstSync, integration: null, evidence: { ...firstSync.evidence, last_successful_sync_at: null } }}
+        refreshing
+        now={new Date()}
+      />,
+    );
     expect(screen.getByText("Syncing now")).toBeInTheDocument();
   });
 });

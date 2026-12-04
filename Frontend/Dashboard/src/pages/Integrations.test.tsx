@@ -120,7 +120,20 @@ describe('Task 213 — canonical integration state on the integrations page', ()
     });
     render(<MemoryRouter><Integrations /></MemoryRouter>);
     // The store card's own badge still tells the truth from the additive block.
-    expect(await screen.findByText('Synchronizing', { exact: true })).toBeInTheDocument();
+    // This store has synchronized before, so a running sync is a refresh.
+    expect((await screen.findAllByText('Refreshing', { exact: true })).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Synchronizing', { exact: true })).not.toBeInTheDocument();
+  });
+
+  it('a store that has never completed a sync reads Synchronizing, not Refreshing', async () => {
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) return Promise.reject(new Error('offline'));
+      return Promise.resolve(storesResponse([{ ...connectedStore, last_synced_at: null, integration_state: canonicalState('synchronizing') }]));
+    });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    expect((await screen.findAllByText('Synchronizing', { exact: true })).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Refreshing', { exact: true })).not.toBeInTheDocument();
   });
 
   it('no store records and no canonical states renders Not Connected (honest empty state)', async () => {

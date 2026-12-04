@@ -18,12 +18,24 @@ interface IntegrationStatusBadgeProps {
   status: UiIntegrationStatus;
   size?: "sm" | "md";
   className?: string;
+  /**
+   * The store already completed a synchronization; a running sync is only a
+   * background refresh of data that stays available. Shown as "Refreshing"
+   * so it never reads like first-time setup next to "Your store is ready".
+   */
+  previouslySynced?: boolean;
+}
+
+export function integrationBadgeLabel(status: UiIntegrationStatus, previouslySynced = false): string {
+  if (status === "synchronizing" && previouslySynced) return "Refreshing";
+  return INTEGRATION_STATE_LABELS[status];
 }
 
 export function IntegrationStatusBadge({
   status,
   size = "md",
   className,
+  previouslySynced = false,
 }: IntegrationStatusBadgeProps) {
   const { color, bg, pulse } = INTEGRATION_STATE_STYLES[status];
   return (
@@ -40,7 +52,7 @@ export function IntegrationStatusBadge({
         className={cn("h-1.5 w-1.5 rounded-full", pulse && "animate-pulse")}
         style={{ background: color }}
       />
-      {INTEGRATION_STATE_LABELS[status]}
+      {integrationBadgeLabel(status, previouslySynced)}
     </span>
   );
 }

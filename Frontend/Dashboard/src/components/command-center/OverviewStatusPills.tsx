@@ -98,6 +98,12 @@ export function SnapshotPill({
     data.integration?.synchronization?.state === "running" ||
     data.integration?.synchronization?.state === "in_progress";
 
+  // A store that already completed a sync is only refreshing in the
+  // background; its verified data stays usable, so say so.
+  const previouslySynced = Boolean(
+    data.integration?.store?.last_synced_at || data.evidence?.last_successful_sync_at,
+  );
+
   const generatedAt =
     data.evidence?.snapshot_generated_at ?? data.business_state?.generated_at ?? null;
   const relative = relativeSnapshot(generatedAt, now);
@@ -120,7 +126,7 @@ export function SnapshotPill({
         <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
       )}
       {syncing
-        ? "Syncing now"
+        ? previouslySynced ? "Refreshing data" : "Syncing now"
         : relative
           ? `Snapshot · ${relative}`
           : "Snapshot · unavailable"}

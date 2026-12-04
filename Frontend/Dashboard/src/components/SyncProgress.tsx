@@ -29,6 +29,8 @@ interface SyncProgressCardProps {
   /** Provided when a permanent failure requires the existing reconnect flow. */
   onReconnect?: () => void;
   className?: string;
+  /** The store already completed a sync; a running job is a background refresh. */
+  previouslySynced?: boolean;
 }
 
 const DOMAIN_LABELS: Record<string, string> = {
@@ -95,6 +97,7 @@ export function SyncProgressCard({
   enabled = true,
   onReconnect,
   className,
+  previouslySynced = false,
 }: SyncProgressCardProps) {
   const { progress, loading, error, refetch } = useSyncProgress(storeId, { enabled });
   const [submitting, setSubmitting] = useState(false);
@@ -156,7 +159,7 @@ export function SyncProgressCard({
   const retryLabel = submitting
     ? "Requesting retry…"
     : inFlight
-      ? "Synchronizing…"
+      ? (previouslySynced ? "Refreshing…" : "Synchronizing…")
       : jobStatus === "stalled"
         ? "Retry (worker stalled)"
         : "Retry sync";
@@ -167,7 +170,7 @@ export function SyncProgressCard({
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className={cn("text-sm font-semibold", completedWithLimitations ? "text-amber-700 dark:text-amber-400" : jobTone(jobStatus))}>
-            {completedWithLimitations ? "Complete with limitations" : SYNC_JOB_STATUS_LABELS[jobStatus]}
+            {completedWithLimitations ? "Complete with limitations" : jobStatus === "running" && previouslySynced ? "Refreshing" : SYNC_JOB_STATUS_LABELS[jobStatus]}
           </span>
           <span className="truncate text-xs text-slate-500 dark:text-neutral-400" title={line}>
             {line}

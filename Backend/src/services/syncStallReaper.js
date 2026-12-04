@@ -40,6 +40,24 @@ const { REQUIRED_INITIAL_RESOURCES } = require('./integrationDiagnostics');
 // Matches the canonical running-stall window (REV-DEC-0021).
 const DEFAULT_STALE_MS = 2 * 60 * 60 * 1000;
 
+// Orphan window. A store sync always holds the `shopify:sync:<store>` lease
+// (heartbeat every 5 min, TTL 15 min) for its whole run. When that lease is
+// gone, nothing is executing the sync any more: the worker was restarted (a
+// deploy), crashed, or released the lease on shutdown. A `running` row of such
+// a store is orphaned, and waiting the full 2 h stall window only leaves the
+// merchant looking at a sync that will never finish. The short grace below
+// protects the few quick writers that mark a domain running outside the store
+// sync (a funnel refresh, a webhook-triggered refresh).
+const DEFAULT_ORPHAN_GRACE_MS = 5 * 60 * 1000;
+const ORPHAN_CODE = 'SYNC_INTERRUPTED';
+const ORPHAN_DETAILS = 'The synchronization worker stopped before this resource finished (for example a restart); it will be retried';
+
+// Must stay equal to shopifySync.syncLeaseKey (asserted in tests). Kept local so
+// the reaper does not load the whole sync engine.
+function syncLeaseKey(storeId) {
+  return `shopify:sync:${storeId}`;
+}
+
 const REQUIRED_SET = new Set(REQUIRED_INITIAL_RESOURCES);
 
 // The D4 honesty refinement runs on a LARGER batch than in-flight reaping so a
@@ -62,7 +80,13 @@ function toMs(value) {
 }
 
 // --- PURE: which rows are stale-running and should be reaped? ---------------
-function staleRunningDomains(rows, { now, staleMs = DEFAULT_STALE_MS } = {}) {
+function latestActivity(row) {
+  const times = [row.last_attempted_at, row.last_checked_at, row.updated_at]
+    .map(toMs).filter(t => t != null);
+  return times.length ? Math.max(...times) : null;
+}
+
+function staleRunningDomains(rows, { now, staleMs = DEFAULT_STALE_MS, orphaned = false, orphanGraceMs = DEFAULT_ORPHAN_GRACE_MS } = {}) {
   const nowMs = now == null ? Date.now() : toMs(now);
   const list = Array.isArray(rows) ? rows : [];
   const out = [];
@@ -75,7 +99,11 @@ function staleRunningDomains(rows, { now, staleMs = DEFAULT_STALE_MS } = {}) {
     // is also missing, it is stale by definition.
     const heartbeat = toMs(row.last_attempted_at) ?? toMs(row.last_checked_at);
     const stale = heartbeat == null || (nowMs - heartbeat) >= staleMs;
-    if (stale) out.push(row);
+    // Orphaned (no live sync lease): reap once the row has been quiet for the
+    // short grace window. Any write to the row (attempt, progress) counts.
+    const activity = latestActivity(row);
+    const orphan = orphaned && (activity == null || (nowMs - activity) >= orphanGraceMs);
+    if (stale || orphan) out.push(row);
   }
   return out;
 }
@@ -83,8 +111,26 @@ function staleRunningDomains(rows, { now, staleMs = DEFAULT_STALE_MS } = {}) {
 // Reap one stale-running domain: transition it to a transient, retryable
 // terminal failure, preserving discovered/persisted counts + pagination so the
 // recovery driver can retry it (bounded) or a future sync can complete it.
-async function reapStaleDomain(db, storeId, row, { now } = {}) {
-  return recordStaleFailure(storeId, row, now == null ? new Date() : new Date(now), db);
+async function reapStaleDomain(db, storeId, row, { now, orphaned = false } = {}) {
+  const at = now == null ? new Date() : new Date(now);
+  return orphaned
+    ? recordStaleFailure(storeId, row, at, db, { code: ORPHAN_CODE, details: ORPHAN_DETAILS })
+    : recordStaleFailure(storeId, row, at, db);
+}
+
+// Whether a live store-sync lease exists. Unknown (lookup failed, or the db has
+// no lease table) is treated as "held" so the reaper never acts on a guess.
+async function syncLeaseHeld(db, storeId, { now } = {}) {
+  try {
+    if (!db?.coordination_leases || typeof db.coordination_leases.findUnique !== 'function') return true;
+    const row = await db.coordination_leases.findUnique({ where: { lease_key: syncLeaseKey(storeId) } });
+    if (!row) return false;
+    const expires = toMs(row.expires_at);
+    const nowMs = now == null ? Date.now() : toMs(now);
+    return expires != null && expires > nowMs;
+  } catch {
+    return true;
+  }
 }
 
 function inFlightWhere() {
@@ -137,20 +183,23 @@ async function findMisreportedTerminalStores(db, { limit = 20 } = {}) {
 
 // Reconcile ONE store: reap stale-running domains, then drive to a terminal
 // state if the ledger now supports one. Returns an audit-friendly result.
-async function reconcileStore(db, store, rows, { now, staleMs = DEFAULT_STALE_MS } = {}) {
+async function reconcileStore(db, store, rows, { now, staleMs = DEFAULT_STALE_MS, leaseHeld = true, orphanGraceMs = DEFAULT_ORPHAN_GRACE_MS } = {}) {
   const nowMs = now == null ? Date.now() : toMs(now);
+  const orphaned = leaseHeld === false;
   const result = {
     store_id: store.id,
     previous_status: C.toCanonicalStatus(store.initial_sync_status, { scope: 'sync' }),
     reaped: [],
+    orphaned,
     derived_status: null,
     changed: false,
   };
 
-  // (1) Reap stale-running domains.
-  const toReap = staleRunningDomains(rows, { now: nowMs, staleMs });
+  // (1) Reap stale-running domains (and, when no worker holds the sync lease,
+  //     orphaned ones after the short grace window).
+  const toReap = staleRunningDomains(rows, { now: nowMs, staleMs, orphaned, orphanGraceMs });
   for (const row of toReap) {
-    const ok = await reapStaleDomain(db, store.id, row, { now: nowMs });
+    const ok = await reapStaleDomain(db, store.id, row, { now: nowMs, orphaned });
     if (ok) result.reaped.push(row.domain);
   }
 
@@ -201,7 +250,7 @@ async function reconcileStore(db, store, rows, { now, staleMs = DEFAULT_STALE_MS
 
 // Scheduler entry: reconcile a bounded batch of in-flight stores, then a bounded
 // batch of misreported terminal stores (D4 honesty refinement).
-async function runReaper(db, { now, staleMs = DEFAULT_STALE_MS, limit = 20, refine = true, refineLimit = DEFAULT_REFINE_LIMIT } = {}) {
+async function runReaper(db, { now, staleMs = DEFAULT_STALE_MS, orphanGraceMs = DEFAULT_ORPHAN_GRACE_MS, limit = 20, refine = true, refineLimit = DEFAULT_REFINE_LIMIT } = {}) {
   const results = [];
   const errors = [];
 
@@ -222,7 +271,11 @@ async function runReaper(db, { now, staleMs = DEFAULT_STALE_MS, limit = 20, refi
       // strict: an unreadable ledger is a real, logged per-store error — not a
       // silent "preserved terminal" skip that would leave the store unrefined.
       const rows = await snapshot(store.id, db, { strict: true });
-      const res = await reconcileStore(db, store, rows, { now, staleMs });
+      const leaseHeld = await syncLeaseHeld(db, store.id, { now });
+      // A store-level "running" with no running domain left and no live lease
+      // (worker died between resources) is also orphaned: reconcileStore then
+      // derives and persists the terminal state from the ledger.
+      const res = await reconcileStore(db, store, rows, { now, staleMs, leaseHeld, orphanGraceMs });
       results.push(res);
       reapedTotal += res.reaped.length;
       if (res.changed) terminalized++;
@@ -276,6 +329,10 @@ async function runReaper(db, { now, staleMs = DEFAULT_STALE_MS, limit = 20, refi
 
 module.exports = {
   DEFAULT_STALE_MS,
+  DEFAULT_ORPHAN_GRACE_MS,
+  ORPHAN_CODE,
+  syncLeaseKey,
+  syncLeaseHeld,
   REQUIRED_SET,
   staleRunningDomains,
   reapStaleDomain,

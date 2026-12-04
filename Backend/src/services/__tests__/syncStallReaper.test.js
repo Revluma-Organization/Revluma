@@ -433,3 +433,96 @@ test('reaper does not terminalize a store when a new sync job replaced its scan'
   assert.equal(result.changed,false);assert.equal(stores[0].current_sync_job_id,'new-job');
   assert.equal(stores[0].initial_sync_status,'running');
 });
+
+// ===========================================================================
+// Orphaned runs (no live store-sync lease) — the 4 Dec Casa Carlini incident:
+// a deploy restarted the worker mid-`customers`; the row sat in `running`
+// and the store read "Synchronizing" for the whole 2 h stall window.
+// ===========================================================================
+const ORPHAN_NOW = new Date('2026-12-04T07:10:00Z');
+const casaStore = () => ({
+  id: S1, platform: 'shopify', status: 'syncing', initial_sync_status: 'running', recovery_status: 'recovering',
+  current_sync_job_id: 'job-2c3d', sync_started_at: new Date('2026-12-04T06:12:32Z'),
+  updated_at: new Date('2026-12-04T06:12:34Z'),
+});
+const casaDomains = (attemptAt = new Date('2026-12-04T06:51:54Z')) => [
+  okRow(S1, 'products'), okRow(S1, 'orders'), okRow(S1, 'abandoned_checkouts'),
+  { ...okRow(S1, 'customers'), status: 'running', last_attempted_at: attemptAt, updated_at: attemptAt,
+    last_checked_at: new Date('2026-12-04T02:29:33Z'), last_succeeded_at: new Date('2026-12-04T02:29:33Z'),
+    records_discovered: 0, records_inserted: 0, pagination_complete: false },
+];
+function withLease(db, lease) {
+  db.coordination_leases = {
+    async findUnique({ where }) {
+      if (lease instanceof Error) throw lease;
+      return lease && where.lease_key === lease.lease_key ? { ...lease } : null;
+    },
+  };
+  return db;
+}
+
+test('orphan: the lease key matches the sync engine lease key', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'shopifySync.js'), 'utf8');
+  assert.match(src, /function syncLeaseKey\(storeId\) \{\s*return `shopify:sync:\$\{storeId\}`;/);
+  assert.equal(R.syncLeaseKey('abc'), 'shopify:sync:abc');
+});
+
+test('orphan: a quiet running domain with NO live lease is reaped as interrupted and the store recovers', async () => {
+  const { db, states, stores } = makeDb({ stores: [casaStore()], domains: casaDomains() });
+  withLease(db, { lease_key: R.syncLeaseKey(S1), expires_at: new Date('2026-12-04T07:07:31Z') }); // expired
+  const result = await R.runReaper(db, { now: ORPHAN_NOW, refine: false });
+  assert.equal(result.reaped_domains, 1);
+  assert.equal(result.terminalized_stores, 1);
+  const row = states.get(`${S1}:customers`);
+  assert.equal(row.status, 'failed');
+  assert.equal(row.error_code, 'SYNC_INTERRUPTED');
+  assert.equal(row.failure_class, 'transient');
+  assert.equal(row.retry_eligible, true);
+  // the earlier success is preserved, never erased
+  assert.equal(row.last_succeeded_at.toISOString(), '2026-12-04T02:29:33.000Z');
+  assert.equal(stores[0].status, 'active');
+  assert.equal(stores[0].initial_sync_status, 'initial_completed_with_limitations');
+  assert.equal(stores[0].current_sync_job_id, null);
+});
+
+test('orphan: a missing lease row counts as not held', async () => {
+  const { db, states } = makeDb({ stores: [casaStore()], domains: casaDomains() });
+  withLease(db, null);
+  await R.runReaper(db, { now: ORPHAN_NOW, refine: false });
+  assert.equal(states.get(`${S1}:customers`).error_code, 'SYNC_INTERRUPTED');
+});
+
+test('orphan: a LIVE lease keeps a slow domain running (only the 2 h window applies)', async () => {
+  const { db, states, stores } = makeDb({ stores: [casaStore()], domains: casaDomains() });
+  withLease(db, { lease_key: R.syncLeaseKey(S1), expires_at: new Date('2026-12-04T07:20:00Z') });
+  const result = await R.runReaper(db, { now: ORPHAN_NOW, refine: false });
+  assert.equal(result.reaped_domains, 0);
+  assert.equal(states.get(`${S1}:customers`).status, 'running');
+  assert.equal(stores[0].initial_sync_status, 'running');
+});
+
+test('orphan: within the grace window a running row is left alone even without a lease', async () => {
+  const recent = new Date(ORPHAN_NOW.getTime() - 2 * 60 * 1000);
+  const { db, states } = makeDb({ stores: [casaStore()], domains: casaDomains(recent) });
+  withLease(db, null);
+  const result = await R.runReaper(db, { now: ORPHAN_NOW, refine: false });
+  assert.equal(result.reaped_domains, 0);
+  assert.equal(states.get(`${S1}:customers`).status, 'running');
+});
+
+test('orphan: recent progress (updated_at) counts as activity', async () => {
+  const domains = casaDomains();
+  domains[3].updated_at = new Date(ORPHAN_NOW.getTime() - 60 * 1000);
+  const { db, states } = makeDb({ stores: [casaStore()], domains });
+  withLease(db, null);
+  await R.runReaper(db, { now: ORPHAN_NOW, refine: false });
+  assert.equal(states.get(`${S1}:customers`).status, 'running');
+});
+
+test('orphan: a failed lease lookup is treated as held (never act on a guess)', async () => {
+  const { db, states } = makeDb({ stores: [casaStore()], domains: casaDomains() });
+  withLease(db, new Error('db down'));
+  const result = await R.runReaper(db, { now: ORPHAN_NOW, refine: false });
+  assert.equal(result.reaped_domains, 0);
+  assert.equal(states.get(`${S1}:customers`).status, 'running');
+});
