@@ -135,13 +135,34 @@ async function beginAttempt(storeId, domain, db = defaultDb()) {
   }
 }
 
+// Progress heartbeat for a long-running resource: how far the worker got.
+// Only touches a row that is still `running`, so a late call can never revive
+// a row the reaper or a newer attempt already moved on. Best effort: telemetry
+// failures never break the sync.
+async function recordProgress(storeId, domain, { discovered, pagesCompleted } = {}, db = defaultDb()) {
+  assertDomain(domain);
+  const data = { updated_at: new Date() };
+  if (Number.isFinite(Number(discovered))) data.records_discovered = Math.max(0, Math.trunc(Number(discovered)));
+  if (Number.isFinite(Number(pagesCompleted))) data.pages_completed = Math.max(0, Math.trunc(Number(pagesCompleted)));
+  try {
+    const result = await db.store_sync_domain_states.updateMany({
+      where: { store_id: storeId, domain, status: 'running' },
+      data,
+    });
+    return result.count === 1;
+  } catch (error) {
+    loggerWarn(storeId, domain, error, 'record_progress');
+    return false;
+  }
+}
+
 // Reap only the exact resource observation that was inspected. A completed or
 // restarted attempt must not be overwritten by a stale reaper scan. This is a
 // metadata CAS, not a lease or fencing token for the worker's business writes.
-async function recordStaleFailure(storeId, row, now = new Date(), db = defaultDb()) {
+async function recordStaleFailure(storeId, row, now = new Date(), db = defaultDb(), options = {}) {
   assertDomain(row.domain);
-  const code = 'SYNC_STALE_TIMEOUT';
-  const details = `Sync domain ${row.domain} made no progress beyond the stall window`;
+  const code = options.code || 'SYNC_STALE_TIMEOUT';
+  const details = options.details || `Sync domain ${row.domain} made no progress beyond the stall window`;
   const cc = contractColumns(C.RESOURCE_STATUS.FAILED, {
     code, details, discovered: row.records_discovered, inserted: row.records_inserted,
     updated: row.records_updated, paginationComplete: false,
@@ -530,6 +551,7 @@ module.exports = {
   recordDegraded,
   recordFailure,
   recordStaleFailure,
+  recordProgress,
   recordBlocked,
   retireUnsyncedDomains,
   snapshot,

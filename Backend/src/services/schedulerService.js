@@ -181,10 +181,16 @@ let lastMorningBriefingDate = null;
  * lock-store failure is never silent: it is logged, raised as an engineering
  * alert and recorded on the job row when the database accepts writes.
  */
+// Locks this process currently holds, so a graceful shutdown (every deploy)
+// can hand them back. Otherwise a dead instance's `store-sync` lock blocks the
+// next instance from syncing any store for up to its 1 h TTL.
+const heldLocks = new Set();
+
 async function acquireLock(lockName, options = {}) {
     const { ttlSeconds = LOCK_TTL_SECONDS } = options;
     try {
         const lock = await acquireDbLock(prisma, lockName, { ttlSeconds });
+        if (lock) heldLocks.add(lock);
         resolveAlert('scheduler_lock_store_unavailable', { subject: lockName });
         if (!lock) {
             logger.debug?.('scheduler_lock_held_elsewhere', { lock: lockName });
@@ -209,6 +215,11 @@ async function releaseLock(lock, outcome = {}) {
     if (!lock) {
         return;
     }
+    if (!heldLocks.has(lock)) {
+        // Already handed back by releaseHeldSchedulerLocks during shutdown.
+        return;
+    }
+    heldLocks.delete(lock);
     try {
         const released = await releaseDbLock(prisma, lock, outcome);
         if (!released) {
@@ -1151,6 +1162,14 @@ async function runSyncStallReaper() {
                 errors: result.errors || [],
                 latency_ms: Date.now() - startedAt,
             });
+            // A store just released from a dead run is due again (its
+            // last_synced_at was never advanced). Resume it now instead of
+            // waiting up to a full store-sync interval. The pass owns its own
+            // lock and per-store lease, so a concurrent pass is a no-op.
+            if (result.terminalized_stores > 0 && started) {
+                const kick = setTimeout(() => { void scheduledStoreSync(); }, 1000);
+                kick.unref?.();
+            }
         } else {
             logger.info('scheduler_sync_stall_reaper_completed', {
                 considered: result.considered,
@@ -1380,6 +1399,22 @@ function startScheduler() {
 // Stop
 // -----------------------------------------------------------------------------
 
+/**
+ * Release every scheduler lock this process holds (graceful shutdown). The
+ * pass is recorded as failed with an explicit interruption reason, never as
+ * completed. Token-matched, so a lock already taken over is left alone.
+ */
+async function releaseHeldSchedulerLocks({ reason = 'shutdown' } = {}) {
+    const locks = [...heldLocks];
+    heldLocks.clear();
+    const results = await Promise.allSettled(locks.map(lock => releaseDbLock(prisma, lock, {
+        status: 'failed',
+        error: `interrupted_by_${String(reason).toLowerCase().slice(0, 40)}`,
+        result: { interrupted: true },
+    })));
+    return { released: results.filter(r => r.status === 'fulfilled' && r.value).length, total: locks.length };
+}
+
 function stopScheduler() {
     if (!started) {
         return;
@@ -1476,6 +1511,7 @@ module.exports = {
     runFeatureQueue,
     runWebhookDeliveryRecovery,
     runSyncStallReaper,
+    releaseHeldSchedulerLocks,
     runRecoveryQueue,
     runAutomationQueue,
     runTrainingObservationQueue,

@@ -69,7 +69,7 @@ stub('../configs/redis', {
 });
 stub('../utils/logger', { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} });
 
-const { syncShopifyStore, syncLeaseKey } = require('../services/shopifySync');
+const { syncShopifyStore, syncLeaseKey, releaseActiveSyncLeases } = require('../services/shopifySync');
 
 test('sync acquires a Postgres lease with Redis down; a concurrent run is told it is already running', async () => {
   let open;
@@ -96,4 +96,20 @@ test('if the coordination store itself is down, sync fails loudly instead of run
   } finally {
     leaseStoreDown = false;
   }
+});
+
+test('graceful shutdown hands the running sync lease back so the next instance can recover at once', async () => {
+  let open;
+  releaseGate = new Promise(resolve => { open = resolve; });
+  const store = { id: 'a251e17b-94d9-4fc5-9349-bbecf9e90a9a', organization_id: 'org', shop_domain: 'y.myshopify.com', access_token: 'enc' };
+  const run = syncShopifyStore({ ...store }, { reconcileWebhooks: false });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(leases.has(syncLeaseKey(store.id)), 'lease held while the run is in progress');
+  const released = await releaseActiveSyncLeases({ reason: 'SIGTERM' });
+  assert.deepEqual(released, { released: 1, total: 1 });
+  assert.equal(leases.has(syncLeaseKey(store.id)), false, 'no live lease remains, so the stall reaper treats the run as orphaned');
+  assert.deepEqual(await releaseActiveSyncLeases(), { released: 0, total: 0 }, 'idempotent');
+  open();
+  await assert.rejects(run, { code: 'ECONNRESET' });
+  releaseGate = null;
 });

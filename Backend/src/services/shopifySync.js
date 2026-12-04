@@ -8,8 +8,11 @@ const logger = require('../utils/logger');
 const coordination = require('./coordination');
 const { shopifyGraphqlOrderTotals } = require('./shopifyOrderFinancials');
 const { FEATURE_FIELDS, runPredictionChain } = require('./featureWorkerService');
-const { syncProducts } = require('./productSync');
-const { beginAttempt, recordSuccess, recordFailure, recordDegraded, mergeCheckpoint, domainForSetupStage } = require('./syncDomainState');
+const { syncProducts, forEachLimited } = require('./productSync');
+const { beginAttempt, recordSuccess, recordFailure, recordDegraded, recordProgress, mergeCheckpoint, domainForSetupStage } = require('./syncDomainState');
+
+// Customers are independent idempotent upserts; write a few at a time.
+const CUSTOMER_WRITE_CONCURRENCY = 4;
 
 const PAGE_SIZE = 100;
 const MAX_SYNC_PAGES = 100; // Explicit cap: never report a partial import as successful.
@@ -57,7 +60,7 @@ function nextConnectionCursor(connection, previousCursor, rootName) {
   return connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
 }
 
-async function fetchConnection(store, query, rootName, fetchPage = shopifyGraphql) {
+async function fetchConnection(store, query, rootName, fetchPage = shopifyGraphql, { onPage } = {}) {
   const nodes = [];
   const sourceIds = new Set();
   let cursor = null;
@@ -85,6 +88,9 @@ async function fetchConnection(store, query, rootName, fetchPage = shopifyGraphq
       nodes.push(node);
     }
     cursor = nextCursor;
+    if (typeof onPage === 'function') {
+      try { await onPage({ pages, discovered: nodes.length }); } catch { /* best effort */ }
+    }
   } while (cursor);
   Object.defineProperty(nodes, 'pagesCompleted', { value: pages, enumerable: false });
   return nodes;
@@ -103,8 +109,10 @@ async function syncCustomers(store) {
       }
     }
   `;
-  const customers = await fetchConnection(store, query, 'customers');
-  for (const customer of customers) {
+  const customers = await fetchConnection(store, query, 'customers', shopifyGraphql, {
+    onPage: ({ pages, discovered }) => recordProgress(store.id, 'customers', { discovered, pagesCompleted: pages }),
+  });
+  await forEachLimited(customers, CUSTOMER_WRITE_CONCURRENCY, async (customer) => {
     const id = externalId(customer.id);
     const consentEmail = customer.emailMarketingConsent?.marketingState === 'SUBSCRIBED';
     const consentSms = customer.smsMarketingConsent?.marketingState === 'SUBSCRIBED';
@@ -131,7 +139,7 @@ async function syncCustomers(store) {
         consent_updated_at: new Date(),
       },
     });
-  }
+  });
   return customers.length;
 }
 
@@ -505,6 +513,23 @@ function syncLeaseKey(storeId) {
   return `shopify:sync:${storeId}`;
 }
 
+// Leases held by syncs running in THIS process, so a graceful shutdown (a
+// deploy sends SIGTERM) can hand them back at once. Without this, a restart
+// leaves the store looking "Synchronizing" until the lease TTL runs out; with
+// it, the stall reaper sees no live lease and recovers the run within minutes.
+const activeSyncLeases = new Map();
+
+async function releaseActiveSyncLeases({ reason = 'shutdown' } = {}) {
+  const entries = [...activeSyncLeases.values()];
+  activeSyncLeases.clear();
+  const results = await Promise.allSettled(entries.map(async (entry) => {
+    try { entry.stopHeartbeat(); } catch { /* already stopped */ }
+    await coordination.releaseLease(entry.lease);
+    logger.warn('shopify_sync_lease_released_on_shutdown', { store_id: entry.storeId, job_id: entry.jobId, reason });
+  }));
+  return { released: results.filter(r => r.status === 'fulfilled').length, total: entries.length };
+}
+
 async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
   const syncJobId = crypto.randomUUID();
   let lease;
@@ -527,6 +552,7 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
     intervalMs: SYNC_LEASE_HEARTBEAT_MS,
     onLost: (detail) => logger.warn('shopify_sync_lease_heartbeat_lost', { store_id: store.id, job_id: syncJobId, ...detail }),
   });
+  activeSyncLeases.set(lease.owner, { lease, stopHeartbeat, storeId: store.id, jobId: syncJobId });
   const { recordSyncOutcome } = require('./syncSupervisor');
   let setupStage = 'marking_store_syncing';
   let productsError = null;
@@ -631,7 +657,9 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
     await beginAttempt(store.id, 'products');
     logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'started' });
     try {
-      const products = await syncProducts(store);
+      const products = await syncProducts(store, undefined, {
+        onProgress: ({ products: done, pages }) => recordProgress(store.id, 'products', { discovered: done, pagesCompleted: pages }),
+      });
       await recordSuccess(store.id, 'products', { discovered: products, inserted: products, pagesCompleted: null, paginationComplete: true });
       logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'completed', count: products });
     } catch (error) {
@@ -916,6 +944,7 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
     throw error;
   } finally {
     stopHeartbeat();
+    activeSyncLeases.delete(lease.owner);
     try {
       await coordination.releaseLease(lease);
     } catch (lockError) {
@@ -940,5 +969,6 @@ module.exports = {
   syncProducts,
   syncShopifyStore,
   syncLeaseKey,
+  releaseActiveSyncLeases,
   SYNC_LEASE_TTL_SECONDS,
 };

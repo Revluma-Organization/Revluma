@@ -5,7 +5,7 @@ const logger = require('./src/utils/logger');
 const { connectDB, disconnectDB } = require('./src/configs/database');
 const { connectRedis, disconnectRedis } = require('./src/configs/redis');
 const { startKeepAlive, stopKeepAlive } = require('./src/utils/keepAlive');
-const { startScheduler, stopScheduler } = require('./src/services/schedulerService');
+const { startScheduler, stopScheduler, releaseHeldSchedulerLocks } = require('./src/services/schedulerService');
 const { startPilotAppRefresh, stopPilotAppRefresh } = require('./src/utils/shopifyApps');
 
 const PORT = process.env.PORT || 8080;
@@ -70,6 +70,20 @@ async function gracefulShutdown(signal, exitCode = 0) {
   stopKeepAlive();
   stopPilotAppRefresh();
   if (sessionHousekeepingTimer) clearInterval(sessionHousekeepingTimer);
+  // Hand back store-sync leases so the next instance resumes an interrupted
+  // sync within minutes instead of the store reading "Synchronizing" for the
+  // full lease TTL. Bounded: never delays shutdown by more than 3 s.
+  try {
+    const { releaseActiveSyncLeases } = require('./src/services/shopifySync');
+    const released = await Promise.race([
+      Promise.all([releaseActiveSyncLeases({ reason: signal }), releaseHeldSchedulerLocks({ reason: signal })])
+        .then(([leases, locks]) => ({ leases, locks })),
+      new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 3000).unref()),
+    ]);
+    logger.info('shutdown_coordination_released', released);
+  } catch (error) {
+    logger.warn('shutdown_sync_lease_release_failed', { error_type: error?.code || error?.name || 'error' });
+  }
   try {
     if (server) {
       await new Promise((resolve) => server.close(resolve));

@@ -245,3 +245,27 @@ test('VARIANT_FIELDS uses inventoryItem.measurement.weight (ProductVariant.weigh
   // A bare weight field on the variant node is the 2026-10 schema failure.
   assert.doesNotMatch(fieldsBlock, /\n\s*weight\s*{/);
 });
+
+test('syncProducts reports progress after every page (liveness heartbeat for the ledger)', async () => {
+  const state = prismaStub({});
+  graphqlStub((query, variables) => {
+    if (query.includes('RevlumaProducts')) {
+      if (!variables.after) return { products: { nodes: [productNode('200'), productNode('201'), productNode('202')], pageInfo: { hasNextPage: true, endCursor: 'p2' } } };
+      return { products: { nodes: [productNode('203')], pageInfo: { hasNextPage: false, endCursor: 'end' } } };
+    }
+    throw new Error('unexpected query');
+  });
+  const progress = [];
+  const { syncProducts } = loadSync();
+  const count = await syncProducts(STORE, undefined, { onProgress: (p) => { progress.push(p); } });
+  assert.equal(count, 4);
+  assert.equal(state.rows.length, 4);
+  assert.deepEqual(progress.map(p => [p.pages, p.products, p.variants]), [[1, 3, 3], [2, 4, 4]]);
+});
+
+test('a failing progress callback never breaks the catalogue sync', async () => {
+  prismaStub({});
+  graphqlStub(() => ({ products: { nodes: [productNode('300')], pageInfo: { hasNextPage: false, endCursor: 'end' } } }));
+  const { syncProducts } = loadSync();
+  assert.equal(await syncProducts(STORE, undefined, { onProgress: async () => { throw new Error('ledger down'); } }), 1);
+});

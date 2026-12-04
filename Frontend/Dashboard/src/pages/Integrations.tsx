@@ -696,7 +696,7 @@ export default function Integrations() {
                   </div>
                   {loading ? (
                     <span className="inline-flex items-center gap-2 rounded-full border border-border bg-bg-3 px-3 py-1.5 text-xs font-medium text-t2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking status</span>
-                   ) : storeLoadError ? <span className="text-xs font-semibold text-t2">Status unavailable</span> : <IntegrationStatusBadge status={status} />}
+                   ) : storeLoadError ? <span className="text-xs font-semibold text-t2">Status unavailable</span> : <IntegrationStatusBadge status={status} previouslySynced={stores.some(store => store.platform === platform.id && Boolean(store.last_synced_at))} />}
                 </div>
 
                 {/* Description & Features */}
@@ -758,7 +758,7 @@ export default function Integrations() {
                         <div key={store.id} className="mt-3 rounded-2xl border border-slate-200 bg-white px-4 py-5 text-slate-900 shadow-sm dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-100 sm:px-6">
                           <div className="flex items-center justify-between gap-3">
                             <p className="truncate text-xs font-medium text-slate-500 dark:text-neutral-400">{store.shop_domain}</p>
-                            <IntegrationStatusBadge status={storeState} size="sm" />
+                            <IntegrationStatusBadge status={storeState} size="sm" previouslySynced={Boolean(store.last_synced_at)} />
                           </div>
                           <h3 className="mt-1 text-xl font-semibold tracking-tight text-slate-900 dark:text-white">{heading}</h3>
                           {store.diagnostic && store.diagnostic.reason_code !== "CONNECTED" && !(setupDone && store.diagnostic.reason_code === "UNKNOWN") && (
@@ -810,6 +810,7 @@ export default function Integrations() {
                               mobile-first (no overflow, stacked, touch targets). */}
                           <SyncProgressCard
                             storeId={store.id}
+                            previouslySynced={Boolean(store.last_synced_at)}
                             onReconnect={() => void handleReconnect(store)}
                             className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/30"
                           />

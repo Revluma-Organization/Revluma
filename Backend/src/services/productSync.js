@@ -23,6 +23,28 @@ const { shopifyGraphql } = require('./shopifyGraphql');
 const logger = require('../utils/logger');
 
 const PAGE_SIZE = 50;
+// Products on one page are independent rows, so they are written a few at a
+// time instead of strictly one after another. Every write is an idempotent
+// upsert keyed by (store_id, external_id), so order does not matter. Kept well
+// under the Prisma pool (connection_limit 10) so API requests never starve.
+const WRITE_CONCURRENCY = Math.max(1, Math.min(8, Number(process.env.SHOPIFY_SYNC_WRITE_CONCURRENCY) || 4));
+
+async function forEachLimited(items, limit, task) {
+  let next = 0;
+  let failure = null;
+  const worker = async () => {
+    while (failure === null && next < items.length) {
+      const index = next++;
+      try {
+        await task(items[index], index);
+      } catch (error) {
+        if (failure === null) failure = error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  if (failure) throw failure;
+}
 const VARIANT_PAGE_SIZE = 100;
 const MAX_SYNC_PAGES = 100;
 const MAX_VARIANT_PAGES = 20; // 100 × 20 = 2000 variants (Shopify's per-product ceiling)
@@ -269,7 +291,7 @@ async function fetchProductsPage(store, cursor, graphql = shopifyGraphql) {
   return connection;
 }
 
-async function syncProducts(store, graphql = shopifyGraphql) {
+async function syncProducts(store, graphql = shopifyGraphql, { onProgress } = {}) {
   const seenCursors = new Set();
   let cursor = null;
   let pages = 0;
@@ -287,10 +309,18 @@ async function syncProducts(store, graphql = shopifyGraphql) {
       const connection = await fetchProductsPage(store, cursor, graphql);
       const products = connection.nodes;
       await completeVariants(store, products, graphql);
-      for (const product of products) {
+      await forEachLimited(products, WRITE_CONCURRENCY, async (product) => {
         await upsertProduct(store, product);
-        variantCount += await upsertProductVariants(store, product);
+        // Read the counter only after the await: `x += await f()` would capture
+        // x before the await and lose concurrent increments.
+        const written = await upsertProductVariants(store, product);
+        variantCount += written;
         count += 1;
+      });
+      // Per-page heartbeat: the ledger shows real progress, and the stall
+      // reaper can tell a slow catalogue from a dead worker.
+      if (typeof onProgress === 'function') {
+        try { await onProgress({ products: count, variants: variantCount, pages }); } catch { /* best effort */ }
       }
       const nextCursor = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
       if (nextCursor) {
@@ -344,6 +374,7 @@ async function syncProductById(store, productGid, graphql = shopifyGraphql) {
 }
 
 module.exports = {
+  forEachLimited,
   PRODUCT_FIELDS,
   mapProduct,
   upsertProduct,

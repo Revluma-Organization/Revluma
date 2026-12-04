@@ -103,3 +103,27 @@ test('a lock-store outage is recorded and alerted, never silent', async () => {
   assert.ok(skips.some(call => call.where.job_name === 'store-sync' && /lock_error/.test(call.data.last_error)),
     'the skipped pass is visible in automation_job_state');
 });
+
+test('graceful shutdown hands back a running store-sync lock (recorded as interrupted, not completed)', async () => {
+  rawCalls.length = 0;
+  let finishSync;
+  const gate = new Promise(resolve => { finishSync = resolve; });
+  due.length = 0;
+  due.push({ id: 'store-slow', status: 'active', platform: 'shopify' });
+  stubModule('./shopifySync', { syncShopifyStore: async () => { await gate; return { success: true }; } });
+  // Re-require so the stub above is used by the pass's syncFn closure.
+  delete require.cache[require.resolve('../schedulerService')];
+  const fresh = require('../schedulerService');
+  const pass = fresh.runStoreSync();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const result = await fresh.releaseHeldSchedulerLocks({ reason: 'SIGTERM' });
+  assert.deepEqual(result, { released: 1, total: 1 });
+  const release = rawCalls.find(values => values.includes('interrupted_by_sigterm'));
+  assert.ok(release, `expected an interrupted release, saw ${JSON.stringify(rawCalls)}`);
+  assert.ok(release.includes('failed'), 'an interrupted pass is never stored as completed');
+  const releasesBefore = rawCalls.length;
+  finishSync();
+  await pass;
+  assert.equal(rawCalls.length, releasesBefore, 'the pass does not release the lock a second time');
+  assert.deepEqual(await fresh.releaseHeldSchedulerLocks(), { released: 0, total: 0 });
+});

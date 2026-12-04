@@ -97,6 +97,17 @@ describe("SyncProgressCard — truthfulness", () => {
     expect(bar).toHaveAttribute("aria-valuenow", "40");
   });
 
+  it("labels a running job 'Synchronizing' on first sync and 'Refreshing' once the store has synced before", async () => {
+    mockGet(progress({ status: "running", percent: 40, measurable: true }));
+    const { unmount } = render(<SyncProgressCard storeId="s1" />);
+    await waitFor(() => expect(screen.getByText("Synchronizing")).toBeInTheDocument());
+    unmount();
+    mockGet(progress({ status: "running", percent: 99, measurable: true }));
+    render(<SyncProgressCard storeId="s1" previouslySynced />);
+    await waitFor(() => expect(screen.getByText("Refreshing")).toBeInTheDocument());
+    expect(screen.queryByText("Synchronizing")).not.toBeInTheDocument();
+  });
+
   it("shows an honest indeterminate state (no %) when the total is unknown", async () => {
     mockGet(progress({ status: "running", percent: null, measurable: false }));
     render(<SyncProgressCard storeId="s1" />);
