@@ -29,10 +29,13 @@ const SECTION_TITLES: Record<string, string> = {
   "/dashboard/beta": "Beta Features",
 };
 
-// Breadcrumb titles for the nav-owned `?section=` overview views (Priorities /
-// Signals are anchors, not routes, so the title comes from the query string).
+// Breadcrumb titles for the `?section=` overview views. These are anchors, not
+// routes, so the title comes from the query string.
+//
+// `priority` is deliberately absent: it is the priority queue inside the
+// Command Center, not a separate destination, so the breadcrumb should say
+// "Overview" — the page you are actually on.
 const SECTION_VIEW_TITLES: Record<string, string> = {
-  priority: "Priorities",
   signals: "Signals",
 };
 

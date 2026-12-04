@@ -65,31 +65,35 @@ describe("Landing-language sidebar and responsive navigation", () => {
     expect(screen.getByRole("link", { name: /Rev Intell/ })).toHaveAttribute("href", "/dashboard/rev-intell");
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("href", "/dashboard/integrations");
   });
-  it("exposes Priorities and Signals as Command Center deep links (anchors, not routes)", () => {
+  it("exposes Signals as a Command Center deep link (an anchor, not a route)", () => {
     renderSidebar();
-    expect(screen.getByRole("link", { name: "Priorities" })).toHaveAttribute("href", "/dashboard/overview?section=priority");
     expect(screen.getByRole("link", { name: "Signals" })).toHaveAttribute("href", "/dashboard/overview?section=signals");
+  });
+  it("does not offer Priorities as a destination of its own", () => {
+    renderSidebar();
+    // Priorities is the priority queue inside the Command Center, not a place
+    // you navigate to. A second sidebar entry for it duplicated the page and
+    // made the rail read as two destinations that were the same screen.
+    expect(screen.queryByRole("link", { name: "Priorities" })).not.toBeInTheDocument();
   });
   it("lights exactly one overview view active for each deep-link state", () => {
     const priority = renderSidebar("/dashboard/overview?section=priority");
-    expect(isActive(screen.getByRole("link", { name: "Priorities" }))).toBe(true);
-    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(false);
+    // With Priorities gone, the priority queue is just a view of the Command
+    // Center, so the Command Center is what is current.
+    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(true);
     expect(isActive(screen.getByRole("link", { name: "Signals" }))).toBe(false);
     priority.unmount();
     renderSidebar("/dashboard/overview?section=signals");
     expect(isActive(screen.getByRole("link", { name: "Signals" }))).toBe(true);
     expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(false);
-    expect(isActive(screen.getByRole("link", { name: "Priorities" }))).toBe(false);
   });
-  it("treats a finding deep link as the Priorities view", () => {
+  it("treats a finding deep link as the Command Center, where findings live", () => {
     renderSidebar("/dashboard/overview?finding=3ed79446-cb6d-4a1c-b174-9ec1ab91fe15");
-    expect(isActive(screen.getByRole("link", { name: "Priorities" }))).toBe(true);
-    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(false);
+    expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(true);
   });
   it("keeps Command Center active for non-nav overview sections", () => {
     renderSidebar("/dashboard/overview?section=activity");
     expect(isActive(screen.getByRole("link", { name: "Command Center" }))).toBe(true);
-    expect(isActive(screen.getByRole("link", { name: "Priorities" }))).toBe(false);
     expect(isActive(screen.getByRole("link", { name: "Signals" }))).toBe(false);
   });
   it("announces a single current page across overview deep links", () => {
