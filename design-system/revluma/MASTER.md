@@ -1172,3 +1172,41 @@ via a backdrop scrim, zero horizontal overflow. Reduced-motion context confirms
 `animation-name: none` with the status still rendered.
 
 2070 tests pass; build clean; lint unchanged.
+
+---
+
+# Stage 8h — remove the per-source freshness panel
+
+Requested: *"this is not needed to be shown to the users, please remove it."*
+
+The panel listed all 22 internal resources — `shop identity`, `order line_items`,
+`inventory levels`, `webhook_subscriptions` — with a per-source age. Correct
+call: those are **sync plumbing**, not something a merchant acts on. Nothing in
+the list tells you what to do; the only actionable fact is the count, and the
+Evidence coverage KPI card already carries that as `22 / 22 sources`.
+
+## What changed
+
+- `EvidenceCoverageCard` removed from the Overview rail.
+- The component module is **kept**, not deleted: its `resolveCoverageTiles`
+  unit tests still pass and it is the record of how coverage was modelled. If
+  per-source freshness is ever wanted again — most likely in an operator view
+  rather than the merchant dashboard — it is one import away.
+- The rail now holds the pulse ring alone. Measured: rail height 600px → **214px**,
+  no gap left behind, no horizontal overflow.
+
+## Tests updated, not deleted
+
+Four assertions pinned the removed panel. Three dropped it silently, which
+would let the panel quietly return; the replacements are explicit instead:
+
+- `Overview.test.tsx` ordering: the chain now reads rail → activity directly,
+  with a comment naming what used to sit between them.
+- `Overview.workspace.test.tsx`: the old test asserted "pulse, then freshness".
+  It now asserts the pulse is present **and that a "Source freshness" heading
+  does not exist**, so reintroducing the panel fails a test rather than
+  passing unnoticed.
+- The `#evidence-coverage` anchor was removed from the anchored-section list;
+  that id lived only on this card.
+
+2070 tests pass; build clean; lint unchanged.

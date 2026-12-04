@@ -80,11 +80,15 @@ describe("Operational overview composition (Stage 6)", () => {
     expect(queue.className).toContain("shadow-[");
   });
 
-  it("puts the derived pulse beside source freshness in the rail", async () => {
+  it("keeps the derived pulse in the rail and no per-source freshness panel", async () => {
     await renderOverview(commandCenterFixture({ signal_evaluation: evaluation }));
     const pulse = document.getElementById("pulse-heading") as HTMLElement;
-    const freshness = screen.getByRole("heading", { name: "Source freshness", level: 2 });
-    expect(follows(pulse, freshness)).toBe(true);
+    expect(pulse).toBeTruthy();
+    // The per-source freshness panel was removed by product decision: the list
+    // of 22 internal resource names is plumbing, not something a merchant acts
+    // on. The KPI card still carries the verified-source count. This assertion
+    // exists so the panel cannot creep back onto the page.
+    expect(screen.queryByRole("heading", { name: "Source freshness" })).not.toBeInTheDocument();
   });
 
   it("keeps the briefing digest and supporting intelligence in one final block", async () => {
@@ -121,7 +125,6 @@ describe("Operational overview composition (Stage 6)", () => {
     // the DOM until opened; its wrapper anchor is the stable contract.
     for (const selector of [
       "#priority-finding",
-      "#evidence-coverage",
       "#evidence-card",
       "#sync-depth",
       "#signals-activity",

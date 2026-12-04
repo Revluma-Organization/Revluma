@@ -129,7 +129,6 @@ describe("Task 216 Command Center", () => {
     const scale = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulsePanel = document.getElementById("pulse-heading")!;
-    const coverage = screen.getByRole("heading", { name: "Source freshness" });
     const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
     // A disclosure heading's accessible name is the title plus its one-line
     // summary, so screen readers get the fact without expanding it.
@@ -139,8 +138,10 @@ describe("Task 216 Command Center", () => {
     expect(banner.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(scale.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(pulsePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(pulsePanel.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(coverage.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The per-source freshness panel used to sit between the rail and the
+    // activity band; it was removed as internal plumbing. The rail now leads
+    // straight into activity.
+    expect(pulsePanel.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(activity.compareDocumentPosition(telemetry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/operational overview/i)).toBeInTheDocument();
   });
