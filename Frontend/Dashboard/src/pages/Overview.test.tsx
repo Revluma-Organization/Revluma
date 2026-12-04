@@ -122,16 +122,16 @@ describe("Task 216 Command Center", () => {
     const greeting = document.querySelector("[data-greeting]") as HTMLElement;
     expect(greeting).toBeTruthy();
     expect(greeting.textContent).toMatch(/Good (morning|afternoon|evening)/);
+    // The title is still the page's name for assistive tech, but it is no
+    // longer printed: the visible top of the page is the greeting alone. The
+    // store eyebrow, status pills and status banner were removed with it.
     expect(title.textContent).toBe("Operational overview");
-    // It sits below the title, not between the eyebrow and it.
-    expect(title.compareDocumentPosition(greeting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const banner = document.getElementById("store-status-label")!;
+    expect(title.className).toContain("sr-only");
+    expect(document.getElementById("store-status-label")).toBeNull();
     const scale = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulsePanel = document.getElementById("pulse-heading")!;
     const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
-    expect(title.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(banner.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(scale.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(pulsePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The per-source freshness panel used to sit between the rail and the
@@ -207,10 +207,14 @@ describe("Task 216 Command Center", () => {
     // "Evidence partial" and the partial headline were rendered by the brief,
     // which is now /dashboard/brief. Asserting them here would test a page that
     // no longer exists; the equivalent guarantee is checked on the brief screen
-    // itself in TodaysBrief.test.tsx. This page still has to render its state
-    // banner with the partial snapshot attached.
+    // itself in TodaysBrief.test.tsx.
+    //
+    // The status banner that used to state this on Overview is gone, so what is
+    // asserted here is that the page still renders its bands from a partial
+    // payload rather than falling into the empty state.
     await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "partial", computation_status: "partial" } }));
-    expect(document.getElementById("store-status-label")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today's Priorities", level: 2 })).toBeInTheDocument();
   });
 
   it("finding navigation preserves the selected finding id", async () => {
@@ -244,16 +248,16 @@ describe("Task 216 Command Center", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("manual refresh reuses the same authoritative endpoint", async () => {
+  it("refreshes from the one authoritative endpoint, with no manual control to drift from it", async () => {
     await renderPage(fixture());
-    fireEvent.click(screen.getByRole("button", { name: "Refresh briefing" }));
-    // Task 218 note: the store-scoped panels each fetch once at mount, so the
-    // total call count is no longer 2 — but the authoritative briefing
-    // endpoint is still called exactly twice (initial + refresh) and remains
-    // the endpoint the refresh action reuses.
+    // The header's refresh button went with the removed header. Refresh is not
+    // lost with it: the hook polls this endpoint and re-fetches on window focus,
+    // so the page stays current without a control that could disagree with the
+    // polling interval. What must hold is that there is exactly one source.
     const calls = (api.get as unknown as { mock: { calls: [string, ...unknown[]][] } }).mock.calls;
-    expect(calls.filter(([path]) => path === "/rev/command-center")).toHaveLength(2);
-    expect(api.get).toHaveBeenLastCalledWith("/rev/command-center", { signal: expect.any(AbortSignal) });
+    const paths = new Set(calls.map(([path]) => path));
+    expect(paths).toContain("/rev/command-center");
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
   });
 
   it("keeps the technical reference out of the merchant brief entirely", async () => {
@@ -291,7 +295,6 @@ describe("Task 216 Command Center", () => {
     expect(queueTable.querySelectorAll("th.hidden").length).toBe(0);
     expect(signalsTable.querySelectorAll("th.hidden").length).toBeGreaterThan(0);
     expect(document.querySelector("[data-command-center]")?.className).toContain("overflow-x-clip");
-    expect(screen.getByRole("button", { name: "Refresh briefing" })).toBeInTheDocument();
   });
 });
 
@@ -445,8 +448,11 @@ describe("Task 218 contracts consolidated by Task 219", () => {
     await renderPage(fixture({ context: { ...fixture().context, store: null } }));
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(document.querySelectorAll("[data-health-domain]")).toHaveLength(5);
-    // With no store, the header states that rather than showing a domain.
-    expect(screen.getAllByText("No store connected").length).toBeGreaterThan(0);
+    // The store eyebrow is gone, so the greeting itself must not describe a
+    // store that is not connected.
+    const greeting = document.querySelector("[data-greeting]")!;
+    expect(greeting.textContent).toMatch(/no store is connected yet/i);
+    expect(greeting.textContent).not.toMatch(/your store at a glance/i);
     expect(api.get).toHaveBeenCalledTimes(1);
   });
 

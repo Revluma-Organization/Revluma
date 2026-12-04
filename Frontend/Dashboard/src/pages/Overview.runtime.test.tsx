@@ -142,15 +142,17 @@ describe("Command Center runtime states (Task 220)", () => {
     expect(screen.queryByRole("status", { name: /loading operational briefing/i })).not.toBeInTheDocument();
   });
 
-  it("SC-RUN-10: a refresh in flight disables the button, shows refreshing state, and never re-shows the skeleton", () => {
+  it("SC-RUN-10: a refresh in flight never falls back to the skeleton", () => {
     hookState.data = commandCenterFixture();
     hookState.refreshing = true;
     renderPage();
-    expect(screen.getByText("Refreshing…")).toBeInTheDocument();
-    const refresh = screen.getByRole("button", { name: /refreshing/i });
-    expect(refresh).toBeDisabled();
+    // The header's refresh button was removed with the rest of the title row, so
+    // there is no control to disable. The behaviour that mattered still holds:
+    // a background refresh keeps the page readable and never re-mounts the
+    // first-load skeleton over data the merchant is already reading.
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: /loading operational briefing/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /refreshing/i })).toBeNull();
   });
 
   it("SC-RUN-11: a failed briefing offers a background retry when data already exists", () => {
@@ -177,17 +179,16 @@ describe("Command Center runtime states (Task 220)", () => {
     expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
   });
 
-  it("SC-RUN-14: the synchronization row surfaces the last successful synchronization time (never stale-as-current)", () => {
+  it("SC-RUN-14: the last successful synchronization is still surfaced, and is not rendered as current", () => {
     hookState.data = commandCenterFixture();
     hookState.lastSuccessfulAt = "2026-11-08T12:00:00Z";
     const { container } = renderPage();
-    // Stage 8 moved the sync timestamp out of the header sub-line and into
-    // the status banner, where it answers "…and since when?" on the same line
-    // as the state. It is still the last *successful* synchronization and is
-    // still labelled, never rendered as current time.
-    const syncLabel = container.querySelector("#store-status-label")
-      ?.parentElement?.parentElement?.querySelector("span[title^='Synced']");
-    expect(syncLabel).not.toBeNull();
-    expect(syncLabel?.textContent).toMatch(/^Synced /);
+    // The status banner that carried "Synced <date>" was removed with the
+    // rest of the title row. The fact still has to be on the page, so it is
+    // asserted where it now lives: Data readiness, whose Integration row
+    // reports the last sync relative to now — never as the current time.
+    const evidence = container.querySelector("#evidence-card");
+    expect(evidence).toBeTruthy();
+    expect(evidence?.textContent).toMatch(/Last sync /);
   });
 });
