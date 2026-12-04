@@ -91,7 +91,7 @@ describe("Viewport matrix (Task 220) — JS-driven contract; CSS layout verified
     expect(screen.getByRole("region", { name: "Key store indicators" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Today's Priorities" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Sync telemetry/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Supporting intelligence" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Signals & recorded activity" })).toBeInTheDocument();
     // The store identity lives in the page header at every width.

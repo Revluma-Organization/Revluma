@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { OperationalBriefingSection } from "@/components/command-center/OperationalBriefingSection";
-import { ccFixture, ccMetric } from "@/test/commandCenterFixtures";
+import { ccFixture, ccFinding, ccMetric } from "@/test/commandCenterFixtures";
+import { businessHealthFixture } from "@/test/businessHealthFixtures";
 import type { CommandCenterData } from "@/components/command-center/types";
 
 /**
@@ -73,7 +74,9 @@ const DEVELOPMENTS = [
   },
 ];
 
-function build(scenario: "rich" | "quiet" | "unreadable" | "no-metrics"): CommandCenterData {
+function build(
+  scenario: "rich" | "quiet" | "unreadable" | "no-metrics" | "priority" | "stale",
+): CommandCenterData {
   const base = ccFixture();
   const data: CommandCenterData = {
     ...base,
@@ -87,6 +90,59 @@ function build(scenario: "rich" | "quiet" | "unreadable" | "no-metrics"): Comman
       ccMetric({ id: "units_sold_today", label: "Units sold today", value: 26, unit: "count" }),
     ],
     business_state: { ...base.business_state, presentation_status: "current" },
+    business_health: businessHealthFixture({
+      reporting_period: {
+        current: { label: "Last 7 days", start: null, end: null },
+        comparison: { label: "Previous 7 days", start: null, end: null },
+        timezone: "America/New_York",
+        period_basis: "rolling_7d_utc",
+      },
+      indicators: [
+        {
+          ...businessHealthFixture().indicators[0],
+          id: "revenue_health",
+          category: "revenue",
+          status: "attention",
+          data_quality: "complete",
+          value: 42510,
+          comparison_value: 44840,
+          change_pct: -5.2,
+          currency: "USD",
+          metric_definition: "Net sales after refunds.",
+          coverage: { complete: true, data_quality: "complete", reason: "", domains: [] },
+        },
+        {
+          ...businessHealthFixture().indicators[1],
+          id: "orders_health",
+          category: "orders",
+          value: 312,
+          comparison_value: 337,
+          change_pct: -7.4,
+          data_quality: "complete",
+          coverage: { complete: true, data_quality: "complete", reason: "", domains: [] },
+        },
+        {
+          ...businessHealthFixture().indicators[2],
+          id: "checkout_health",
+          category: "checkouts",
+          value: 9,
+          comparison_value: 6,
+          change_pct: 50,
+          conversion_rate: 76.9,
+          data_quality: "complete",
+          coverage: { complete: true, data_quality: "complete", reason: "", domains: [] },
+        },
+        {
+          ...businessHealthFixture().indicators[3],
+          id: "product_availability_health",
+          category: "product_availability",
+          value: 1180,
+          change_pct: null,
+          data_quality: "complete",
+          coverage: { complete: true, data_quality: "complete", reason: "", domains: [] },
+        },
+      ],
+    }),
     briefing: {
       ...base.briefing,
       headline: "Trade held up while checkout slipped",
@@ -133,6 +189,68 @@ function build(scenario: "rich" | "quiet" | "unreadable" | "no-metrics"): Comman
     };
   }
 
+  if (scenario === "priority") {
+    const finding = ccFinding({
+      id: "11111111-2222-3333-4444-555555555555",
+      title: "Checkout completion fell",
+      description:
+        "Completed checkouts fell 18% versus the comparison period. The cause is not established.",
+      severity: "high",
+      limitations: ["Abandoned carts may include sessions that never intended to buy."],
+      recommendation: {
+        available: true,
+        step: "Inspect the checkout funnel",
+        rationale: "Checkout friction compounds quickly: every extra step taxes paid traffic.",
+        expected_result: null,
+        validation_method: null,
+        prerequisites: [],
+        read_only: true,
+        executed: false,
+      },
+    } as never);
+    return {
+      ...data,
+      priority_finding: finding,
+      findings: [finding],
+      briefing: {
+        ...data.briefing,
+        // The backend's own assessment is authoritative; mirror what it would
+        // send for a high-severity priority so the harness shows real posture.
+        assessment: {
+          state: "important_development",
+          label: "Development detected",
+          data_quality: "verified",
+          data_quality_label: "Evidence verified",
+        },
+        recent_developments: {
+          empty_state: null,
+          items: DEVELOPMENTS.map((d) =>
+            d.id === "dev-2" ? { ...d, finding_id: finding.id } : d,
+          ),
+        },
+      } as CommandCenterData["briefing"],
+    };
+  }
+
+  if (scenario === "stale") {
+    return {
+      ...data,
+      business_state: { ...data.business_state, presentation_status: "stale", stale: true },
+      briefing: {
+        ...data.briefing,
+        headline: "Your latest business evidence needs a refresh",
+        summary:
+          "Historical evidence remains available, but current-period conclusions are limited until synchronization succeeds.",
+        assessment: {
+          state: "attention_needed",
+          label: "Attention needed",
+          data_quality: "stale",
+          data_quality_label: "Evidence stale",
+        },
+      } as CommandCenterData["briefing"],
+    };
+  }
+
   if (scenario === "no-metrics") {
     return { ...data, metrics: data.metrics.slice(1, 3) };
   }
@@ -146,7 +264,7 @@ function build(scenario: "rich" | "quiet" | "unreadable" | "no-metrics"): Comman
   };
 }
 
-const SCENARIOS = ["rich", "quiet", "unreadable", "no-metrics"] as const;
+const SCENARIOS = ["rich", "quiet", "unreadable", "no-metrics", "priority", "stale"] as const;
 
 export function BriefPreview() {
   const [scenario, setScenario] = useState<(typeof SCENARIOS)[number]>("rich");

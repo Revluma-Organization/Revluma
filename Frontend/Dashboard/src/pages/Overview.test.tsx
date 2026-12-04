@@ -47,8 +47,8 @@ const fixture = (extra: Partial<CommandCenterData> = {}): CommandCenterData => (
 function mockApi(data: CommandCenterData) {
   vi.spyOn(api, "get").mockImplementation((() => Promise.resolve({ ok: true, status: 200, data: { success: true, data } })) as typeof api.get);
 }
-async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByText("Today's brief"); }
-async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByText("Today's brief"); }
+async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByText("Today\u2019s Brief"); }
+async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByText("Today\u2019s Brief"); }
 /** The queue renders a table on desktop and cards below lg; both carry the title. */
 const queueHasFinding = (title: string) =>
   expect(screen.getAllByText(title).length).toBeGreaterThanOrEqual(1);
@@ -147,7 +147,7 @@ describe("Task 216 Command Center", () => {
 
   it("healthy sufficient evidence stays calm and has no promotional cards", async () => {
     await renderPage(fixture());
-    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
     expect(screen.queryByText(/Execution intelligence/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Evidence-backed intelligence/i)).not.toBeInTheDocument();
   });
@@ -157,7 +157,7 @@ describe("Task 216 Command Center", () => {
     // The brief speaks for the store now, so the assessment headline is no
     // longer the page heading; the story still has to carry the observation
     // without asserting a cause.
-    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
     expect(screen.getAllByText(/cause is not established|not its cause/).length).toBeGreaterThan(0);
   });
 
@@ -177,7 +177,7 @@ describe("Task 216 Command Center", () => {
     expect(screen.getAllByText(/Historical evidence remains available; it is not current performance/)).toHaveLength(1);
     // Staleness is stated on the page (queue banner + briefing), not buried.
     expect(screen.getAllByText(/stale/i).length).toBeGreaterThan(1);
-    expect(screen.getByRole("heading", { name: "Today's brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
   });
 
   it("new merchant synchronization does not fabricate comparisons", async () => {
@@ -390,8 +390,11 @@ describe("Task 217 priority finding evidence and next step", () => {
     const duplicate = finding({ evidence: { ...finding().evidence, duplicate_finding_ids: ["old-finding"] } });
     await renderPage(priorityFixture(duplicate));
     // Provenance is retained once per surface (desktop table row + mobile
-    // card), never a duplicated priority card on the same surface.
-    expect(screen.getAllByText("Net sales declined").length).toBeLessThanOrEqual(3);
+    // card + the brief's single recommended focus), never a duplicated
+    // priority card on the same surface. Today's Brief names the finding once
+    // as its recommendation; it does not re-render the finding card.
+    expect(screen.getAllByText("Net sales declined").length).toBeLessThanOrEqual(4);
+    expect(screen.getAllByText(/Cause is not established|not its cause/i).length).toBeLessThanOrEqual(3);
     fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     expect(screen.getByText(/Deduplicated records retained: old-finding/)).toBeInTheDocument();
   });

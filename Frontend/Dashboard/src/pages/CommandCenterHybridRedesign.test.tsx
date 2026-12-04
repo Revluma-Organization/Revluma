@@ -199,7 +199,7 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     // much of the store it could actually read, in words rather than codes.
     expect(screen.getByText("Connected")).toBeInTheDocument();
     expect(
-      screen.getByText(/Part of your store couldn't be read, so this picture may be incomplete/),
+      screen.getByText(/could not be read, so this picture may be incomplete/),
     ).toBeInTheDocument();
     expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
     expect(

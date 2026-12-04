@@ -1368,3 +1368,78 @@ The page now ends at **Signals & recorded activity**. Nothing follows it.
 are unmounted, matching how the source-freshness card was retired: deleting the
 module would throw away working coverage logic the moment a support surface
 needs it.
+
+---
+
+# Stage 9 — Today's Brief, production rebuild
+
+Applied the **ui-ux-pro-max** skill's *Minimalism & Swiss Style* recommendation
+for enterprise dashboards (grid, restrained surfaces, typographic hierarchy,
+no decorative chrome) **to Revluma's own tokens** rather than importing the
+skill's suggested palette — the product already has a visual language, and a
+second one would be a defect, not a redesign.
+
+The card was rebuilt from a widget into a briefing, and promoted from a
+collapsed disclosure at the bottom of the page to **Band 2, above the KPI
+strip and the work queue**. A merchant should not have to click to read the
+one thing the product exists to tell them.
+
+## Structure
+
+```
+Today's Brief                                  ● Development detected  ⟳
+Your store's most important developments.
+Friday 4 December · Today · America/New York
+┌─ EXECUTIVE SUMMARY ────────────────────────────────────────────────┐
+│ Trade held up while checkout slipped                               │
+│ You made $2,140 across 18 orders today…                            │
+│ ──────────────────────────────────────────────────────────────     │
+│ Net sales   Orders   Checkout conversion   Abandoned checkouts     │
+│ $42.5K      312      76.9%                 9                       │
+│ −5.2%       −7.4%    —                     +50%                    │
+└────────────────────────────────────────────────────────────────────┘
+WHAT CHANGED
+┃ NEW      Sales passed $2,000 today
+┃ ONGOING  Most visitors stopped at checkout
+⌄ View full brief (2 more)
+┌─ INVESTIGATE NEXT ─────────────────────────────────────────────────┐
+│ Checkout completion fell                                           │
+│ Completed checkouts fell 18% versus the comparison period…         │
+│ Investigate with Rev →                                             │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+## Evidence rules, and where each lives
+
+| Rule | Enforced in |
+|---|---|
+| A missing value is never rendered as `0` | `resolveBriefMetrics` filters before the strip sees it |
+| A comparison appears only with complete coverage | `BriefMetric.change` is `null` unless `data_quality === "complete"` |
+| A change from a zero baseline is undefined | `safeChangePct` returns `null` when `previous === 0` |
+| A comparison never crosses currencies | inherited from the backend's per-indicator `change_pct`, never recomputed |
+| An approximate figure keeps its exact value | `formatMoney` returns `{short, exact}`; `exact` goes in `title` |
+| Colour is never the only signal | every tone also carries a word (`NEW`, `Development detected`, `EVIDENCE STALE`) |
+| No finding is invented to fill space | `resolveNextFocus` borrows the backend's own ladder; the empty case says so |
+| Repetition is not urgency | lifecycle is recency: violet / neutral / green, never three ambers |
+| A slug is never merchant copy | `humanisePeriodKind` maps `current_and_previous_utc_day` → `Today` |
+
+## Density decisions that were measured, not guessed
+
+- **Four figures maximum.** Stated rules beat implicit ones; the fourth is only
+  added when it is a genuinely different kind of fact (conversion, not another
+  order count).
+- **Three developments, then a disclosure.** Beyond three the card reads as a
+  work queue.
+- **2-up figures on phones.** 4-up at 320px clipped "Checkout conversi…" and
+  "−5.2% vs previou…". Labels now wrap instead of clipping, and below `sm` the
+  comparison keeps the percentage and drops the qualifier — the percentage is
+  the fact, the qualifier is context the expanded brief already states.
+
+## Measured
+
+Rendered in Chromium at 1440 / 768 / 390 / 320 px: card 749 / 751 / 978 / 1108 px
+tall, **no horizontal overflow at any width**. Six states exercised from the
+dev harness (rich, priority, quiet, unreadable, stale, partial-metrics).
+
+2098 tests across 111 files; build clean; lint unchanged (41 pre-existing
+problems before and after, none in new files).
