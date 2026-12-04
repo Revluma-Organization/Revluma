@@ -345,10 +345,36 @@
    difference is a strip of page background below the app that scrolls into
    view — measured at 199px on a phone. Any rule that shortens the shell below
    100vh has to shorten this too. */
-.app-h { height: 100vh; }
+/* Keep the document, React mount point, and dashboard shell on the same
+   viewport height. A min-height on body alone can leave the body taller than
+   the fixed-height app shell, exposing a blank page-background strip below
+   the sidebar and workspace in full-page captures / scrollable documents. */
+html,
+body,
+#root {
+  height: 100vh;
+}
+
+.app-h {
+  height: 100vh;
+  min-height: 100vh;
+}
+
 @supports (height: 100dvh) {
-  .app-h { height: 100dvh; }
-  body { min-height: 100dvh; }
+  html,
+  body,
+  #root {
+    height: 100dvh;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  .app-h {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
 }
 
 /* Task 220 — while the mobile navigation drawer is open, lock background
