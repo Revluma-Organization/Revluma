@@ -192,6 +192,13 @@ function redirectUriForRequest(configuredRedirectUri, req, env = process.env) {
   return `https://${hostname}${configured.pathname}`;
 }
 
+// The one write scope Revluma may request: it only lets Revluma add its own
+// analytics Web Pixel (webPixelCreate), which observes consented storefront and
+// checkout events. It grants no access to products, orders, prices, themes or
+// settings. Every other write scope stays refused for pilots and reauth.
+const OBSERVATION_WRITE_SCOPES = Object.freeze(['write_pixels']);
+const observationScope = (scope) => /^read_[a-z_]+$/.test(scope) || OBSERVATION_WRITE_SCOPES.includes(scope);
+
 const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
   const { redirectUri: configuredRedirectUri } = getShopifyOAuthConfig();
   // A shop with its own custom-distribution pilot app is sent to that app.
@@ -203,9 +210,9 @@ const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
     .filter(Boolean);
   const preserved = Array.isArray(scopePlan?.preserved) ? scopePlan.preserved.map(String) : [];
   const added = Array.isArray(scopePlan?.added) ? scopePlan.added.map(String) : [];
-  const invalid = added.filter((scope) => !/^read_[a-z_]+$/.test(scope));
+  const invalid = added.filter((scope) => !observationScope(scope));
   if (invalid.length) {
-    const error = new Error('Reauthorization may only add read scopes.');
+    const error = new Error('Reauthorization may only add read scopes (and write_pixels for the Revluma analytics pixel).');
     error.code = 'SHOPIFY_REAUTH_SCOPE_REFUSED';
     error.refusedScopes = invalid;
     throw error;
@@ -229,13 +236,14 @@ const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
     'read_online_store_navigation',
   ])].join(',');
   // Pilot (custom-distribution) apps run on live merchant stores before
-  // review: they only ever ask for read access.
+  // review: they only ever ask for read access, plus write_pixels when it is
+  // configured, which only allows the Revluma analytics pixel.
   // They also always ask for every scope the post-install authorization check
   // requires, so a pilot connect can never fail on a missing baseline scope
   // when SHOPIFY_SCOPES is shorter than expected.
   const requestedScope = pilot
     ? [...new Set([...scope.split(','), ...REQUIRED_BASELINE_SCOPES])]
-      .filter((item) => /^read_[a-z_]+$/.test(item))
+      .filter(observationScope)
       .join(',')
     : scope;
   const params = new URLSearchParams({
@@ -295,6 +303,7 @@ module.exports = {
   getShopifyApiVersion,
   getShopifyOAuthConfig,
   buildInstallUrl,
+  OBSERVATION_WRITE_SCOPES,
   redirectUriForRequest,
   callbackHosts,
   verifyHmac,

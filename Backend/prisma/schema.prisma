@@ -133,6 +133,7 @@ model organizations {
   intelligence_order_coverage intelligence_order_coverage[]
   support_access_grants    support_access_grants[]
   merchant_activity_events merchant_activity_events[]
+  finding_feedback finding_feedback[]
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
@@ -333,6 +334,8 @@ model stores {
   intelligence_order_coverage intelligence_order_coverage?
   order_cancellation_tombstones order_cancellation_tombstones[]
   merchant_activity_events merchant_activity_events[]
+  funnel_daily_snapshots funnel_daily_snapshots[]
+  store_pixel_connections store_pixel_connections?
 }
 
 /// Shopper profile synced from Shopify or WooCommerce.
@@ -738,6 +741,7 @@ model events {
   feature_jobs    feature_jobs[]
 
   @@unique([store_id, source, source_event_id])
+  @@index([store_id, source, created_at(sort: Desc)], map: "idx_events_store_source_created")
   @@index([customer_id, created_at(sort: Desc)])
   @@index([customer_id, event_type, created_at(sort: Desc)])
 }
@@ -2201,6 +2205,8 @@ model intelligence_findings {
   organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
   stores          stores @relation(fields: [store_id], references: [id], onDelete: Cascade)
 
+  finding_feedback finding_feedback[]
+
   @@unique([organization_id, dedupe_key])
   @@index([organization_id, status, detected_at(sort: Desc)], map: "idx_intelligence_findings_org_status")
   @@index([store_id, detected_at(sort: Desc)], map: "idx_intelligence_findings_store")
@@ -2316,4 +2322,83 @@ model merchant_activity_events {
   @@index([kind, created_at(sort: Desc)], map: "idx_merchant_activity_kind_time")
   @@index([user_id], map: "idx_merchant_activity_user")
   @@index([store_id], map: "idx_merchant_activity_store")
+}
+
+/// Daily Shopify funnel metrics read through ShopifyQL (FROM sessions, human
+/// sessions only). One row per store, shop-timezone day, dimension and value.
+/// dimension 'total' holds the whole-store row; other dimensions split the same
+/// day by referrer, device, browser, OS, country or landing page.
+model funnel_daily_snapshots {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  store_id           String   @db.Uuid
+  day                DateTime @db.Date
+  dimension          String   @db.VarChar(40)
+  dimension_value    String   @db.VarChar(200)
+  sessions           Int      @default(0)
+  visitors           Int?
+  cart_sessions      Int      @default(0)
+  checkout_sessions  Int      @default(0)
+  completed_sessions Int      @default(0)
+  bounces            Int?
+  pageviews          Int?
+  avg_session_seconds Float?
+  source             String   @default("shopifyql") @db.VarChar(24)
+  fetched_at         DateTime @default(now()) @db.Timestamptz(6)
+  stores             stores   @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([store_id, day, dimension, dimension_value], map: "uq_funnel_daily_snapshot")
+  @@index([store_id, dimension, day], map: "idx_funnel_daily_store_dimension_day")
+}
+
+/// The Revluma Web Pixel registered on a store (webPixelCreate). The pixel only
+/// observes consented storefront and checkout events; it changes nothing.
+model store_pixel_connections {
+  store_id        String    @id @db.Uuid
+  organization_id String    @db.Uuid
+  web_pixel_id    String?   @db.VarChar(120)
+  status          String    @default("not_installed") @db.VarChar(32)
+  last_error      String?   @db.VarChar(300)
+  enabled_at      DateTime? @db.Timestamptz(6)
+  last_event_at   DateTime? @db.Timestamptz(6)
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+  stores          stores    @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id], map: "idx_store_pixel_connections_org")
+}
+
+/// Merchant answers to "Was this right?" on a finding. One answer per user per
+/// finding; the latest answer replaces the earlier one.
+model finding_feedback {
+  id              String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String                @db.Uuid
+  finding_id      String                @db.Uuid
+  store_id        String                @db.Uuid
+  finding_type    String                @db.VarChar(80)
+  user_id         String                @db.Uuid
+  verdict         String                @db.VarChar(16)
+  note            String?               @db.VarChar(500)
+  created_at      DateTime              @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime              @default(now()) @db.Timestamptz(6)
+  organizations   organizations         @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  intelligence_findings intelligence_findings @relation(fields: [finding_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([finding_id, user_id], map: "uq_finding_feedback_finding_user")
+  @@index([finding_type, verdict], map: "idx_finding_feedback_type_verdict")
+  @@index([organization_id, created_at(sort: Desc)], map: "idx_finding_feedback_org_time")
+}
+
+/// Per-detector precision from merchant feedback. Counts only, no merchant
+/// data. Statistical detectors below the precision threshold are switched off
+/// (status auto_disabled) until an operator re-enables them.
+model detector_accuracy {
+  finding_type     String    @id @db.VarChar(80)
+  correct_count    Int       @default(0)
+  incorrect_count  Int       @default(0)
+  unsure_count     Int       @default(0)
+  precision        Float?
+  status           String    @default("active") @db.VarChar(24)
+  status_reason    String?   @db.VarChar(300)
+  status_changed_at DateTime? @db.Timestamptz(6)
+  updated_at       DateTime  @default(now()) @db.Timestamptz(6)
 }

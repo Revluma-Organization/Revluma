@@ -19,8 +19,12 @@ test('scope is never proof of completeness', () => {
 });
 
 test('approval-gated domains are APPROVAL_REQUIRED, not fabricated green', () => {
+  assert.equal(rowStatus({ domain: 'gated', implementation: 'not_implemented', additional_approval: 'partner_app' }, null), 'APPROVAL_REQUIRED');
+  // Implemented approval-gated domains still need a complete ledger row.
   const pixel = DOMAIN_CAPABILITIES.find(d => d.domain === 'pixel_events');
-  assert.equal(rowStatus(pixel, null), 'APPROVAL_REQUIRED');
+  assert.equal(rowStatus(pixel, null), 'NOT_YET_SYNCED');
+  const analytics = DOMAIN_CAPABILITIES.find(d => d.domain === 'analytics.reports');
+  assert.equal(rowStatus(analytics, { status: 'ok', pagination_complete: false }), 'INCOMPLETE');
   const txn = DOMAIN_CAPABILITIES.find(d => d.domain === 'transactions');
   assert.equal(rowStatus(txn, null), 'NOT_YET_SYNCED');
 });
@@ -32,6 +36,7 @@ test('catalog remains the authority on implemented domains', () => {
     }
   }
   assert.ok(IMPLEMENTED_DOMAINS.includes('transactions'));
-  assert.ok(!IMPLEMENTED_DOMAINS.includes('pixel_events'));
+  assert.ok(IMPLEMENTED_DOMAINS.includes('pixel_events'));
+  assert.ok(IMPLEMENTED_DOMAINS.includes('analytics.reports'));
   assert.ok(!IMPLEMENTED_DOMAINS.includes('markets'));
 });

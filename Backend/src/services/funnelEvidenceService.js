@@ -1,0 +1,611 @@
+'use strict';
+
+// Loads store-scoped funnel evidence and runs the funnel leak detectors.
+//
+// Sources, each used only when verified fresh:
+//   - funnel_daily_snapshots (ShopifyQL sessions, synced by funnelSnapshotService)
+//   - events where source = 'web_pixel' (the Revluma Web Pixel, consented shoppers)
+//   - order_transactions (payment attempts), abandoned carts + inventory (records)
+//   - orders (average order value for the labelled estimates)
+//   - commerce_resource_records 'themes' (live theme edits, linked in time only)
+//
+// Everything here is read-only. Detectors receive aggregates only.
+
+const {
+  FUNNEL_TYPES,
+  STATISTICAL_FUNNEL_TYPES,
+  detectSegmentConversionGaps,
+  detectStageRateDrops,
+  detectMobileEngagementGap,
+  detectShippingCostShock,
+  detectCheckoutErrors,
+  detectPaymentFailures,
+  detectOutOfStockInAbandonedCheckouts,
+  detectZeroResultSearches,
+} = require('./funnelLeakDetectors');
+const { PIXEL_SOURCE } = require('./pixelEventNormalizer');
+
+const DAY = 86400000;
+const CURRENT_DAYS = 28;
+const BASELINE_DAYS = 35;
+const SNAPSHOT_MAX_AGE_DAYS = 4;
+const SNAPSHOT_SYNC_MAX_AGE_MS = 48 * 3600000;
+const PIXEL_MAX_SILENCE_MS = 3 * DAY;
+const PIXEL_ROW_CAP = 200000;
+const CHECKOUT_SETTLE_MS = 6 * 3600000;
+const PURCHASE_FOLLOW_MS = DAY;
+const MIN_AOV_ORDERS = 10;
+const SPLIT_TOLERANCE = 0.03;
+const EXCLUDED_ORDER_STATUSES = new Set(['cancelled', 'canceled', 'voided', 'test']);
+
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+const dayMs = (value) => {
+  const date = value instanceof Date ? value : new Date(value);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+};
+const num = (value) => (value === null || value === undefined ? NaN : Number(value));
+const modelReady = (prisma, model) => Boolean(prisma?.[model] && typeof prisma[model].findMany === 'function');
+
+function emptyTotals() {
+  return { sessions: 0, cart: 0, checkout: 0, completed: 0, bounces: 0, bouncesKnown: true, secondsWeighted: 0, secondsKnown: true };
+}
+
+function addRow(totals, row) {
+  totals.sessions += row.sessions || 0;
+  totals.cart += row.cart_sessions || 0;
+  totals.checkout += row.checkout_sessions || 0;
+  totals.completed += row.completed_sessions || 0;
+  if (row.bounces === null || row.bounces === undefined) totals.bouncesKnown = false;
+  else totals.bounces += row.bounces;
+  if (!Number.isFinite(row.avg_session_seconds)) totals.secondsKnown = false;
+  else totals.secondsWeighted += row.avg_session_seconds * (row.sessions || 0);
+}
+
+// ---------------------------------------------------------------------------
+// ShopifyQL snapshot evidence
+// ---------------------------------------------------------------------------
+
+/**
+ * Pure: turns snapshot rows into detector inputs. `rows` are funnel_daily_snapshots.
+ * Returns { status, ... } where status is ok | no_data | stale | insufficient_history.
+ */
+function buildSnapshotEvidence(rows, now) {
+  const totalRows = rows.filter((row) => row.dimension === 'total');
+  if (!totalRows.length) return { status: 'no_data' };
+  const latest = Math.max(...totalRows.map((row) => dayMs(row.day)));
+  if (now.getTime() - latest > (SNAPSHOT_MAX_AGE_DAYS + 1) * DAY) return { status: 'stale', latestDay: isoDay(latest) };
+
+  const currentStart = latest - (CURRENT_DAYS - 1) * DAY;
+  const baselineEnd = currentStart - DAY;
+  const baselineStart = currentStart - BASELINE_DAYS * DAY;
+  const inCurrent = (row) => { const d = dayMs(row.day); return d >= currentStart && d <= latest; };
+  const inBaseline = (row) => { const d = dayMs(row.day); return d >= baselineStart && d <= baselineEnd; };
+  const weekOf = (row) => Math.floor((dayMs(row.day) - currentStart) / (7 * DAY));
+
+  const currentTotalRows = totalRows.filter(inCurrent);
+  const currentDays = new Set(currentTotalRows.map((row) => dayMs(row.day))).size;
+  if (currentDays < CURRENT_DAYS - 2) return { status: 'insufficient_history', latestDay: isoDay(latest), currentDays };
+
+  const current = emptyTotals();
+  currentTotalRows.forEach((row) => addRow(current, row));
+  const weeklyTotal = [0, 1, 2, 3].map(() => emptyTotals());
+  currentTotalRows.forEach((row) => { const w = weekOf(row); if (weeklyTotal[w]) addRow(weeklyTotal[w], row); });
+
+  const baselineRows = totalRows.filter(inBaseline);
+  const baselineDays = new Set(baselineRows.map((row) => dayMs(row.day))).size;
+  let baseline = null;
+  if (baselineDays >= BASELINE_DAYS - 2) {
+    baseline = emptyTotals();
+    baselineRows.forEach((row) => addRow(baseline, row));
+  }
+
+  // Splits. A dimension is used only when its values add up to the total for
+  // the same window; otherwise part of it is missing and the split is unsafe.
+  const byDimension = new Map();
+  for (const row of rows) {
+    if (row.dimension === 'total' || !inCurrent(row)) continue;
+    if (!byDimension.has(row.dimension)) byDimension.set(row.dimension, new Map());
+    const values = byDimension.get(row.dimension);
+    if (!values.has(row.dimension_value)) values.set(row.dimension_value, { totals: emptyTotals(), weekly: [0, 1, 2, 3].map(() => emptyTotals()) });
+    const entry = values.get(row.dimension_value);
+    addRow(entry.totals, row);
+    const w = weekOf(row);
+    if (entry.weekly[w]) addRow(entry.weekly[w], row);
+  }
+  const segments = [];
+  const inconsistentDimensions = [];
+  const devices = {};
+  for (const [dimension, values] of byDimension) {
+    const sum = [...values.values()].reduce((acc, entry) => acc + entry.totals.sessions, 0);
+    if (!current.sessions || Math.abs(sum - current.sessions) / current.sessions > SPLIT_TOLERANCE) {
+      inconsistentDimensions.push(dimension);
+      continue;
+    }
+    for (const [value, entry] of values) {
+      segments.push({
+        dimension,
+        value,
+        sessions: entry.totals.sessions,
+        completed: entry.totals.completed,
+        weekly: entry.weekly.map((week, i) => ({
+          sessions: week.sessions,
+          completed: week.completed,
+          restSessions: weeklyTotal[i].sessions - week.sessions,
+          restCompleted: weeklyTotal[i].completed - week.completed,
+        })),
+      });
+      if (dimension === 'session_device_type') {
+        const key = String(value).toLowerCase();
+        if (key === 'mobile' || key === 'desktop') {
+          devices[key] = {
+            sessions: entry.totals.sessions,
+            completed: entry.totals.completed,
+            bounces: entry.totals.bouncesKnown ? entry.totals.bounces : null,
+            avgSeconds: entry.totals.secondsKnown && entry.totals.sessions ? entry.totals.secondsWeighted / entry.totals.sessions : null,
+          };
+        }
+      }
+    }
+  }
+
+  // Where a stage drop is concentrated: device and referrer splits, both windows.
+  const stageSplits = {};
+  if (baseline) {
+    for (const dimension of ['session_device_type', 'referrer_source']) {
+      if (inconsistentDimensions.includes(dimension)) continue;
+      const split = new Map();
+      for (const row of rows) {
+        if (row.dimension !== dimension) continue;
+        const bucket = inCurrent(row) ? 'current' : inBaseline(row) ? 'baseline' : null;
+        if (!bucket) continue;
+        if (!split.has(row.dimension_value)) split.set(row.dimension_value, { current: emptyTotals(), baseline: emptyTotals() });
+        addRow(split.get(row.dimension_value)[bucket], row);
+      }
+      stageSplits[dimension] = split;
+    }
+  }
+
+  return {
+    status: 'ok',
+    window: {
+      currentStart: isoDay(currentStart), currentEnd: isoDay(latest + DAY), windowDays: CURRENT_DAYS,
+      baselineStart: isoDay(baselineStart), baselineEnd: isoDay(currentStart), baselineDays: BASELINE_DAYS,
+      changeSince: new Date(currentStart).toISOString(),
+    },
+    total: { sessions: current.sessions, completed: current.completed },
+    current: { sessions: current.sessions, cart: current.cart, checkout: current.checkout, completed: current.completed },
+    baseline: baseline ? { sessions: baseline.sessions, cart: baseline.cart, checkout: baseline.checkout, completed: baseline.completed } : null,
+    segments,
+    devices,
+    stageSplits,
+    inconsistentDimensions,
+  };
+}
+
+const STAGE_FIELDS = { add_to_cart: ['sessions', 'cart'], reach_checkout: ['cart', 'checkout'], complete_checkout: ['checkout', 'completed'] };
+
+/** Pure: where a stage drop is concentrated (largest share of the shortfall). */
+function concentrationFor(stageKey, stageSplits) {
+  const [fromKey, toKey] = STAGE_FIELDS[stageKey] || [];
+  if (!fromKey) return null;
+  const map = { sessions: 'sessions', cart: 'cart', checkout: 'checkout', completed: 'completed' };
+  let best = null;
+  let shortfall = 0;
+  for (const [dimension, split] of Object.entries(stageSplits || {})) {
+    let dimensionShortfall = 0;
+    const parts = [];
+    for (const [value, { current, baseline }] of split) {
+      const curFrom = current[map[fromKey]]; const curTo = current[map[toKey]];
+      const baseFrom = baseline[map[fromKey]]; const baseTo = baseline[map[toKey]];
+      if (curFrom < 100 || baseFrom < 100 || curTo > curFrom || baseTo > baseFrom) continue;
+      const contribution = curFrom * (baseTo / baseFrom - curTo / curFrom);
+      dimensionShortfall += Math.max(0, contribution);
+      parts.push({ dimension, value, contribution, currentRate: curTo / curFrom, baselineRate: baseTo / baseFrom, currentDenominator: curFrom });
+    }
+    for (const part of parts) {
+      if (part.contribution <= 0 || dimensionShortfall <= 0) continue;
+      const share = part.contribution / dimensionShortfall;
+      if (share >= 0.5 && (!best || share > best.share)) { best = { ...part, share }; shortfall = dimensionShortfall; }
+    }
+  }
+  return best && shortfall > 0 ? best : null;
+}
+
+async function loadSnapshotRows(prisma, storeId, now) {
+  if (!modelReady(prisma, 'funnel_daily_snapshots')) return null;
+  return prisma.funnel_daily_snapshots.findMany({
+    where: { store_id: storeId, day: { gte: new Date(dayMs(now) - (CURRENT_DAYS + BASELINE_DAYS + SNAPSHOT_MAX_AGE_DAYS + 2) * DAY) } },
+    select: { day: true, dimension: true, dimension_value: true, sessions: true, cart_sessions: true,
+      checkout_sessions: true, completed_sessions: true, bounces: true, avg_session_seconds: true },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Web Pixel evidence (pure aggregation over normalized event rows)
+// ---------------------------------------------------------------------------
+
+function quantile(sorted, q) {
+  if (!sorted.length) return null;
+  const position = (sorted.length - 1) * q;
+  const lower = Math.floor(position);
+  const upper = Math.ceil(position);
+  return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
+}
+
+function topCounts(map, limit, key = 'label') {
+  return [...map.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+    .slice(0, limit).map(([label, count]) => ({ [key]: label, count }));
+}
+
+/**
+ * Pure: builds checkout, shipping, payment and search evidence from pixel
+ * events. Checkouts younger than CHECKOUT_SETTLE_MS are left out so an
+ * in-progress checkout is never counted as abandoned.
+ */
+function buildPixelEvidence(events, now) {
+  const checkouts = new Map();
+  const searchesByVisitor = new Map();
+  const purchasesByVisitor = new Map();
+  const zeroQueries = new Map();
+  let searchesTotal = 0;
+  let searchesZero = 0;
+  const checkout = (hash) => {
+    if (!checkouts.has(hash)) checkouts.set(hash, { first: Infinity, completed: false, alert: false, paymentAlert: false,
+      reachedShipping: false, paymentSubmitted: false, shipping: null, subtotal: null, steps: new Set(), alerts: [], extensionErrors: [] });
+    return checkouts.get(hash);
+  };
+  for (const event of events) {
+    const payload = event.payload && typeof event.payload === 'object' ? event.payload : {};
+    const at = new Date(event.created_at).getTime();
+    if (event.event_type === 'SEARCH_SUBMITTED') {
+      if (!Number.isInteger(payload.search_results)) continue;
+      searchesTotal += 1;
+      const zero = payload.search_results === 0;
+      if (zero) {
+        searchesZero += 1;
+        if (payload.search_query) zeroQueries.set(payload.search_query, (zeroQueries.get(payload.search_query) || 0) + 1);
+      }
+      if (event.anonymous_id) {
+        const visitor = searchesByVisitor.get(event.anonymous_id) || { first: Infinity, anyResults: false };
+        visitor.first = Math.min(visitor.first, at);
+        if (!zero) visitor.anyResults = true;
+        searchesByVisitor.set(event.anonymous_id, visitor);
+      }
+      continue;
+    }
+    if (event.event_type === 'PURCHASE_COMPLETED' && event.anonymous_id) {
+      const list = purchasesByVisitor.get(event.anonymous_id) || [];
+      list.push(at);
+      purchasesByVisitor.set(event.anonymous_id, list);
+    }
+    const hash = payload.checkout_token_hash;
+    if (!hash) continue;
+    const record = checkout(hash);
+    record.first = Math.min(record.first, at);
+    if (Number.isFinite(payload.shipping)) record.shipping = payload.shipping;
+    if (Number.isFinite(payload.subtotal) && payload.subtotal > 0) record.subtotal = payload.subtotal;
+    switch (event.event_type) {
+      case 'PURCHASE_COMPLETED': record.completed = true; break;
+      case 'CHECKOUT_STEP':
+        if (payload.step) record.steps.add(payload.step);
+        if (payload.step === 'shipping') record.reachedShipping = true;
+        break;
+      case 'PAYMENT_INFO_SUBMITTED': record.paymentSubmitted = true; record.reachedShipping = true; break;
+      case 'CHECKOUT_ALERT': {
+        record.alert = true;
+        const label = payload.alert_message || payload.alert_type || 'Unlabelled alert';
+        record.alerts.push(label);
+        if (/payment/i.test(`${payload.alert_type || ''} ${payload.alert_target || ''}`)) record.paymentAlert = true;
+        break;
+      }
+      case 'CHECKOUT_EXTENSION_ERROR':
+        record.alert = true;
+        record.extensionErrors.push(payload.extension_app || payload.extension_name || 'Unknown extension');
+        break;
+      default: break;
+    }
+  }
+
+  const settled = [...checkouts.values()].filter((record) => Number.isFinite(record.first) && now.getTime() - record.first >= CHECKOUT_SETTLE_MS);
+  const alertCounts = new Map();
+  const extensionCounts = new Map();
+  const result = {
+    checkoutsObserved: settled.length,
+    checkouts: { withAlert: 0, withAlertCompleted: 0, withoutAlert: 0, withoutAlertCompleted: 0 },
+    payment: { withPaymentAlert: 0, withPaymentAlertCompleted: 0, withoutPaymentAlert: 0, withoutPaymentAlertCompleted: 0 },
+    steps: { started: settled.length, contact: 0, address: 0, shipping: 0, payment: 0, completed: 0 },
+  };
+  const shippingShares = [];
+  for (const record of settled) {
+    if (record.alert) {
+      result.checkouts.withAlert += 1;
+      if (record.completed) result.checkouts.withAlertCompleted += 1;
+      new Set(record.alerts).forEach((label) => alertCounts.set(label, (alertCounts.get(label) || 0) + 1));
+      new Set(record.extensionErrors).forEach((label) => extensionCounts.set(label, (extensionCounts.get(label) || 0) + 1));
+    } else {
+      result.checkouts.withoutAlert += 1;
+      if (record.completed) result.checkouts.withoutAlertCompleted += 1;
+    }
+    if (record.paymentSubmitted || record.completed) {
+      if (record.paymentAlert) {
+        result.payment.withPaymentAlert += 1;
+        if (record.completed) result.payment.withPaymentAlertCompleted += 1;
+      } else {
+        result.payment.withoutPaymentAlert += 1;
+        if (record.completed) result.payment.withoutPaymentAlertCompleted += 1;
+      }
+    }
+    ['contact', 'address', 'shipping'].forEach((step) => { if (record.steps.has(step) || record.paymentSubmitted || record.completed) result.steps[step] += 1; });
+    if (record.paymentSubmitted || record.completed) result.steps.payment += 1;
+    if (record.completed) result.steps.completed += 1;
+    if ((record.reachedShipping || record.completed) && Number.isFinite(record.shipping) && Number.isFinite(record.subtotal) && record.subtotal > 0) {
+      shippingShares.push({ share: record.shipping / record.subtotal, completed: record.completed });
+    }
+  }
+  result.topAlerts = topCounts(alertCounts, 5);
+  result.topExtensionErrors = topCounts(extensionCounts, 5);
+
+  const sortedShares = shippingShares.map((item) => item.share).sort((a, b) => a - b);
+  const p75 = quantile(sortedShares, 0.75);
+  if (p75 !== null) {
+    const threshold = p75 > 0 ? p75 : 0;
+    const high = { completed: 0, abandoned: 0 };
+    const low = { completed: 0, abandoned: 0 };
+    for (const item of shippingShares) {
+      const group = item.share > threshold ? high : low;
+      if (item.completed) group.completed += 1; else group.abandoned += 1;
+    }
+    result.shipping = { thresholdShare: threshold, high, low, checkoutsWithShipping: shippingShares.length };
+  }
+
+  result.searches = { total: searchesTotal, zeroResult: searchesZero };
+  result.topZeroResultQueries = topCounts(new Map([...zeroQueries].filter(([, count]) => count >= 2)), 10, 'query');
+  const visitors = { zeroResult: 0, zeroResultPurchased: 0, withResults: 0, withResultsPurchased: 0 };
+  for (const [visitorId, visitor] of searchesByVisitor) {
+    if (now.getTime() - visitor.first < PURCHASE_FOLLOW_MS) continue;
+    const purchased = (purchasesByVisitor.get(visitorId) || []).some((at) => at >= visitor.first && at - visitor.first <= PURCHASE_FOLLOW_MS);
+    if (visitor.anyResults) { visitors.withResults += 1; if (purchased) visitors.withResultsPurchased += 1; }
+    else { visitors.zeroResult += 1; if (purchased) visitors.zeroResultPurchased += 1; }
+  }
+  result.visitors = visitors;
+  return result;
+}
+
+const PIXEL_EVENT_TYPES_FOR_FUNNEL = ['CHECKOUT_STARTED', 'CHECKOUT_STEP', 'PAYMENT_INFO_SUBMITTED', 'PURCHASE_COMPLETED',
+  'CHECKOUT_ALERT', 'CHECKOUT_EXTENSION_ERROR', 'SEARCH_SUBMITTED'];
+
+async function loadPixelEvidence(prisma, storeId, now) {
+  if (!modelReady(prisma, 'store_pixel_connections') || !modelReady(prisma, 'events')) return { status: 'unavailable' };
+  const connection = await prisma.store_pixel_connections.findUnique({
+    where: { store_id: storeId }, select: { status: true, last_event_at: true, enabled_at: true },
+  }).catch(() => null);
+  if (!connection || !connection.last_event_at) return { status: 'not_installed' };
+  if (now.getTime() - new Date(connection.last_event_at).getTime() > PIXEL_MAX_SILENCE_MS) return { status: 'silent' };
+  const since = new Date(now.getTime() - CURRENT_DAYS * DAY);
+  const events = await prisma.events.findMany({
+    where: { store_id: storeId, source: PIXEL_SOURCE, created_at: { gte: since }, event_type: { in: PIXEL_EVENT_TYPES_FOR_FUNNEL } },
+    select: { anonymous_id: true, event_type: true, payload: true, created_at: true },
+    orderBy: { created_at: 'asc' },
+    take: PIXEL_ROW_CAP + 1,
+  });
+  if (events.length > PIXEL_ROW_CAP) return { status: 'too_many_events' };
+  const enabledAt = connection.enabled_at ? new Date(connection.enabled_at).getTime() : null;
+  const windowDays = enabledAt && enabledAt > since.getTime()
+    ? Math.max(1, Math.round((now.getTime() - enabledAt) / DAY)) : CURRENT_DAYS;
+  return {
+    status: 'ok',
+    window: { currentStart: (enabledAt && enabledAt > since.getTime() ? new Date(enabledAt) : since).toISOString(), currentEnd: now.toISOString(), windowDays },
+    ...buildPixelEvidence(events, now),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Admin record evidence
+// ---------------------------------------------------------------------------
+
+async function loadAverageOrderValue(prisma, storeId, now) {
+  if (!modelReady(prisma, 'orders')) return null;
+  const orders = await prisma.orders.findMany({
+    where: { store_id: storeId, ordered_at: { gte: new Date(now.getTime() - CURRENT_DAYS * DAY), lt: now } },
+    select: { total: true, refunded_total: true, currency: true, recovery_status: true, test_flag: true, cancel_reason: true },
+  });
+  const live = orders.filter((order) => order.test_flag !== true && !order.cancel_reason &&
+    !EXCLUDED_ORDER_STATUSES.has(String(order.recovery_status || '').toLowerCase()) && Number.isFinite(num(order.total)));
+  const currencies = [...new Set(live.map((order) => order.currency).filter(Boolean))];
+  if (live.length < MIN_AOV_ORDERS || currencies.length !== 1) return null;
+  const sum = live.reduce((acc, order) => acc + Math.max(0, num(order.total) - (Number.isFinite(num(order.refunded_total)) ? num(order.refunded_total) : 0)), 0);
+  return { value: sum / live.length, currency: currencies[0], ordersCount: live.length };
+}
+
+async function loadPaymentEvidence(prisma, storeId, now) {
+  if (!modelReady(prisma, 'order_transactions')) return null;
+  const rows = await prisma.order_transactions.findMany({
+    where: { store_id: storeId, kind: { in: ['SALE', 'AUTHORIZATION'] }, processed_at: { gte: new Date(now.getTime() - CURRENT_DAYS * DAY) } },
+    select: { external_order_id: true, status: true, gateway: true, error_code: true },
+  });
+  if (!rows.length) return null;
+  const byOrder = new Map();
+  const gateways = new Map();
+  const codes = new Map();
+  let failedAttempts = 0;
+  for (const row of rows) {
+    const state = byOrder.get(row.external_order_id) || { success: false, failure: false };
+    const status = String(row.status || '').toUpperCase();
+    if (status === 'SUCCESS') state.success = true;
+    if (status === 'FAILURE' || status === 'ERROR') {
+      state.failure = true;
+      failedAttempts += 1;
+      const gateway = row.gateway || 'unknown gateway';
+      gateways.set(gateway, (gateways.get(gateway) || 0) + 1);
+      if (row.error_code) codes.set(row.error_code, (codes.get(row.error_code) || 0) + 1);
+    }
+    byOrder.set(row.external_order_id, state);
+  }
+  const attempted = [...byOrder.values()];
+  return {
+    ordersWithPaymentAttempt: attempted.length,
+    ordersWithFailure: attempted.filter((state) => state.failure).length,
+    failedAttempts,
+    topGateways: topCounts(gateways, 5),
+    topErrorCodes: topCounts(codes, 5),
+  };
+}
+
+async function loadOutOfStockCheckouts(prisma, storeId, now, outOfStockVariantIds) {
+  if (!outOfStockVariantIds || !outOfStockVariantIds.size || !modelReady(prisma, 'abandoned_carts') || !modelReady(prisma, 'abandoned_cart_items')) return null;
+  const carts = await prisma.abandoned_carts.findMany({
+    where: { store_id: storeId, abandoned_at: { gte: new Date(now.getTime() - 30 * DAY) }, source_resource: 'abandonedCheckouts',
+      source_state: 'available', recovered_at: null, completed_at: null },
+    select: { id: true, cart_value: true, currency: true },
+  });
+  if (!carts.length) return null;
+  const items = [];
+  for (let i = 0; i < carts.length; i += 5000) {
+    items.push(...await prisma.abandoned_cart_items.findMany({
+      where: { abandoned_cart_id: { in: carts.slice(i, i + 5000).map((cart) => cart.id) } },
+      select: { abandoned_cart_id: true, external_variant_id: true, product_name: true },
+    }));
+  }
+  const affectedCarts = new Set();
+  const productCounts = new Map();
+  for (const item of items) {
+    if (!item.external_variant_id || !outOfStockVariantIds.has(String(item.external_variant_id))) continue;
+    affectedCarts.add(item.abandoned_cart_id);
+    const key = `${item.abandoned_cart_id}|${item.product_name}`;
+    if (!productCounts.has(key)) productCounts.set(key, item.product_name);
+  }
+  const perProduct = new Map();
+  for (const name of productCounts.values()) perProduct.set(name, (perProduct.get(name) || 0) + 1);
+  const cartRows = carts.filter((cart) => affectedCarts.has(cart.id));
+  const currencies = [...new Set(cartRows.map((cart) => cart.currency).filter(Boolean))];
+  const value = currencies.length === 1 ? cartRows.reduce((acc, cart) => acc + Math.max(0, num(cart.cart_value) || 0), 0) : null;
+  return {
+    checkouts: affectedCarts.size,
+    value,
+    currency: currencies.length === 1 ? currencies[0] : null,
+    products: [...perProduct.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, checkouts]) => ({ name: String(name).slice(0, 120), checkouts })),
+  };
+}
+
+async function loadStoreChanges(prisma, storeId, since) {
+  if (!modelReady(prisma, 'commerce_resource_records')) return [];
+  const themes = await prisma.commerce_resource_records.findMany({
+    where: { store_id: storeId, resource_id: 'themes', active: true },
+    select: { payload: true },
+    take: 50,
+  }).catch(() => []);
+  const changes = [];
+  for (const { payload } of themes) {
+    if (!payload || String(payload.role || '').toUpperCase() !== 'MAIN') continue;
+    const updated = Date.parse(payload.updatedAt);
+    if (Number.isFinite(updated) && updated >= Date.parse(since)) {
+      changes.push({ kind: 'theme', label: `Live theme "${String(payload.name || 'theme').slice(0, 60)}" was edited or published`, at: new Date(updated).toISOString() });
+    }
+  }
+  return changes;
+}
+
+// ---------------------------------------------------------------------------
+// Orchestration
+// ---------------------------------------------------------------------------
+
+async function loadDisabledTypes(prisma) {
+  if (!modelReady(prisma, 'detector_accuracy')) return new Set();
+  const rows = await prisma.detector_accuracy.findMany({ where: { status: 'auto_disabled' }, select: { finding_type: true } }).catch(() => []);
+  return new Set(rows.map((row) => row.finding_type).filter((type) => STATISTICAL_FUNNEL_TYPES.includes(type)));
+}
+
+function isFresh(row, now, maxAgeMs) {
+  if (!row || row.status !== 'ok' || !row.last_succeeded_at) return false;
+  return now.getTime() - new Date(row.last_succeeded_at).getTime() <= maxAgeMs;
+}
+
+/**
+ * Evaluate all funnel detectors for one store.
+ * @returns {{ findings: object[], diagnostics: object[], evidence: object }}
+ */
+async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), domainByKey = new Map(), outOfStockVariantIds = null, disabledTypes = null }) {
+  const findings = [];
+  const diagnostics = [];
+  const observedAt = now.toISOString();
+  const disabled = disabledTypes || await loadDisabledTypes(prisma);
+  const push = (items) => {
+    for (const item of [].concat(items || [])) {
+      if (!item) continue;
+      if (disabled.has(item.type)) { diagnostics.push({ storeId: store.id, status: 'detector_auto_disabled', finding_type: item.type }); continue; }
+      findings.push(item);
+    }
+  };
+  const ordersFresh = isFresh(domainByKey.get('orders'), now, SNAPSHOT_SYNC_MAX_AGE_MS);
+  const aov = ordersFresh ? await loadAverageOrderValue(prisma, store.id, now) : null;
+  const evidence = { aov, snapshots: null, pixel: null };
+
+  // ShopifyQL sessions
+  if (isFresh(domainByKey.get('analytics.reports'), now, SNAPSHOT_SYNC_MAX_AGE_MS)) {
+    const rows = await loadSnapshotRows(prisma, store.id, now);
+    const snap = rows ? buildSnapshotEvidence(rows, now) : { status: 'unavailable' };
+    evidence.snapshots = { status: snap.status, window: snap.window || null, current: snap.current || null, baseline: snap.baseline || null };
+    if (snap.status === 'ok') {
+      push(detectSegmentConversionGaps({ scope, total: snap.total, segments: snap.segments, window: snap.window, aov, observedAt }));
+      const changes = snap.baseline ? await loadStoreChanges(prisma, store.id, snap.window.changeSince) : [];
+      const drops = snap.baseline ? detectStageRateDrops({ scope, current: snap.current, baseline: snap.baseline, window: snap.window, aov, changes, observedAt }) : [];
+      for (const drop of drops) {
+        const concentration = concentrationFor(drop.evidence.stage, snap.stageSplits);
+        if (concentration) {
+          drop.evidence.concentratedIn = { dimension: concentration.dimension, value: String(concentration.value).slice(0, 100),
+            sharePct: Math.round(concentration.share * 100), currentRatePct: Number((concentration.currentRate * 100).toFixed(2)),
+            baselineRatePct: Number((concentration.baselineRate * 100).toFixed(2)) };
+          drop.description += ` Most of the change (${Math.round(concentration.share * 100)}%) is in ${concentration.dimension === 'session_device_type' ? `${String(concentration.value).toLowerCase()} sessions` : `sessions from ${concentration.value}`}: ${(concentration.currentRate * 100).toFixed(1)}% now against ${(concentration.baselineRate * 100).toFixed(1)}% before.`;
+        }
+      }
+      push(drops);
+      if (snap.devices.mobile && snap.devices.desktop && snap.devices.mobile.bounces !== null && snap.devices.desktop.bounces !== null) {
+        push(detectMobileEngagementGap({ scope, mobile: snap.devices.mobile, desktop: snap.devices.desktop, window: snap.window, aov, observedAt }));
+      }
+      if (snap.inconsistentDimensions.length) diagnostics.push({ storeId: store.id, status: 'funnel_split_incomplete', dimensions: snap.inconsistentDimensions });
+    } else diagnostics.push({ storeId: store.id, status: `funnel_snapshots_${snap.status}` });
+  }
+
+  // Web Pixel
+  const pixel = await loadPixelEvidence(prisma, store.id, now);
+  evidence.pixel = { status: pixel.status, window: pixel.window || null, checkoutsObserved: pixel.checkoutsObserved ?? null, steps: pixel.steps || null };
+  if (pixel.status === 'ok') {
+    if (pixel.shipping) push(detectShippingCostShock({ scope, ...pixel.shipping, window: pixel.window, aov, observedAt }));
+    push(detectCheckoutErrors({ scope, checkouts: pixel.checkouts, topAlerts: pixel.topAlerts, topExtensionErrors: pixel.topExtensionErrors, window: pixel.window, aov, observedAt }));
+    push(detectZeroResultSearches({ scope, searches: pixel.searches, visitors: pixel.visitors, topQueries: pixel.topZeroResultQueries, window: pixel.window, aov, observedAt }));
+  } else if (['silent', 'too_many_events'].includes(pixel.status)) diagnostics.push({ storeId: store.id, status: `pixel_${pixel.status}` });
+
+  // Payment attempts (Admin) plus the pixel payment step when available
+  const transactionsFresh = isFresh(domainByKey.get('transactions'), now, SNAPSHOT_SYNC_MAX_AGE_MS);
+  const payments = transactionsFresh ? await loadPaymentEvidence(prisma, store.id, now) : null;
+  if (payments || pixel.status === 'ok') {
+    push(detectPaymentFailures({ scope, transactions: payments, pixel: pixel.status === 'ok' ? pixel.payment : null,
+      window: { currentStart: isoDay(now.getTime() - CURRENT_DAYS * DAY), currentEnd: isoDay(now.getTime()), windowDays: CURRENT_DAYS }, aov, observedAt }));
+  }
+
+  // Out-of-stock items inside open abandoned checkouts
+  if (outOfStockVariantIds && outOfStockVariantIds.size) {
+    const oos = await loadOutOfStockCheckouts(prisma, store.id, now, outOfStockVariantIds);
+    if (oos) {
+      push(detectOutOfStockInAbandonedCheckouts({ scope, ...oos,
+        window: { currentStart: isoDay(now.getTime() - 30 * DAY), currentEnd: isoDay(now.getTime()), windowDays: 30 }, observedAt }));
+    }
+  }
+
+  return { findings, diagnostics, evidence };
+}
+
+module.exports = {
+  CURRENT_DAYS,
+  BASELINE_DAYS,
+  buildSnapshotEvidence,
+  buildPixelEvidence,
+  concentrationFor,
+  loadPixelEvidence,
+  loadAverageOrderValue,
+  loadPaymentEvidence,
+  loadOutOfStockCheckouts,
+  loadDisabledTypes,
+  evaluateFunnelFindings,
+  FUNNEL_TYPES,
+};

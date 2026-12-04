@@ -37,6 +37,9 @@ const DOMAINS = Object.freeze([...new Set([
   'store_domains',
   'webhooks',
   'pixel_events',
+  // ShopifyQL sessions funnel (funnelSnapshotService). Needs read_reports and
+  // Shopify's Level 2 protected customer data approval.
+  'analytics.reports',
 ])]);
 
 function defaultDb() {

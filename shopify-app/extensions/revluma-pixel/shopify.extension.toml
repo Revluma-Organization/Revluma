@@ -1,0 +1,29 @@
+api_version = "2026-10"
+type = "web_pixel_extension"
+name = "Revluma analytics pixel"
+handle = "revluma-pixel"
+runtime_context = "strict"
+
+# Runs only when the shopper allows analytics (or where the store's privacy
+# settings do not require consent). No marketing or sale-of-data use.
+[customer_privacy]
+analytics = true
+marketing = false
+preferences = false
+sale_of_data = "disabled"
+
+# Written by the Revluma backend with webPixelCreate; never edited by hand.
+[settings]
+type = "object"
+
+[settings.fields.trackingKey]
+name = "Tracking key"
+description = "Signed store key issued by Revluma."
+type = "single_line_text_field"
+validations = [{ name = "min", value = "10" }, { name = "max", value = "300" }]
+
+[settings.fields.endpoint]
+name = "Collect endpoint"
+description = "Revluma collect URL."
+type = "single_line_text_field"
+validations = [{ name = "min", value = "10" }, { name = "max", value = "300" }]

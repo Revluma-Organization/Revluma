@@ -1527,6 +1527,7 @@ exports.refreshIntelligenceFindings = async (req, res, next) => {
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
     const { evaluateOrganizationFindings } = require('../services/intelligenceFindingsAggregator');
     const { persistVerifiedFindings } = require('../services/intelligenceFindingsRepository');
+    await require('../services/funnelSnapshotService').refreshOrganizationFunnels(prisma, org.id).catch(() => null);
     const evaluated = await evaluateOrganizationFindings(prisma, org.id);
     const persisted = await persistVerifiedFindings(prisma, org.id, evaluated.findings);
     return res.status(200).json({ success: true, data: {
@@ -1551,7 +1552,11 @@ exports.getIntelligenceFinding = async (req, res, next) => {
     const ownedStore = await prisma.stores.findFirst({ where: { id: finding.store_id, organization_id: org.id }, select: { id: true } });
     if (!ownedStore) return res.status(404).json({ success: false, error: { code: 'FINDING_NOT_FOUND' } });
     let resource = null;
-    const syncDomain = finding.type === 'refund_increase' ? 'refunds'
+    const { FUNNEL_TYPE_SET, RESOURCE: FUNNEL_RESOURCE } = require('../services/funnelFindingContract');
+    const funnelResource = FUNNEL_TYPE_SET.has(finding.type) ? (FUNNEL_RESOURCE[finding.type] ?? null) : undefined;
+    const syncDomain = funnelResource !== undefined
+      ? (funnelResource === 'analytics.reports' ? 'analytics.reports' : funnelResource === 'abandoned-checkouts' ? 'abandoned_checkouts' : null)
+      : finding.type === 'refund_increase' ? 'refunds'
       : finding.type === 'storefront_domain_unconfigured' ? 'store_domains'
       : finding.type === 'abandoned_checkouts_open' ? 'abandoned_checkouts'
       : finding.type === 'inventory_stockouts' ? 'inventory'
@@ -1566,7 +1571,8 @@ exports.getIntelligenceFinding = async (req, res, next) => {
       const age = sync?.last_succeeded_at ? Date.now() - new Date(sync.last_succeeded_at).getTime() : Number.POSITIVE_INFINITY;
       resource = {
         availability: sync?.status === 'ok' && sync.last_succeeded_at ? 'available' : 'retrieval_failed',
-        freshness: age > 3600_000 ? 'stale' : 'fresh',
+        // ShopifyQL sessions refresh every 6 hours and report whole days.
+        freshness: age > (syncDomain === 'analytics.reports' ? 30 * 3600_000 : 3600_000) ? 'stale' : 'fresh',
         reason: sync?.status === 'ok' ? null : 'The latest source synchronization does not support a current claim.',
       };
     }

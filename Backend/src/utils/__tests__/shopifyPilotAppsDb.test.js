@@ -119,11 +119,20 @@ async function call(handler, { params = {}, body = {} } = {}) {
   delete process.env.SHOPIFY_PILOT_APPS;
   assert.strictEqual(apps.shopifyAppForShop(SHOP_A).apiKey, KEY_A);
 
-  // 6. Pilot install links always carry every baseline scope, read-only.
+  // 6. Pilot install links always carry every baseline scope, read-only except
+  //    write_pixels (the Revluma analytics pixel), which passes when configured.
   process.env.SHOPIFY_SCOPES = 'write_discounts';
   const pilotScopes = new URL(buildInstallUrl({ shop: SHOP_B, state: 's' })).searchParams.get('scope').split(',');
   for (const scope of REQUIRED_BASELINE_SCOPES) assert.ok(pilotScopes.includes(scope), `pilot requests ${scope}`);
   assert.ok(pilotScopes.every((scope) => scope.startsWith('read_')));
+  process.env.SHOPIFY_SCOPES = 'write_discounts,write_pixels,read_customer_events';
+  const pixelScopes = new URL(buildInstallUrl({ shop: SHOP_B, state: 's' })).searchParams.get('scope').split(',');
+  assert.ok(pixelScopes.includes('write_pixels') && pixelScopes.includes('read_customer_events'), 'pilot may request the pixel scope');
+  assert.ok(!pixelScopes.includes('write_discounts'), 'other write scopes stay refused');
+  assert.ok(pixelScopes.every((scope) => scope.startsWith('read_') || scope === 'write_pixels'));
+  assert.throws(() => buildInstallUrl({ shop: SHOP_B, state: 's', scopePlan: { added: ['write_products'] } }), { code: 'SHOPIFY_REAUTH_SCOPE_REFUSED' });
+  assert.doesNotThrow(() => buildInstallUrl({ shop: SHOP_B, state: 's', scopePlan: { added: ['write_pixels', 'read_customer_events'] } }));
+  process.env.SHOPIFY_SCOPES = 'write_discounts';
   assert.strictEqual(new URL(buildInstallUrl({ shop: SHOP_B, state: 's' })).searchParams.get('client_id'), KEY_B);
   const mainScopes = new URL(buildInstallUrl({ shop: 'other.myshopify.com', state: 's' })).searchParams.get('scope').split(',');
   assert.ok(mainScopes.includes('write_discounts') && !mainScopes.includes('read_checkouts'), 'main app scopes unchanged');

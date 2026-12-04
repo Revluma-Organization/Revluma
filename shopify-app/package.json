@@ -1,0 +1,14 @@
+{
+  "name": "revluma-shopify-app",
+  "private": true,
+  "version": "1.0.0",
+  "license": "UNLICENSED",
+  "workspaces": ["extensions/*"],
+  "scripts": {
+    "deploy": "shopify app deploy",
+    "test": "node --test extensions/revluma-pixel/test/collector.test.js"
+  },
+  "devDependencies": {
+    "@shopify/cli": "^3.70.0"
+  }
+}

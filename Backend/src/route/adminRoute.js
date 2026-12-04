@@ -10,6 +10,7 @@ const adminSchemaDriftController = require('../controller/adminSchemaDriftContro
 const adminReconciliationController = require('../controller/adminReconciliationController');
 const adminShopifyPilotAppsController = require('../controller/adminShopifyPilotAppsController');
 const adminMerchantsController = require('../controller/adminMerchantsController');
+const adminDetectorAccuracyController = require('../controller/adminDetectorAccuracyController');
 const { requireAdminKey, requireRootAdmin, requireAdminScope } = require('../middlewares/adminAuth');
 const { adminLimiter } = require('../middlewares/rateLimiter');
 
@@ -23,6 +24,7 @@ router.use('/shopify-pilot-apps', requireRootAdmin);
 // Merchant visibility shows people's names and emails and can open a view of
 // their dashboard, so it is root-only as well.
 router.use('/merchants', requireRootAdmin);
+router.use('/detector-accuracy', requireRootAdmin);
 router.use('/support-sessions', requireRootAdmin);
 // Everything else here is read-only diagnostics.
 router.use('/shopify', requireAdminScope('read'));
@@ -35,6 +37,8 @@ router.delete('/shopify-pilot-apps/:shop', adminShopifyPilotAppsController.revok
 
 // ─── Merchant visibility (is Revluma working for each live store?) ─────────
 
+router.get('/detector-accuracy', adminDetectorAccuracyController.list);
+router.put('/detector-accuracy/:type', adminDetectorAccuracyController.setStatus);
 router.get('/merchants', adminMerchantsController.listMerchants);
 router.get('/merchants/:organizationId', adminMerchantsController.getMerchant);
 router.get('/merchants/:organizationId/activity', adminMerchantsController.getMerchantActivity);

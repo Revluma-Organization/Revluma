@@ -72,6 +72,9 @@ function freshDb() {
     coupons: [{ id: 'cpn-a1', store_id: 'store-a' }],
     feature_jobs: [{ id: 'fj-a1', store_id: 'store-a' }],
     intelligence_findings: [{ id: 'find-a1', store_id: 'store-a' }],
+    finding_feedback: [{ id: 'ff-a1', store_id: 'store-a' }],
+    funnel_daily_snapshots: [{ id: 'fds-a1', store_id: 'store-a' }],
+    store_pixel_connections: [{ store_id: 'store-a' }],
     intelligence_order_coverage: [{ store_id: 'store-a' }],
     order_checkout_reconciliation_cases: [{ id: 'ocr-a1', store_id: 'store-a' }],
     order_cancellation_tombstones: [{ store_id: 'store-a' }],
@@ -231,6 +234,9 @@ function makePrisma(state) {
     coupons: storeScoped('coupons'),
     feature_jobs: storeScoped('feature_jobs'),
     intelligence_findings: storeScoped('intelligence_findings'),
+    finding_feedback: storeScoped('finding_feedback'),
+    funnel_daily_snapshots: storeScoped('funnel_daily_snapshots'),
+    store_pixel_connections: storeScoped('store_pixel_connections'),
     intelligence_order_coverage: storeScoped('intelligence_order_coverage'),
     order_checkout_reconciliation_cases: storeScoped('order_checkout_reconciliation_cases'),
     order_cancellation_tombstones: storeScoped('order_cancellation_tombstones'),
@@ -341,7 +347,7 @@ test('shop/redact erases store-scoped data in FK-safe order and redacts the stor
     payload: { shop_id: 123, shop_domain: STORE_A.shop_domain },
   });
   assert.equal(result.action, 'privacy_shop_redacted');
-  for (const table of ['orders', 'order_items', 'customers', 'products', 'sequences', 'sequence_sends', 'abandoned_carts', 'events', 'intelligence_findings', 'store_settings']) {
+  for (const table of ['orders', 'order_items', 'customers', 'products', 'sequences', 'sequence_sends', 'abandoned_carts', 'events', 'intelligence_findings', 'finding_feedback', 'funnel_daily_snapshots', 'store_pixel_connections', 'store_settings']) {
     assert.equal(db[table].some((row) => row.store_id === 'store-a'), false, `${table} must be erased`);
   }
   assert.equal(db.abandoned_cart_items.length, 0);

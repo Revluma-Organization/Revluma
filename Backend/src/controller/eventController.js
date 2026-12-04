@@ -7,6 +7,9 @@ const ALLOWED_EVENT_TYPES = new Set([
   'CHECKOUT_STARTED', 'CHECKOUT_STEP', 'PURCHASE_COMPLETED', 'CUSTOMER_CREATED',
   'TEXT_COPIED', 'COUPON_REJECTED', 'TAB_SWITCH', 'EXIT_INTENT',
   'FAILED_PAYMENT', 'FIELD_FOCUS', 'FIELD_BLUR',
+  // Shopify Web Pixel standard events (see services/pixelEventNormalizer.js).
+  'COLLECTION_VIEW', 'SEARCH_SUBMITTED', 'CART_VIEW', 'PAYMENT_INFO_SUBMITTED',
+  'CHECKOUT_ALERT', 'CHECKOUT_EXTENSION_ERROR',
 ]);
 
 function getTrackingSecret() {
@@ -232,3 +235,5 @@ exports.ingestBatch = async (req, res, next) => {
 };
 
 exports.createStoreTrackingKey = createStoreTrackingKey;
+exports.resolveStoreId = resolveStoreId;
+exports.ALLOWED_EVENT_TYPES = ALLOWED_EVENT_TYPES;

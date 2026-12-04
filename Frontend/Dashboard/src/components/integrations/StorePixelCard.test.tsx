@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { api, ApiError } from "@/lib/api";
+import { StorePixelCard } from "./StorePixelCard";
+import { FindingFeedback } from "../command-center/FindingFeedback";
+
+const pixel = (overrides: Record<string, unknown> = {}) => ({
+  ok: true, status: 200,
+  data: { success: true, data: { state: "not_installed", missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null, ...overrides } },
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("StorePixelCard", () => {
+  it("adds the pixel for the store and shows the waiting state", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel() as never);
+    const post = vi.spyOn(api, "post").mockResolvedValue(pixel({ state: "awaiting_events" }) as never);
+    render(<StorePixelCard storeId="store-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add the Revluma pixel" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/funnel/pixel/connect", { store_id: "store-1" }));
+    expect(await screen.findByText(/Waiting for the first storefront visit/)).toBeInTheDocument();
+    expect(screen.getByText(/changes nothing in your store/)).toBeInTheDocument();
+  });
+
+  it("asks for a reconnect when pixel access is missing", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "missing_scope", can_connect: false, missing_scopes: ["write_pixels"] }) as never);
+    const onReconnect = vi.fn();
+    render(<StorePixelCard storeId="store-1" onReconnect={onReconnect} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect Shopify to allow the pixel" }));
+    expect(onReconnect).toHaveBeenCalled();
+  });
+
+  it("explains a refused request", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel() as never);
+    vi.spyOn(api, "post").mockRejectedValue(new ApiError(409, "conflict", { error: { code: "PIXEL_SCOPE_REQUIRED" } }));
+    render(<StorePixelCard storeId="store-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add the Revluma pixel" }));
+    expect(await screen.findByText("Reconnect Shopify first to grant pixel access.")).toBeInTheDocument();
+  });
+});
+
+describe("FindingFeedback", () => {
+  it("saves the merchant's answer and marks it pressed", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ ok: true, status: 200, data: { success: true } } as never);
+    render(<FindingFeedback findingId="f-1" />);
+    const wrong = screen.getByRole("button", { name: "No, this is wrong" });
+    fireEvent.click(wrong);
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/funnel/findings/f-1/feedback", { verdict: "incorrect" }));
+    expect(await screen.findByText("Thanks. Your answer was saved.")).toBeInTheDocument();
+    expect(wrong).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("restores the previous answer when saving fails", async () => {
+    vi.spyOn(api, "post").mockRejectedValue(new Error("offline"));
+    render(<FindingFeedback findingId="f-1" initial="correct" />);
+    fireEvent.click(screen.getByRole("button", { name: "Not sure" }));
+    expect(await screen.findByText("Your answer could not be saved. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Yes, this is right" })).toHaveAttribute("aria-pressed", "true");
+  });
+});

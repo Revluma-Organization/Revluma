@@ -3,6 +3,7 @@
 // Builds a bounded read-only context from organization-scoped, verified records.
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
 const { normalizeCurrency } = require('./financialIntegrity');
+const funnelContract = require('./funnelFindingContract');
 
 function validIanaTimezone(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -27,6 +28,7 @@ function certifiedFinding(finding) {
   const evidence = finding?.evidence;
   if (!evidence || evidence.verified !== true) return false;
   if (finding.type === 'integration_failure') return evidence.source === 'stores' && evidence.storeId === finding.store_id;
+  if (funnelContract.FUNNEL_TYPE_SET.has(finding.type)) return funnelContract.certifiedFunnelFinding(finding);
   if (STORE_SIGNAL_FINDING_TYPES.has(finding.type)) {
     if (evidence.complete !== true || evidence.storeId !== finding.store_id || !validDate(evidence.observed_at)) return false;
     if (finding.type === 'storefront_domain_unconfigured') {
@@ -119,6 +121,7 @@ const EVIDENCE_KEYS = new Set([
   'zeroPriceProductsCount', 'zeroPriceVariantsCount', 'purchasableZeroPriceVariantsCount', 'physicalPurchasableZeroPriceVariantsCount',
   'unfulfilledOrdersCount', 'ageThresholdHours',
   'recordedEventsCount', 'activeProductsCount', 'lastOrderAt', 'observed_at',
+  ...funnelContract.EVIDENCE_KEYS,
 ]);
 function boundedEvidence(evidence) {
   return Object.fromEntries(Object.entries(evidence).filter(([key, value]) =>
