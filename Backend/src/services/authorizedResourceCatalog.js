@@ -54,6 +54,35 @@ const definitions = {
   'product.media': definition(['read_products'], connection('products', `id title ${nested('media', 'id mediaContentType status alt', 100)}`), node),
 };
 
+// Article bodies are stored as bounded excerpts. A blog record carries every
+// article, so full HTML bodies (often with inline images) pushed Casa Carlini's
+// blog past the 4 MiB page boundary and the resource never synced at all. Every
+// consumer reads counts, hashes or a short preview, never a whole body, so an
+// explicitly marked excerpt loses nothing they use while the article index -
+// ids, titles, handles, authors, publish dates - stays complete.
+const ARTICLE_BODY_EXCERPT_BYTES = 4096;
+function utf8Excerpt(text, maxBytes) {
+  const buffer = Buffer.from(text, 'utf8');
+  if (buffer.length <= maxBytes) return text;
+  // A cut inside a multi-byte character decodes to U+FFFD; drop it rather than
+  // store a corrupted final character.
+  return buffer.subarray(0, maxBytes).toString('utf8').replace(/\uFFFD+$/u, '');
+}
+function boundArticle(article) {
+  if (!article || typeof article.body !== 'string') return article;
+  const bodyBytes = Buffer.byteLength(article.body, 'utf8');
+  if (bodyBytes <= ARTICLE_BODY_EXCERPT_BYTES) return article;
+  return { ...article, body: utf8Excerpt(article.body, ARTICLE_BODY_EXCERPT_BYTES), bodyTruncated: true, bodyBytes };
+}
+function boundBlogArticles(blog) {
+  const nodes = blog?.articles?.nodes;
+  if (!Array.isArray(nodes)) return blog;
+  return { ...blog, articles: { ...blog.articles, nodes: nodes.map(boundArticle) } };
+}
+// Runs after nested pagination has completed, so every article is bounded,
+// including those fetched by follow-up node queries.
+definitions['content.blogs'].finalize = boundBlogArticles;
+
 // Metaobject definitions have a separate root but share the registry domain.
 definitions['metaobject-definitions'] = definition(['read_metaobject_definitions'], connection('metaobjectDefinitions', 'id type name fieldDefinitions { key name type { name } }'), node);
 
@@ -95,4 +124,4 @@ const ADDITIONAL_REGISTRY = Object.freeze([
 function getAuthorizedResource(id) { return definitions[id] || null; }
 function authorizedResourceIds() { return Object.keys(definitions); }
 
-module.exports = { definitions, ADDITIONAL_REGISTRY, getAuthorizedResource, authorizedResourceIds, PAGE };
+module.exports = { definitions, ADDITIONAL_REGISTRY, getAuthorizedResource, authorizedResourceIds, PAGE, ARTICLE_BODY_EXCERPT_BYTES, utf8Excerpt };

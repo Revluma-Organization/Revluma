@@ -159,3 +159,53 @@ test('full reads are not capped at 100 pages or 10,000 records', async () => {
   assert.equal(result.pagesCompleted, 101);
   assert.equal(result.records.length, 101);
 });
+
+test('an oversized page is retried at half the size from the same cursor instead of failing the resource', async () => {
+  const big = 'x'.repeat(1024 * 1024);
+  const firsts = [];
+  const { graphql } = graphqlFor((_query, variables) => {
+    firsts.push([variables.first, variables.after]);
+    // Each record is ~1 MiB: 100 records cannot fit in 4 MiB, 3 can.
+    const count = Math.min(variables.first, variables.after ? 1 : 5);
+    const nodes = Array.from({ length: count }, (_, index) => ({ id: `gid://shopify/Page/${variables.after ? 'tail' : index}`, body: big }));
+    return { pages: connection(nodes, !variables.after, variables.after ? null : 'next') };
+  }, ['read_content']);
+  const result = await service.fetchAll({ id: STORE }, 'content.pages', graphql);
+  assert.deepEqual(firsts.map(([first]) => first), [100, 50, 25, 12, 6, 3, 3]);
+  assert.deepEqual(firsts.map(([, after]) => after), [null, null, null, null, null, null, 'next']);
+  assert.equal(result.records.length, 4);
+});
+
+test('a single record over the boundary still fails closed rather than being cut', async () => {
+  const huge = 'x'.repeat(5 * 1024 * 1024);
+  const { graphql } = graphqlFor(() => ({ pages: connection([{ id: 'gid://shopify/Page/1', body: huge }]) }), ['read_content']);
+  await assert.rejects(service.fetchAll({ id: STORE }, 'content.pages', graphql), error => error.code === 'RESOURCE_RESPONSE_TOO_LARGE');
+});
+
+test('blog article bodies are stored as marked excerpts so a large blog syncs', async () => {
+  const { ARTICLE_BODY_EXCERPT_BYTES } = require('../services/authorizedResourceCatalog');
+  // 60 articles of 100 KiB each: ~6 MiB as one blog record, over the boundary
+  // before excerpts. One article arrives through nested pagination.
+  const body = `<p>${'é'.repeat(50 * 1024)}</p>`;
+  const article = index => ({ id: `gid://shopify/Article/${index}`, title: `Post ${index}`, handle: `post-${index}`, body, publishedAt: '2026-11-01T00:00:00Z', author: { name: 'Charles' } });
+  const { graphql } = graphqlFor((query) => query.includes('RevlumaNested_Blog_articles')
+    ? { node: { articles: connection([article(59)]) } }
+    : { blogs: connection([{ id: 'gid://shopify/Blog/1', title: 'News', articles: connection(Array.from({ length: 59 }, (_, i) => article(i)), true, 'articles-cursor') }]) }, ['read_content']);
+  const result = await service.fetchAll({ id: STORE }, 'content.blogs', graphql);
+  const articles = result.records[0].articles.nodes;
+  assert.equal(articles.length, 60, 'the article index stays complete');
+  for (const stored of articles) {
+    assert.equal(stored.bodyTruncated, true);
+    assert.equal(stored.bodyBytes, Buffer.byteLength(body));
+    assert.ok(Buffer.byteLength(stored.body) <= ARTICLE_BODY_EXCERPT_BYTES);
+    assert.ok(!stored.body.includes('\uFFFD'), 'a cut never leaves a broken character');
+    assert.ok(body.startsWith(stored.body));
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(result.records)) < 4 * 1024 * 1024);
+});
+
+test('short blog article bodies are stored unchanged and unmarked', async () => {
+  const { graphql } = graphqlFor(() => ({ blogs: connection([{ id: 'gid://shopify/Blog/1', title: 'News', articles: connection([{ id: 'gid://shopify/Article/1', body: '<p>Hello</p>' }]) }]) }), ['read_content']);
+  const result = await service.fetchAll({ id: STORE }, 'content.blogs', graphql);
+  assert.deepEqual(result.records[0].articles.nodes[0], { id: 'gid://shopify/Article/1', body: '<p>Hello</p>' });
+});

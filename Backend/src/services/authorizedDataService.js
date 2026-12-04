@@ -100,6 +100,24 @@ function sourceId(resourceId, value) {
   if (resourceId === 'shop.taxes') return 'SHOP';
   return String(value.id || '');
 }
+function finalized(document, records) {
+  return typeof document.finalize === 'function' ? records.map(document.finalize) : records;
+}
+const FULL_SYNC_PAGE_SIZE = 100;
+// A page over the byte boundary is retried at half the size from the same
+// cursor rather than failing the whole resource; only a single record that is
+// itself over the boundary is a real failure. Source records are never cut.
+async function readSizedPage(store, resourceId, after, graphql, sizing) {
+  for (;;) {
+    try {
+      return await readPage(store, resourceId, { first: sizing.first, after }, graphql);
+    } catch (error) {
+      if (error?.code !== 'RESOURCE_RESPONSE_TOO_LARGE' || sizing.first <= 1) throw error;
+      sizing.first = Math.max(1, Math.floor(sizing.first / 2));
+      sizing.reductions += 1;
+    }
+  }
+}
 async function readPage(store, resourceId, options, graphql) {
   const document = getAuthorizedResource(resourceId);
   const data = await (graphql || shopifyGraphql)(store, document.query, { first: options.first, after: options.after || null, ...(document.variables || {}) });
@@ -107,12 +125,12 @@ async function readPage(store, resourceId, options, graphql) {
     const values = document.map(data?.[document.root]);
     if (!Array.isArray(values)) throw new CommerceActionError('RESOURCE_RESPONSE_INVALID', 'Shopify returned an invalid singleton resource.', 502);
     await completeNestedConnections(store, resourceId, values, graphql);
-    return { records: boundedNodes(values), page_info: { has_next_page: false, end_cursor: null } };
+    return { records: boundedNodes(finalized(document, values)), page_info: { has_next_page: false, end_cursor: null } };
   }
   const connection = validatePage(data, document.root);
   const records = connection.nodes.map(document.map);
   await completeNestedConnections(store, resourceId, records, graphql);
-  return { records: boundedNodes(records), page_info: { has_next_page: connection.pageInfo.hasNextPage, end_cursor: connection.pageInfo.endCursor || null } };
+  return { records: boundedNodes(finalized(document, records)), page_info: { has_next_page: connection.pageInfo.hasNextPage, end_cursor: connection.pageInfo.endCursor || null } };
 }
 function pagination(query = {}) {
   const first = query.first === undefined ? 50 : Number(query.first);
@@ -132,13 +150,16 @@ async function getAuthorizedResourcePage(storeId, organizationId, resourceId, qu
 async function streamAll(store, resourceId, graphql, onPage) {
   const document = getAuthorizedResource(resourceId);
   const cursors = new Set();
+  const sizing = { first: FULL_SYNC_PAGE_SIZE, reductions: 0 };
   let after = null;
   let pagesCompleted = 0;
   let discovered = 0;
   do {
     if (after && cursors.has(after)) throw new CommerceActionError('RESOURCE_PAGINATION_STALLED', 'Shopify repeated a pagination cursor; the inactive run was not activated.');
     if (after) cursors.add(after);
-    const page = await readPage(store, resourceId, { first: 100, after }, graphql);
+    const page = document.singleton
+      ? await readPage(store, resourceId, { first: FULL_SYNC_PAGE_SIZE, after }, graphql)
+      : await readSizedPage(store, resourceId, after, graphql, sizing);
     for (const record of page.records) {
       if (!sourceId(resourceId, record)) throw new CommerceActionError('RESOURCE_DUPLICATE_OR_MISSING_ID', 'Shopify returned a missing resource id; the inactive run was not activated.', 502);
     }
@@ -148,7 +169,7 @@ async function streamAll(store, resourceId, graphql, onPage) {
     after = page.page_info.has_next_page ? page.page_info.end_cursor : null;
     if (document.singleton) after = null;
   } while (after);
-  return { discovered, pagesCompleted };
+  return { discovered, pagesCompleted, pageSizeReductions: sizing.reductions };
 }
 async function fetchAll(store, resourceId, graphql) {
   const records = [];
