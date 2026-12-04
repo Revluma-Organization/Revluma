@@ -24,7 +24,7 @@ import { PriorityFindingCard } from "./PriorityFindingCard";
 import { RecentSignalsPanel } from "./RecentSignalsPanel";
 import { SeveritySummaryDeck, type SeverityFilterTier } from "./SeveritySummaryDeck";
 import { StateBadge } from "./StateBadge";
-import { cc } from "./tokens";
+import { cc, dc } from "./tokens";
 import type {
   CommandCenterData,
   Finding,
@@ -436,7 +436,7 @@ export function TopPrioritiesSection({
   if (!data) return null;
 
   const eligibleCount = allEligibleFindings.length;
-  const activeCountLabel = `${eligibleCount} active ${eligibleCount === 1 ? "finding" : "findings"}`;
+  const activeCountText = eligibleCount === 1 ? "1 active finding" : `${eligibleCount} active findings`;
   const signalEvaluation = data.signal_evaluation ?? null;
 
   const resources = data.evidence?.resources ?? [];
@@ -476,57 +476,43 @@ export function TopPrioritiesSection({
       aria-labelledby="priority-findings-heading"
       className="min-w-0 space-y-4"
     >
-      {/* Section identity sits on the canvas, not inside another card. */}
-      <div className="flex min-w-0 flex-wrap items-end justify-between gap-3 px-1">
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand"
-            aria-hidden="true"
-          >
-            <Target className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand">
-              Priority queue
-            </p>
+      {/* Queue surface: one raised card, header row with live counts + severity tabs. */}
+      <div className="min-w-0 overflow-hidden rounded-xl border border-dc-outline-variant bg-dc-surface-lowest">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-dc-surface-high px-4 py-3.5 sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
             <h2
               id="priority-findings-heading"
-              className="mt-0.5 font-display text-[1.35rem] font-bold leading-7 tracking-[-0.02em] text-ink"
+              className="font-display text-[17px] font-bold leading-6 tracking-[-0.02em] text-dc-on-surface"
             >
               Today's Priorities
             </h2>
-            <p className="mt-0.5 text-[13px] leading-5 text-ink-muted">
-              The most important issues identified across your store.
-            </p>
+            <span className={cn(dc.mono, "rounded bg-dc-surface-low px-2 py-0.5 text-dc-on-surface-variant")}>
+              {activeCountText}
+            </span>
+            {refreshing && <StateBadge state="updating" />}
+            {isStale && <StateBadge state="stale" />}
+            {!isStale && isPartialCoverage && (
+              <span className={cn(dc.chip, "bg-dc-warning-container text-dc-on-warning-container")}>
+                Limited evidence
+              </span>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {signalEvaluation && (
+              <span className={cn(dc.mono, "hidden text-dc-on-surface-variant sm:inline")}>
+                {signalEvaluation.summary.evaluated_count}/{signalEvaluation.summary.total_signals} signals
+                evaluated
+              </span>
+            )}
+            <SeveritySummaryDeck
+              counts={severityCounts}
+              totalCount={eligibleCount}
+              activeTier={effectiveTier}
+              onToggleTier={toggleTier}
+            />
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {refreshing && <StateBadge state="updating" />}
-          {isStale && <StateBadge state="stale" />}
-          {!isStale && isPartialCoverage && (
-            <span className="inline-flex items-center rounded-full border border-warning-lineStrong bg-warning-soft px-2.5 py-0.5 text-[11px] font-medium text-warning">
-              Limited evidence
-            </span>
-          )}
-          {signalEvaluation && (
-            <span className="inline-flex items-center rounded-full border border-info-line bg-info-soft px-2.5 py-1 text-[11px] font-semibold tabular-nums text-info">
-              {signalEvaluation.summary.evaluated_count}/{signalEvaluation.summary.total_signals} signals evaluated
-            </span>
-          )}
-          <span className="inline-flex items-center rounded-full border border-brand-line bg-brand-soft px-3 py-1 text-xs font-semibold tabular-nums text-brand-deep">
-            {activeCountLabel}
-          </span>
-        </div>
-      </div>
-
-      {/* B. Severity distribution + filter */}
-      <SeveritySummaryDeck
-        counts={severityCounts}
-        totalCount={eligibleCount}
-        activeTier={effectiveTier}
-        onToggleTier={toggleTier}
-      />
 
       {/* Inline error notice when background refresh failed alongside cached data */}
       {error && (
@@ -581,22 +567,21 @@ export function TopPrioritiesSection({
         </div>
       )}
 
-      {/* C. Populated State: Full-width Detected issues with Recent signals below */}
+      {/* C. Populated State: triage rows inside the queue surface */}
       {eligibleCount > 0 ? (
-        <div className="space-y-4">
-          {/* Single queue surface: rows are separated by hairlines, not nested cards. */}
-          <div className="min-w-0 overflow-hidden rounded-2xl border border-line-soft bg-white">
-            <div className="flex items-center justify-between gap-2 border-b border-line-soft bg-subtle px-5 py-3.5">
-              <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
-                Detected issues
+        <>
+          <div className="min-w-0 border-t border-dc-surface-high">
+            <div className="flex items-center gap-2 px-4 pb-1 pt-2.5 sm:px-5">
+              <span className={cn(dc.label, "text-dc-on-surface-variant")}>
+                {effectiveTier === "all" ? "Ranked by priority" : `${TIER_LABELS[effectiveTier]}`}
               </span>
-              <span className="rounded-full border border-line bg-white px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-slate-600">
-                {(visiblePrimary ? 1 : 0) + visibleSecondary.length} open
+              <span className={cn(dc.mono, "text-dc-on-surface-variant/80")}>
+                {(visiblePrimary ? 1 : 0) + visibleSecondary.length} shown
               </span>
             </div>
 
             {visiblePrimary || visibleSecondary.length > 0 ? (
-              <div className="divide-y divide-line-soft">
+              <div className="divide-y divide-dc-surface-high">
                 {visiblePrimary && (
                   <PriorityFindingCard
                     finding={visiblePrimary}
@@ -608,20 +593,15 @@ export function TopPrioritiesSection({
 
                 {visibleSecondary.length > 0 && (
                   <div>
-                    <div className="flex items-center gap-2 bg-subtle/60 px-5 py-2.5">
-                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-muted">
+                    <div className="flex items-center gap-2 px-4 pb-1 pt-2.5 sm:px-5">
+                      <span className={cn(dc.label, "text-dc-on-surface-variant")}>
                         Other eligible findings
                       </span>
-                      <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[10.5px] font-semibold tabular-nums text-ink-tertiary">
-                        {visibleSecondary.length}{" "}
-                        {visibleSecondary.length === 1 ? "item" : "items"}
+                      <span className={cn(dc.mono, "text-dc-on-surface-variant/80")}>
+                        {visibleSecondary.length}
                       </span>
                     </div>
-
-                    <ol
-                      aria-label="Other eligible priority findings"
-                      className="divide-y divide-line-soft"
-                    >
+                    <ol aria-label="Other eligible priority findings" className="divide-y divide-dc-surface-high">
                       {visibleSecondary.map((finding, idx) => (
                         <li key={finding.id} className="min-w-0">
                           <PriorityFindingCard
@@ -637,17 +617,14 @@ export function TopPrioritiesSection({
                 )}
               </div>
             ) : (
-              <div className="m-5 rounded-xl border border-line-soft bg-subtle p-6 text-center">
-                <p className="text-sm font-medium text-ink">
+              <div className="px-4 py-8 text-center sm:px-5">
+                <p className="text-sm font-medium text-dc-on-surface">
                   No findings in this severity category.
                 </p>
                 <button
                   type="button"
                   onClick={() => setActiveTier("all")}
-                  className={cn(
-                    "mt-3 inline-flex cursor-pointer min-h-9 items-center justify-center rounded-lg border border-brand-line bg-veil px-3.5 text-xs font-semibold text-brand-deeper transition-colors hover:bg-brand-mist",
-                    cc.focus,
-                  )}
+                  className={cn("mt-3", dc.secondary)}
                 >
                   Show all priorities
                 </button>
@@ -655,14 +632,15 @@ export function TopPrioritiesSection({
             )}
           </div>
 
-          {/* Below Panel: Recent signals (full-width companion to Detected issues) */}
           {signalEvaluation && signalEvaluation.signals.length > 0 && !hideSignalsPanel && (
-            <RecentSignalsPanel evaluation={signalEvaluation} />
+            <div className="border-t border-dc-surface-high p-4 sm:p-5">
+              <RecentSignalsPanel evaluation={signalEvaluation} />
+            </div>
           )}
-        </div>
+        </>
       ) : isIncompleteAssessment && signalEvaluation ? (
         /* D1. Distinct Incomplete Store Assessment State (NEVER masquerades as healthy) */
-        <div className="rounded-2xl border border-info-line bg-white px-5 py-7 sm:px-8 sm:py-8">
+        <div className="border-t border-dc-surface-high px-4 py-7 sm:px-6 sm:py-8">
           <div className="mx-auto max-w-[720px] space-y-5">
             <div className="flex flex-col items-center text-center">
               <div
@@ -716,7 +694,7 @@ export function TopPrioritiesSection({
         </div>
       ) : (
         /* D2. Legitimate Clean Empty State: Calm, analytical, non-celebratory */
-        <div className="rounded-2xl border border-brand-pale bg-white px-5 py-8 sm:px-8 sm:py-9">
+        <div className="border-t border-dc-surface-high px-4 py-8 sm:px-6 sm:py-9">
           <div className="mx-auto max-w-[680px]">
             <div
               className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-brand-line bg-brand-soft text-brand"
@@ -835,6 +813,7 @@ export function TopPrioritiesSection({
           </div>
         </div>
       )}
+      </div>
     </section>
   );
 }

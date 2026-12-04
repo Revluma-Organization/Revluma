@@ -129,9 +129,11 @@ describe("TopPrioritiesSection — Premium Hybrid Redesign", () => {
 
     expect(screen.getByRole("heading", { name: "Today's Priorities", level: 2 })).toBeInTheDocument();
     expect(screen.getByText("0 active findings")).toBeInTheDocument();
-    expect(screen.getByText("Critical & High")).toBeInTheDocument();
-    expect(screen.getByText("Medium")).toBeInTheDocument();
-    expect(screen.getByText("Low & Watch")).toBeInTheDocument();
+    // Drive reference severity tabs: All / High / Medium / Low with live counts.
+    expect(screen.getByRole("button", { name: "All (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "High (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Medium (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Low (0)" })).toBeInTheDocument();
 
     expect(screen.getByRole("heading", { name: "No verified priorities right now", level: 3 })).toBeInTheDocument();
     expect(screen.getByText("What this means")).toBeInTheDocument();
@@ -169,8 +171,8 @@ describe("TopPrioritiesSection — Premium Hybrid Redesign", () => {
     expect(screen.getByText("example-store.myshopify.com")).toBeInTheDocument();
     expect(screen.queryByText(/example-store\.myshopify\.com status/i)).not.toBeInTheDocument();
 
-    // Severity summary card toggles filtering and recovers via Show all priorities
-    fireEvent.click(screen.getByRole("button", { name: /Medium/i }));
+    // Severity tabs toggle filtering and recover via Show all priorities
+    fireEvent.click(screen.getByRole("button", { name: /^Medium \(/ }));
     expect(screen.queryByRole("heading", { name: "Checkout conversion dropped sharply" })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Refund volume rose on core SKU", level: 4 })).toBeInTheDocument();
 
@@ -374,8 +376,8 @@ describe("TopPrioritiesSection — Premium Hybrid Redesign", () => {
     expect(screen.getByText("5/6 signals evaluated")).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
 
-    // Detected issues spans full width with Recent signals stacked below it
-    const issuesLabel = screen.getByText("Detected issues");
+    // Queue rows and Recent signals share the same surface, signals after rows
+    const issuesLabel = screen.getByText(/^Ranked by priority$/);
     const signalsLabel = screen.getByText("Recent signals");
     expect(
       Boolean(

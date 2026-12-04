@@ -47,7 +47,8 @@ describe("Command Center workspace grid (Stage 3a)", () => {
   it("renders the KPI strip above the workspace grid", async () => {
     const { container } = await renderWorkspace(commandCenterFixture());
     const strip = screen.getByRole("region", { name: "Key store indicators" });
-    expect(strip.querySelectorAll(":scope a")).toHaveLength(3);
+    // Drive reference executive strip has four cards.
+    expect(strip.querySelectorAll(":scope a")).toHaveLength(4);
     const priorities = container.querySelector("#priority-finding") as HTMLElement;
     expect(strip.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -73,19 +74,22 @@ describe("Command Center workspace grid (Stage 3a)", () => {
     expect(priorities.compareDocumentPosition(rail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("orders the rail as business summary, live signals, then store coverage", async () => {
+  it("orders the rail as briefing digest, live signals, supporting intelligence, then coverage", async () => {
     const { container } = await renderWorkspace(
       commandCenterFixture({ signal_evaluation: evaluation } as Partial<CommandCenterData>),
     );
     const rail = container.querySelector("aside[aria-label='Secondary intelligence']") as HTMLElement;
-    const health = rail.querySelector("#business-health-heading") as HTMLElement;
+    const briefing = rail.querySelector("#operational-briefing-heading") as HTMLElement;
     const signals = rail.querySelector("#recent-signals") as HTMLElement;
+    const health = rail.querySelector("#business-health-heading") as HTMLElement;
     const coverage = rail.querySelector("#evidence-heading") as HTMLElement;
-    expect(health).toBeTruthy();
+    expect(briefing).toBeTruthy();
     expect(signals).toBeTruthy();
+    expect(health).toBeTruthy();
     expect(coverage).toBeTruthy();
-    expect(health.compareDocumentPosition(signals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(signals.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(briefing.compareDocumentPosition(signals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(signals.compareDocumentPosition(health) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(health.compareDocumentPosition(coverage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("renders each moved section exactly once (no main/rail duplication)", async () => {
@@ -108,13 +112,13 @@ describe("Command Center workspace grid (Stage 3a)", () => {
     expect(sticky.className).not.toMatch(/overflow-|max-h-/);
   });
 
-  it("preserves the briefing and activity sections below the grid", async () => {
+  it("keeps the briefing inside the rail and activity below the workspace grid", async () => {
     const { container } = await renderWorkspace(commandCenterFixture());
     const rail = container.querySelector("aside[aria-label='Secondary intelligence']") as HTMLElement;
     const briefing = screen.getByRole("heading", { name: "Your latest synchronized business picture" });
     const activity = screen.getByRole("heading", { name: "Operational activity" });
-    expect(rail.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(briefing.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(rail.contains(briefing)).toBe(true);
+    expect(rail.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.querySelector("#operational-briefing-heading")).toBeTruthy();
     expect(container.querySelector("#operational-activity-heading")).toBeTruthy();
   });

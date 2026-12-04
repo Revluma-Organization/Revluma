@@ -23,10 +23,7 @@ function signalVisual(item: SignalEvaluationItem) {
         dotColor: palette.brand.deeper,
         badgeLabel: "Verified",
         badgeClass: "bg-brand-mist text-brand-deeper",
-        summary:
-          item.finding_count > 1
-            ? `${item.finding_count} active findings`
-            : "1 active finding",
+        summary: "Active finding recorded",
       };
     case "not_detected":
       return {
@@ -81,10 +78,8 @@ export function RecentSignalsPanel({
       id="recent-signals"
       aria-label="Signal evaluation coverage"
       className={cn(
-        "flex min-w-0 flex-col bg-white",
-        embedded
-          ? "overflow-visible"
-          : "overflow-hidden rounded-2xl border border-line-soft",
+        "flex min-w-0 flex-col bg-dc-surface-lowest",
+        embedded ? "overflow-visible" : "overflow-hidden rounded-xl border border-dc-outline-variant",
       )}
       style={
         embedded
@@ -96,8 +91,8 @@ export function RecentSignalsPanel({
       }
     >
       {/* Header matching Landing Command Center visual */}
-      <header className="flex items-center justify-between gap-2 border-b border-line-soft px-5 py-3.5">
-        <h3 className="text-[13.5px] font-semibold tracking-[-0.01em] text-ink">
+      <header className="flex items-center justify-between gap-2 px-1 pb-2.5">
+        <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-dc-on-surface">
           Recent signals
         </h3>
         <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-success">
@@ -138,7 +133,7 @@ export function RecentSignalsPanel({
                 delay: reducedMotion ? 0 : 0.08 + idx * 0.045,
                 ease: EASE_OUT_EXPO,
               }}
-              className="grid grid-cols-[10px_minmax(0,1fr)_auto] items-start gap-3 bg-white px-5 py-3.5 transition-colors hover:bg-subtle"
+              className="grid grid-cols-[10px_minmax(0,1fr)_auto] items-start gap-3 bg-dc-surface-lowest px-3.5 py-3 transition-colors hover:bg-dc-surface-low"
             >
               <span
                 aria-hidden="true"
@@ -146,10 +141,10 @@ export function RecentSignalsPanel({
                 style={{ backgroundColor: visual.dotColor }}
               />
               <div className="min-w-0">
-                <p className="text-[13px] font-semibold leading-[1.35] text-ink">
+                <p className="text-[12.5px] font-semibold leading-[1.35] text-dc-on-surface">
                   {signal.label}
                 </p>
-                <p className="mt-0.5 text-[11.5px] leading-4 text-ink-tertiary">
+                <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
                   {visual.summary}
                   {evaluatedAgo ? ` · ${evaluatedAgo}` : ""}
                 </p>
@@ -168,7 +163,7 @@ export function RecentSignalsPanel({
       </ul>
 
       {/* Quiet coverage footer */}
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line-soft bg-subtle px-5 py-2.5 text-[11px] tabular-nums text-ink-tertiary">
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-dc-surface-high px-1 pt-2.5 text-[11px] tabular-nums text-dc-on-surface-variant">
         <span>
           {evaluation.summary.evaluated_count} of {evaluation.summary.total_signals} signals
           evaluated
@@ -177,7 +172,7 @@ export function RecentSignalsPanel({
           evaluation.summary.failed_count +
           evaluation.summary.stale_count >
           0 && (
-          <span className="font-medium text-slate-600">
+          <span className="font-medium text-dc-on-surface">
             {evaluation.summary.not_evaluated_count +
               evaluation.summary.failed_count +
               evaluation.summary.stale_count}{" "}

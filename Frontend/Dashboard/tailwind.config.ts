@@ -1,7 +1,7 @@
 import type { Config } from "tailwindcss";
 import tailwindcssAnimate from "tailwindcss-animate";
 import plugin from "tailwindcss/plugin";
-import { gradientVars, palette, paletteDark, paletteVars, roleVar } from "./src/components/command-center/tokens";
+import { design, designVars, gradientVars, palette, paletteDark, paletteVars, roleVar } from "./src/components/command-center/tokens";
 
 // Palette utilities resolve through CSS variables (light on :root, dark on
 // .dark), so `text-ink`, `bg-brand-soft/50`, `hover:bg-subtle` … follow the
@@ -9,6 +9,11 @@ import { gradientVars, palette, paletteDark, paletteVars, roleVar } from "./src/
 const role = (group: string, key = "DEFAULT") => `rgb(var(${roleVar(group, key)}) / <alpha-value>)`;
 const roles = <T extends Record<string, string>>(group: string, values: T) =>
   Object.fromEntries(Object.keys(values).map((key) => [key, role(group, key)])) as Record<keyof T, string>;
+// Design-reference roles (Drive asset) resolve through --dc-* variables written
+// by the Tailwind base layer below, so `bg-dc-surface-lowest` themes itself.
+const dc = (key: string) => `rgb(var(--dc-${key}) / <alpha-value>)`;
+const designRoles = (mode: keyof typeof design) =>
+  Object.fromEntries(Object.keys(design[mode]).map((key) => [key, dc(key)])) as Record<string, string>;
 
 export default {
   darkMode: ["class"],
@@ -19,6 +24,8 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"Instrument Sans"', "system-ui", "sans-serif"],
+        // Drive reference: mono for ranks, counts, resource ids and domains.
+        mono: ['"Source Code Pro"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
         serif: ['"Instrument Serif"', "serif"],
         display: ['"DM Sans"', "system-ui", "sans-serif"],
       },
@@ -111,6 +118,8 @@ export default {
         panel: role("surface", "panel"),
         scrim: role("band", "bg"),
         connected: role("connected"),
+        // Drive reference ("Modern SaaS UI Redesign") role palette.
+        dc: designRoles("light"),
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -137,8 +146,8 @@ export default {
     tailwindcssAnimate,
     plugin(({ addBase }) => {
       addBase({
-        ":root": { ...paletteVars(), ...gradientVars.light },
-        ".dark": { ...paletteVars(paletteDark), ...gradientVars.dark },
+        ":root": { ...paletteVars(), ...gradientVars.light, ...designVars("light") },
+        ".dark": { ...paletteVars(paletteDark), ...gradientVars.dark, ...designVars("dark") },
       });
     }),
   ],

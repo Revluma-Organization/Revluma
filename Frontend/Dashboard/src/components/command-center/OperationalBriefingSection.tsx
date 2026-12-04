@@ -11,6 +11,7 @@ import {
   Loader2,
   PlugZap,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import type { CommandCenterFailure } from "@/lib/commandCenterError";
@@ -23,7 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import { investigationRoute } from "@/lib/workspaceNavigation";
 import { StateBadge, type CommandCenterAppState } from "./StateBadge";
-import { cc, palette } from "./tokens";
+import { cc, dc } from "./tokens";
 import type { CommandCenterData } from "./types";
 
 export interface OperationalBriefingSectionProps {
@@ -232,114 +233,91 @@ export function OperationalBriefingSection({
   return (
     <section
       aria-labelledby="operational-briefing-heading"
-      data-briefing-layout="hybrid"
-      className="min-w-0 grid gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(310px,0.95fr)] lg:items-start"
+      data-briefing-layout="rail"
+      className="min-w-0 flex flex-col gap-4"
     >
       {/* LEFT: Editorial Briefing Centrepiece (A. Business overview, B. Recent developments, C. Areas worth investigating) */}
       <div className={cn(cc.surface, "overflow-hidden")}>
-        {/* Briefing identity band: a confident dark surface, not another white card. */}
-        <div className="px-5 py-4 sm:px-7" style={{ background: palette.gradient.band }}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-band-accent">
-                Operational briefing
-              </p>
-              <p className="mt-1 text-xs text-band-faint">
-                Business overview · {context.reportingPeriodLabel}
-              </p>
-            </div>
+        {/* Panel header: icon + title + posture, matching the briefing digest card. */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dc-surface-high px-4 py-3.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
+            <Sparkles className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
+            <span className="text-[13px] font-semibold text-dc-on-surface">
+              Operational briefing
+            </span>
+            <span className="sr-only">Business overview · {context.reportingPeriodLabel}</span>
+            <span aria-hidden="true" className="hidden font-mono text-[10.5px] text-dc-on-surface-variant xl:inline">
+              · {context.reportingPeriodLabel}
+            </span>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs sm:justify-end">
-              {/* Independent business assessment posture & data quality axis */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="inline-flex items-center gap-1.5 font-medium text-band-body"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[assessment.tone])}
-                  />
-                  <span>{assessment.label}</span>
-                </span>
-                <span aria-hidden="true" className="text-white/25">
-                  ·
-                </span>
-                <StateBadge
-                  state={coverageAppState}
-                  label={assessment.dataQualityLabel}
-                />
-              </div>
-
-              <span aria-hidden="true" className="hidden text-white/25 sm:inline">
-                |
-              </span>
-
-              {/* Authoritative briefing generation time (distinct from sync time) */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-dc-on-surface-variant">
               <span
-                title={timestamp.exactTitle ?? undefined}
-                className="text-band-faint tabular-nums"
-              >
-                {timestamp.label}
-              </span>
-
-              {onRefresh && (
-                <div className="inline-flex items-center gap-2">
-                  {refreshFeedback === "succeeded" && (
-                    <span
-                      role="status"
-                      className="inline-flex items-center gap-1 text-xs font-medium text-success-bright"
-                    >
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                      <span>Updated</span>
-                    </span>
-                  )}
-                  {refreshFeedback === "failed" && (
-                    <span role="status" className="text-xs font-medium text-danger-line">
-                      Update failed
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleRefresh}
-                    disabled={refreshing}
-                    aria-busy={refreshing}
-                    aria-label={
-                      refreshing ? "Updating operational briefing…" : "Update operational briefing"
-                    }
-                    className={cn(
-                      "inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-band-faint transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-55",
-                      cc.focus,
-                    )}
+                aria-hidden="true"
+                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TONE_DOT[assessment.tone])}
+              />
+              <span>{assessment.label}</span>
+            </span>
+            <StateBadge state={coverageAppState} label={assessment.dataQualityLabel} />
+            <span className="tabular-nums text-dc-on-surface-variant">{timestamp.label}</span>
+            {onRefresh && (
+              <div className="inline-flex items-center gap-2">
+                {refreshFeedback === "succeeded" && (
+                  <span
+                    role="status"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-success"
                   >
-                    <RefreshCw
-                      className={cn(
-                        "h-3 w-3",
-                        refreshing && "animate-spin motion-reduce:animate-none",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span>{refreshing ? "Updating…" : "Update"}</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                    <Check className="h-3 w-3" aria-hidden="true" />
+                    <span>Updated</span>
+                  </span>
+                )}
+                {refreshFeedback === "failed" && (
+                  <span role="status" className="text-[11px] font-medium text-danger">
+                    Update failed
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  aria-busy={refreshing}
+                  aria-label={
+                    refreshing ? "Updating operational briefing…" : "Update operational briefing"
+                  }
+                  className={cn(
+                    "inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-dc-on-surface-variant transition-colors hover:bg-dc-surface-low hover:text-dc-on-surface disabled:cursor-not-allowed disabled:opacity-55",
+                    dc.focus,
+                  )}
+                >
+                  <RefreshCw
+                    className={cn(
+                      "h-3 w-3",
+                      refreshing && "animate-spin motion-reduce:animate-none",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>{refreshing ? "Updating…" : "Update"}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         {/* A. Business Overview Narrative */}
-        <div className="px-5 py-6 sm:px-7 sm:py-7">
-          <div className="max-w-3xl">
+        <div className="px-4 py-4 sm:px-5">
+          <div className="min-w-0">
             <h2
               id="operational-briefing-heading"
-              className="text-[1.3rem] font-semibold leading-[1.28] tracking-[-0.025em] text-ink sm:text-[1.45rem]"
+              className="text-balance text-[14px] font-semibold leading-[1.4] tracking-[-0.01em] text-dc-on-surface"
             >
               {assessment.headline}
             </h2>
-            <p className="mt-2.5 text-sm leading-6 text-ink-soft">
+            <p className="mt-1.5 text-[12.5px] leading-5 text-dc-on-surface-variant">
               {assessment.summary}
             </p>
             {assessment.noFindingsNote && (
-              <p className="mt-2 text-xs leading-5 text-ink-muted">
+              <p className="mt-1.5 text-[11px] leading-4 text-dc-on-surface-variant/85">
                 {assessment.noFindingsNote}
               </p>
             )}
@@ -387,7 +365,7 @@ export function OperationalBriefingSection({
           </div>
 
           {assessment.primaryAction && (
-            <div className="mt-4">
+            <div className="mt-3">
               {assessment.primaryAction.isAnchor ? (
                 <a
                   href={assessment.primaryAction.href}
@@ -419,41 +397,41 @@ export function OperationalBriefingSection({
         {/* B. Recent Developments — compact editorial timeline */}
         <div
           aria-labelledby="briefing-developments-heading"
-          className={cn("border-t px-5 py-6 sm:px-7", cc.divider)}
+          className="border-t border-dc-surface-high px-4 py-4 sm:px-5"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h3
                 id="briefing-developments-heading"
-                className="text-sm font-semibold text-ink"
+                className="text-[12.5px] font-semibold text-dc-on-surface"
               >
                 Recent developments
               </h3>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                Meaningful changes and developments across your business.
+              <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
+                Meaningful changes across your business.
               </p>
             </div>
             {context.comparisonPeriodLabel && (
-              <span className="text-[11px] text-ink-muted">
-                Compared with {context.comparisonPeriodLabel.toLowerCase()}
+              <span className="font-mono text-[10.5px] text-dc-on-surface-variant">
+                vs. {context.comparisonPeriodLabel.toLowerCase()}
               </span>
             )}
           </div>
 
           {developments.items.length > 0 ? (
-            <ol className="mt-4 space-y-4 border-l border-line pl-5">
+            <ol className="mt-3 space-y-3 border-l border-dc-outline-variant pl-4">
               {developments.items.map((entry) => (
                 <li key={entry.id} className="relative">
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "absolute -left-[25px] top-1.5 h-2 w-2 rounded-full ring-4 ring-white",
+                      "absolute -left-[21px] top-1.5 h-2 w-2 rounded-full ring-4 ring-dc-surface-lowest",
                       LIFECYCLE_DOT[entry.lifecycle],
                     )}
                   />
                   <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-ink">{entry.title}</p>
+                      <p className="text-[12.5px] font-medium text-dc-on-surface">{entry.title}</p>
                       <span
                         className={cn(
                           "inline-flex items-center rounded-full border px-2 py-px text-[11px] font-medium",
@@ -465,12 +443,12 @@ export function OperationalBriefingSection({
                     </div>
                     <span
                       title={entry.exactTimeTitle ?? undefined}
-                      className="shrink-0 text-xs text-ink-muted tabular-nums"
+                      className="shrink-0 text-[10.5px] text-dc-on-surface-variant tabular-nums"
                     >
                       {entry.timeLabel}
                     </span>
                   </div>
-                  <p className="mt-1 max-w-3xl text-xs leading-5 text-ink-soft">
+                  <p className="mt-1 text-[11.5px] leading-[1.55] text-dc-on-surface-variant">
                     {entry.explanation}
                   </p>
                   {entry.route && entry.actionLabel && (
@@ -490,8 +468,8 @@ export function OperationalBriefingSection({
               ))}
             </ol>
           ) : (
-            <div className="mt-3.5 rounded-xl border border-line bg-subtle px-4 py-3.5">
-              <p className="text-sm font-medium text-ink">
+            <div className="mt-3 rounded-lg border border-dc-outline-variant bg-dc-surface-low px-3.5 py-3">
+              <p className="text-[12px] font-medium text-dc-on-surface">
                 {developments.emptyHeadline}
               </p>
               {developments.emptyExplanation && (
@@ -506,24 +484,24 @@ export function OperationalBriefingSection({
         {/* C. Areas Worth Investigating — "A closer look" (always rendered, never silently hidden) */}
         <div
           aria-labelledby="briefing-featured-heading"
-          className={cn("border-t px-5 py-6 sm:px-7", cc.divider)}
+          className="border-t border-dc-surface-high px-4 py-4 sm:px-5"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h3
                 id="briefing-featured-heading"
-                className="text-sm font-semibold text-ink"
+                className="text-[12.5px] font-semibold text-dc-on-surface"
               >
                 Areas worth investigating
               </h3>
-              <p className="mt-0.5 text-xs text-ink-muted">
-                A closer look · Signals and hypotheses separated from established causes.
+              <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
+                Signals and hypotheses, separated from established causes.
               </p>
             </div>
           </div>
 
           {featured.status === "qualified" && featured.item ? (
-            <article className="mt-3.5 rounded-xl border border-brand-line border-l-[3px] border-l-brand bg-veil p-5">
+            <article className="mt-3 rounded-lg border border-dc-outline-variant border-l-[3px] border-l-brand bg-dc-surface-low p-3.5">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span
                   className={cn(
@@ -551,34 +529,31 @@ export function OperationalBriefingSection({
                 </span>
               </div>
 
-              <h4 className="mt-3 text-base font-semibold leading-snug tracking-[-0.015em] text-ink">
+              <h4 className="mt-2.5 text-[13px] font-semibold leading-snug tracking-[-0.01em] text-dc-on-surface">
                 {featured.item.title}
               </h4>
 
-              <p className="mt-1.5 max-w-3xl text-sm leading-6 text-ink-soft">
+              <p className="mt-1 text-[12px] leading-[1.55] text-dc-on-surface-variant">
                 {featured.item.explanation}
               </p>
 
               {featured.item.why_it_matters && (
-                <p className="mt-2 max-w-3xl text-xs leading-5 text-ink-muted">
-                  <span className="font-semibold text-ink">Why it matters: </span>
+                <p className="mt-1.5 text-[11px] leading-[1.55] text-dc-on-surface-variant">
+                  <span className="font-semibold text-dc-on-surface">Why it matters: </span>
                   {featured.item.why_it_matters}
                 </p>
               )}
 
-              <div className="mt-4 flex flex-col gap-3 border-t border-brand-mist pt-3.5 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-ink-muted">
-                  <span className="font-semibold text-ink">Supporting evidence: </span>
+              <div className="mt-3 flex flex-col gap-2 border-t border-dc-outline-variant pt-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[11px] leading-[1.5] text-dc-on-surface-variant">
+                  <span className="font-semibold text-dc-on-surface">Supporting evidence: </span>
                   {featured.item.evidence_summary}
                 </p>
 
                 <button
                   type="button"
                   onClick={() => openRoute(featured.item!.action_route)}
-                  className={cn(
-                    "inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 self-start rounded-md text-xs font-semibold text-brand transition-colors hover:text-brand-strong sm:self-auto",
-                    cc.focus,
-                  )}
+                  className={cn(dc.quiet, "shrink-0 self-start sm:self-auto")}
                 >
                   <span>{featured.item.action_label}</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -663,41 +638,40 @@ export function OperationalBriefingSection({
         </div>
       </div>
 
-      {/* RIGHT: Compact Supporting Intelligence Panels (D. Evidence & data coverage, E. Operational data health) */}
-      <aside aria-label="Briefing evidence and operational data health" className="min-w-0">
-        <div className="divide-y divide-line-soft overflow-hidden rounded-2xl border border-line-soft bg-white">
+      {/* Supporting intelligence panels (evidence coverage, operational data health). */}
+      <div aria-label="Briefing evidence and operational data health" className="min-w-0 flex flex-col gap-4">
         {/* D. Evidence and Data Coverage */}
         <section
           id="evidence-heading-panel"
           aria-labelledby="evidence-coverage-heading"
-          className="min-w-0 bg-white"
+          className="min-w-0 rounded-xl border border-dc-outline-variant bg-dc-surface-lowest"
         >
-          <div className={cn("flex items-start justify-between gap-3 border-b px-5 py-4", cc.divider)}>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
             <div className="flex min-w-0 items-center gap-2">
-              <Database className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+              <Database className="h-4 w-4 shrink-0 text-dc-primary" aria-hidden="true" />
               <div className="min-w-0">
-                <h3 id="evidence-coverage-heading" className="text-sm font-semibold text-ink">
+                <h3 id="evidence-coverage-heading" className="text-[13px] font-semibold text-dc-on-surface">
                   Evidence &amp; data coverage
                 </h3>
-                <p className="mt-0.5 text-[11px] text-ink-muted">{context.summaryPreview}</p>
+                <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">{context.summaryPreview}</p>
               </div>
             </div>
             <StateBadge state={evidencePanelAppState} label={evidencePanelLabel} />
           </div>
 
-          <div className="space-y-4 px-5 py-4 text-xs">
+          <div className="space-y-3.5 border-t border-dc-surface-high px-4 py-3.5 text-xs sm:px-5">
             {/* Available data categories & per-source freshness */}
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-dc-on-surface-variant">
                 Evidence categories examined
               </p>
               {visibleCategories.length > 0 ? (
                 <>
-                  <ul className="mt-2.5 divide-y divide-line">
+                  <ul className="mt-1.5 divide-y divide-dc-surface-high">
                     {visibleCategories.map((cat) => (
                       <li key={cat.id} className="py-2.5 first:pt-0 last:pb-0">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-medium text-ink">{cat.name}</span>
+                          <span className="text-[12px] font-medium text-dc-on-surface">{cat.name}</span>
                           <span
                             className={cn(
                               "inline-flex items-center gap-1.5 font-medium",
@@ -711,12 +685,12 @@ export function OperationalBriefingSection({
                             {cat.statusLabel}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-ink-muted tabular-nums">
+                        <p className="mt-0.5 text-[10.5px] text-dc-on-surface-variant tabular-nums">
                           {cat.freshnessDetail}
                           {cat.coverageDetail ? ` · ${cat.coverageDetail}` : ""}
                         </p>
                         {cat.merchantNote && (
-                          <p className="mt-1 text-[11px] leading-4 text-ink-soft">
+                          <p className="mt-1 text-[10.5px] leading-4 text-dc-on-surface-variant">
                             {cat.merchantNote}
                           </p>
                         )}
@@ -757,14 +731,14 @@ export function OperationalBriefingSection({
 
             {/* Limitations & Missing Evidence */}
             {context.merchantLimitations.length > 0 && (
-              <div className={cn("border-t pt-3.5", cc.divider)}>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              <div className="border-t border-dc-surface-high pt-3">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-dc-on-surface-variant">
                   Limitations and missing evidence
                 </p>
-                <ul className="mt-2 space-y-1.5 leading-5 text-ink-soft">
+                <ul className="mt-1.5 space-y-1.5 text-[11px] leading-[1.5] text-dc-on-surface-variant">
                   {context.merchantLimitations.map((note) => (
                     <li key={note} className="flex gap-2">
-                      <span aria-hidden="true" className="text-ink-faint">
+                      <span aria-hidden="true" className="text-dc-outline">
                         •
                       </span>
                       <span>{note}</span>
@@ -775,7 +749,7 @@ export function OperationalBriefingSection({
             )}
 
             {/* Expandable Preparation Scope & Technical References */}
-            <div className={cn("border-t pt-3.5", cc.divider)}>
+            <div className="border-t border-dc-surface-high pt-3">
               <details className="group">
                 <summary
                   className={cn(
@@ -861,19 +835,19 @@ export function OperationalBriefingSection({
         {/* E. Operational Data Health */}
         <section
           aria-labelledby="operational-data-health-heading"
-          className="min-w-0 bg-white"
+          className="min-w-0 rounded-xl border border-dc-outline-variant bg-dc-surface-lowest"
         >
-          <div className={cn("flex items-start justify-between gap-3 border-b px-5 py-4", cc.divider)}>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5">
             <div className="flex min-w-0 items-center gap-2">
-              <PlugZap className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+              <PlugZap className="h-4 w-4 shrink-0 text-dc-on-surface-variant" aria-hidden="true" />
               <div className="min-w-0">
                 <h3
                   id="operational-data-health-heading"
-                  className="text-sm font-semibold text-ink"
+                  className="text-[13px] font-semibold text-dc-on-surface"
                 >
                   Operational data health
                 </h3>
-                <p className="mt-0.5 text-[11px] text-ink-muted">
+                <p className="mt-0.5 text-[11px] leading-4 text-dc-on-surface-variant">
                   Synchronization and integration readiness
                 </p>
               </div>
@@ -881,8 +855,8 @@ export function OperationalBriefingSection({
             <StateBadge state={integrationAppState} label={integrationStatus.label} />
           </div>
 
-          <div className="space-y-3 px-5 py-4 text-xs">
-            <p className="leading-5 text-ink-soft">
+          <div className="space-y-2.5 border-t border-dc-surface-high px-4 py-3.5 text-xs sm:px-5">
+            <p className="text-[11.5px] leading-[1.55] text-dc-on-surface-variant">
               {data.integration?.status_explanation || integrationStatus.description}
             </p>
 
@@ -910,14 +884,14 @@ export function OperationalBriefingSection({
             )}
 
             {data.integration?.authorization.verified && (
-              <p className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+              <p className="inline-flex items-center gap-1.5 text-[11px] text-dc-on-surface-variant">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
                 <span>Authorization verified by successful synchronization.</span>
               </p>
             )}
 
             {showIntegrationAction && (
-              <div className={cn("border-t pt-3", cc.divider)}>
+              <div className="border-t border-dc-surface-high pt-2.5">
                 <button
                   type="button"
                   onClick={() => openRoute("/dashboard/integrations")}
@@ -933,8 +907,7 @@ export function OperationalBriefingSection({
             )}
           </div>
         </section>
-        </div>
-      </aside>
+      </div>
     </section>
   );
 }

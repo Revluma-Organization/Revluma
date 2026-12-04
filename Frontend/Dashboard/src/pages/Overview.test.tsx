@@ -110,11 +110,16 @@ describe("Task 216 Command Center", () => {
     const briefing = screen.getByRole("heading", { name: "Your latest synchronized business picture", level: 2 });
     const signals = screen.getByRole("heading", { name: "Signals & Activity", level: 2 });
     const activity = screen.getByRole("heading", { name: "Operational activity", level: 2 });
+    // Drive reference layout: the briefing moves into the right rail beside the
+    // queue, so the reading order is Welcome → KPIs → queue/briefing grid →
+    // Signals & Activity.
     expect(welcome.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(kpis.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(priorities.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(supporting.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(briefing.compareDocumentPosition(signals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(priorities.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Rail order mirrors the reference: briefing digest first, then the
+    // supporting-intelligence panels beneath it.
+    expect(briefing.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(supporting.compareDocumentPosition(signals) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(signals.compareDocumentPosition(activity) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("revluma-test-store-v1.myshopify.com")).toBeInTheDocument();
     expect(screen.getByText(/^Last synchronized:/)).toBeInTheDocument();

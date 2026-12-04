@@ -65,18 +65,22 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
 
     expect(welcome.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(kpis.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(priorities.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(supporting.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(priorities.compareDocumentPosition(briefing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // Supporting panels inside the Hybrid Operational Briefing right rail
+    // The briefing digest carries the evidence and health panels; the
+    // supporting-intelligence panel then follows it down the same right rail.
     const evidenceHeading = screen.getByRole("heading", { name: "Evidence & data coverage", level: 3 });
     const healthHeading = screen.getByRole("heading", { name: "Operational data health", level: 3 });
     expect(briefing.compareDocumentPosition(evidenceHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(evidenceHeading.compareDocumentPosition(healthHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(healthHeading.compareDocumentPosition(supporting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      (supporting.closest("aside") as HTMLElement | null)?.getAttribute("aria-label"),
+    ).toBe("Secondary intelligence");
 
-    // Hybrid 2-column layout marker present and no tables used inside the briefing layout
-    // (the Stage 4 signals table below the briefing is the page's only table).
-    const briefingLayout = container.querySelector('[data-briefing-layout="hybrid"]') as HTMLElement;
+    // Drive reference rail layout marker present and no tables inside the rail
+    // (the Stage 4 signals table below is the page's only table).
+    const briefingLayout = container.querySelector('[data-briefing-layout="rail"]') as HTMLElement;
     expect(briefingLayout).toBeTruthy();
     expect(briefingLayout.querySelectorAll("table")).toHaveLength(0);
     expect(container.querySelectorAll("table")).toHaveLength(1);
@@ -104,9 +108,7 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     await renderOverview(ccFixture());
 
     expect(screen.getByRole("heading", { name: "Today's Priorities", level: 2 })).toBeInTheDocument();
-    expect(
-      screen.getByText("The most important issues identified across your store."),
-    ).toBeInTheDocument();
+
     expect(screen.getByText("No verified priorities right now")).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -244,7 +246,7 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(cc.surface).toContain("bg-white");
     expect(cc.surface).toContain("border-[#E7E9EF]");
     expect(cc.surface).not.toContain("shadow");
-    expect(cc.page).toContain("max-w-[1440px]");
+    expect(cc.page).toContain("max-w-[1360px]");
     expect(cc.primary).toContain("#4438E8");
     expect(cc.muted).toContain("#707582");
     expect(cc.title).toContain("#17191F");

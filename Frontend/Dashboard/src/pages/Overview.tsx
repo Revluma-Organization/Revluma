@@ -12,7 +12,9 @@ import {
 import { KpiStrip } from "@/components/command-center/KpiStrip";
 import { RecentSignalsPanel } from "@/components/command-center/RecentSignalsPanel";
 import { SignalsActivitySection } from "@/components/command-center/SignalsActivitySection";
-import { cc } from "@/components/command-center/tokens";
+import { SyncActivityPanel } from "@/components/command-center/SyncActivityPanel";
+import { VelocityChart } from "@/components/command-center/VelocityChart";
+import { cc, dc } from "@/components/command-center/tokens";
 import { cn } from "@/lib/utils";
 
 function BriefingFailureBanner({
@@ -138,48 +140,23 @@ export default function Overview() {
       )}
 
       {loading && !data ? (
-        <div
-          aria-label="Loading operational briefing"
-          role="status"
-          className="space-y-6"
-        >
-          <div
-            className={cn(
-              cc.surface,
-              "h-32 animate-pulse bg-[#EAECEF] motion-reduce:animate-none",
-            )}
-          />
-          <div className="grid gap-4 sm:grid-cols-3">
-            {Array.from({ length: 3 }, (_, index) => (
+        <div aria-label="Loading operational briefing" role="status" className="space-y-6">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+            {Array.from({ length: 4 }, (_, index) => (
               <div
                 key={index}
-                className={cn(
-                  cc.surface,
-                  "h-28 animate-pulse bg-[#EEF0F4] motion-reduce:animate-none",
-                )}
+                className="h-[116px] animate-pulse rounded-xl border border-dc-outline-variant bg-dc-surface-lowest motion-reduce:animate-none"
               />
             ))}
           </div>
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div
-              className={cn(
-                cc.surface,
-                "h-64 animate-pulse bg-[#EAECEF] motion-reduce:animate-none lg:col-span-8",
-              )}
-            />
-            <div className="space-y-6 lg:col-span-4">
-              <div
-                className={cn(
-                  cc.surface,
-                  "h-48 animate-pulse bg-[#EEF0F4] motion-reduce:animate-none",
-                )}
-              />
-              <div
-                className={cn(
-                  cc.surface,
-                  "h-36 animate-pulse bg-[#EEF0F4] motion-reduce:animate-none",
-                )}
-              />
+          <div className="grid gap-4 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-8">
+              <div className="h-[248px] animate-pulse rounded-xl border border-dc-outline-variant bg-dc-surface-lowest motion-reduce:animate-none" />
+              <div className="h-64 animate-pulse rounded-xl border border-dc-outline-variant bg-dc-surface-lowest motion-reduce:animate-none" />
+            </div>
+            <div className="space-y-4 lg:col-span-4">
+              <div className="h-52 animate-pulse rounded-xl border border-dc-outline-variant bg-dc-surface-lowest motion-reduce:animate-none" />
+              <div className="h-40 animate-pulse rounded-xl border border-dc-outline-variant bg-dc-surface-lowest motion-reduce:animate-none" />
             </div>
           </div>
           <span className="sr-only">
@@ -192,34 +169,73 @@ export default function Overview() {
           {/* KPI STRIP: verified counts only — no trends, sparklines, or invented scores */}
           <KpiStrip data={data} />
 
-          {/* WORKSPACE GRID: 8-col priorities + 4-col rail, stacked below lg */}
-          <div className="grid gap-6 lg:grid-cols-12">
-            <div className="min-w-0 lg:col-span-8">
+          {/* WORKSPACE GRID: 8-col velocity + queue, 4-col briefing rail */}
+          <div className="grid gap-4 lg:grid-cols-12 lg:gap-5">
+            <div className="min-w-0 space-y-4 lg:col-span-8">
+              {/* Order & signal velocity: the one visual anchor on the canvas. */}
+              <section
+                className={cn(dc.surface, "overflow-hidden")}
+                aria-labelledby="velocity-heading"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2 px-4 pb-1 pt-4 sm:px-5">
+                  <div className="min-w-0">
+                    <h2
+                      id="velocity-heading"
+                      className="font-display text-[15px] font-bold leading-6 tracking-[-0.02em] text-dc-on-surface"
+                    >
+                      Order &amp; signal velocity
+                    </h2>
+                    <p className="mt-0.5 text-[11.5px] leading-4 text-dc-on-surface-variant">
+                      Cumulative verified signals against recorded completed orders.
+                    </p>
+                  </div>
+                </div>
+                <div className="px-2 pb-3 sm:px-3">
+                  <VelocityChart data={data} />
+                </div>
+              </section>
+
               <PriorityFindings data={data} refreshing={refreshing} hideSignalsPanel />
             </div>
-            <aside aria-label="Secondary intelligence" className="min-w-0 lg:col-span-4">
+
+            {/* RIGHT RAIL: briefing, evidence coverage, data health, sync activity. */}
+            <aside
+              aria-label="Secondary intelligence"
+              className="min-w-0 lg:col-span-4"
+            >
               {/* Sticky on desktop only; no overflow/max-height, so no nested scroll traps. */}
-              <div className="divide-y divide-line-soft rounded-2xl border border-line-soft bg-white [&>section:first-child]:rounded-t-2xl [&>section:last-child]:rounded-b-2xl lg:sticky lg:top-[calc(var(--topbar-h)+20px)]">
-                <HealthIndicators data={data} layout="stacked" embedded />
+              <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[calc(var(--topbar-h)+20px)]">
+                <OperationalBriefing
+                  data={data}
+                  refreshing={refreshing}
+                  failure={failure}
+                  onRefresh={() => void refetch(true)}
+                />
+
                 {data.signal_evaluation && data.signal_evaluation.signals.length > 0 && (
-                  <RecentSignalsPanel
-                    evaluation={data.signal_evaluation}
-                    layout="list"
-                    embedded
-                  />
+                  <div className="rounded-xl border border-dc-outline-variant bg-dc-surface-lowest p-3.5 sm:p-4">
+                    <RecentSignalsPanel
+                      evaluation={data.signal_evaluation}
+                      layout="list"
+                      embedded
+                    />
+                  </div>
                 )}
+
+                <section
+                  id="evidence-card"
+                  aria-label="Evidence and data readiness"
+                  className="min-w-0 rounded-xl border border-dc-outline-variant bg-dc-surface-lowest"
+                >
+                  <HealthIndicators data={data} layout="stacked" embedded />
+                </section>
+
                 <EvidenceFreshness data={data} embedded />
+
+                <SyncActivityPanel data={data} />
               </div>
             </aside>
           </div>
-
-          {/* OPERATIONAL BRIEFING (HYBRID LAYOUT) */}
-          <OperationalBriefing
-            data={data}
-            refreshing={refreshing}
-            failure={failure}
-            onRefresh={() => void refetch(true)}
-          />
 
           {/* SIGNALS & ACTIVITY (STAGE 4) */}
           <SignalsActivitySection data={data} />

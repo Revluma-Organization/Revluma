@@ -1,20 +1,10 @@
-import { type MouseEvent, useEffect, useRef, useState } from "react";
-import { animate, motion, useReducedMotion } from "framer-motion";
-import {
-  ArrowRight,
-  BadgeCheck,
-  CalendarClock,
-  ChevronRight,
-  Loader2,
-  PanelRightOpen,
-  ShieldAlert,
-  Sparkles,
-} from "lucide-react";
+import { type MouseEvent, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, BadgeCheck, Loader2, PanelRightOpen, ShieldAlert, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Sheet, SheetTrigger } from "@/components/ui/sheet";
 import { FindingDetailsDrawer } from "./FindingDetailsDrawer";
-import { StateBadge } from "./StateBadge";
-import { cc, palette, roleColor } from "./tokens";
+import { dc, palette, roleColor } from "./tokens";
 import {
   categoryLabelFor,
   confidenceLabelFor,
@@ -32,13 +22,15 @@ import {
 import type { Finding } from "./types";
 
 /**
- * PriorityFindingCard: dense priority-queue row for a ranked finding.
+ * PriorityFindingCard: the Drive reference's triage row.
  *
- * Single compact surface (Master dense-surface rule: rounded-xl): rank
- * gutter, severity chip, category, verification state, the verbatim title and
- * two-line description, a meta line (key recorded metric, impact, confidence,
- * detection time), and trailing actions (investigate + view full details).
- * Everything deeper lives in the FindingDetailsDrawer side drawer.
+ * Anatomy (borderless row on the queue surface, matching the design asset):
+ * - meta line: `#rank`, severity chip (container colour + dot), category,
+ *   verification state, and the detected timestamp;
+ * - verbatim title (h3 primary / h4 secondary) and two-line description;
+ * - a quiet evidence line (key recorded metric, confidence, impact meter);
+ * - trailing actions: `Inspect` opens the existing FindingDetailsDrawer and
+ *   the violet `Ask Rev` handoff opens the recorded investigation route.
  *
  * Contract notes (do not break):
  * - Root stays a motion.article carrying data-severity / data-priority-primary.
@@ -47,15 +39,12 @@ import type { Finding } from "./types";
  * - Title and description stay verbatim in the DOM.
  * - Impact meter keeps its "Impact level N of 3" accessible label; detection
  *   time keeps its "Detected …" text; the key metric keeps the exact recorded
- *   value text (money tweens, everything else renders verbatim).
- * - Exactly one primary CTA (top-ranked item only); every other row uses the
- *   quiet secondary style. CTA labels: "Ask Rev about this" (primary),
- *   backend next_step label when meaningful, otherwise "Investigate with Rev".
+ *   value text.
+ * - Exactly one primary CTA per row is the Rev handoff; the drawer trigger
+ *   keeps the tested "View full details" name and shows the design's "Inspect"
+ *   as its visible label.
  * - Card body click navigates; button interactions never trigger navigation.
- * - No trend sparkline: the backend provides recorded values, not time
- *   series, so the row shows the value, its label, and the real window only.
  */
-
 const EASE_OUT_EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
 /** Backend CTA labels considered generic; replaced by the designed default. */
@@ -66,40 +55,6 @@ export interface PriorityFindingCardProps {
   rank: number;
   isPrimary: boolean;
   onInvestigate: (route: string) => void;
-}
-
-/**
- * Key recorded metric: the first available observation value. Money values
- * tween on change; every other unit renders the exact recorded text.
- */
-function PrimaryImpactValue({ item }: { item: Observation }) {
-  const reducedMotion = Boolean(useReducedMotion());
-  const isMoney =
-    typeof item.value === "number" && item.unit === "money" && Boolean(item.currency);
-  const target = isMoney ? (item.value as number) : null;
-
-  const [display, setDisplay] = useState<number>(target ?? 0);
-  const previous = useRef<number>(target ?? 0);
-
-  useEffect(() => {
-    if (target === null) return;
-    if (reducedMotion || previous.current === target) {
-      previous.current = target;
-      setDisplay(target);
-      return;
-    }
-    const from = previous.current;
-    previous.current = target;
-    const controls = animate(from, target, {
-      duration: 0.7,
-      ease: EASE_OUT_EXPO,
-      onUpdate: (latest) => setDisplay(latest),
-    });
-    return () => controls.stop();
-  }, [target, reducedMotion]);
-
-  if (target === null || !item.currency) return <>{observationText(item)}</>;
-  return <>{money(display, item.currency)}</>;
 }
 
 /**
@@ -128,6 +83,15 @@ function ImpactMeter({ level, severity }: { level: number; severity: SeverityMet
       </span>
     </span>
   );
+}
+
+/** Key recorded metric text: money renders full currency, everything verbatim. */
+function recordedMetric(item: Observation): string {
+  if (item.availability !== "available" || item.value === null) return "Unavailable";
+  if (typeof item.value === "number" && item.unit === "money" && item.currency) {
+    return money(item.value, item.currency);
+  }
+  return observationText(item);
 }
 
 export function PriorityFindingCard({
@@ -181,151 +145,140 @@ export function PriorityFindingCard({
         data-severity={finding.severity}
         data-priority-primary={isPrimary ? "true" : "false"}
         onClick={handleRowClick}
-        initial={reducedMotion ? false : { opacity: 0, y: 18 }}
+        initial={reducedMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{
-          duration: reducedMotion ? 0 : 0.5,
-          delay: reducedMotion ? 0 : delayIndex * 0.07,
+          duration: reducedMotion ? 0 : 0.4,
+          delay: reducedMotion ? 0 : delayIndex * 0.05,
           ease: EASE_OUT_EXPO,
         }}
         className="group min-w-0 cursor-pointer"
       >
-        {/* Dense queue row: single compact surface, trailing actions on md+ */}
         <div
           className={cn(
-            "border-l-[3px] px-5 py-5 transition-colors motion-reduce:transition-none sm:px-6",
+            "flex flex-col gap-3 border-l-[3px] px-4 py-4 transition-colors motion-reduce:transition-none sm:px-5 sm:py-5",
             isPrimary
-              ? "border-l-brand bg-veil/60"
-              : "border-l-transparent bg-white hover:bg-subtle",
+              ? "border-l-brand bg-veil/60 hover:bg-brand-soft/60"
+              : "border-l-transparent hover:bg-dc-surface-low",
           )}
         >
-          <div className="flex flex-col gap-3.5 md:flex-row md:gap-4">
-            <div className="flex min-w-0 flex-1 gap-3.5">
-              {/* Rank gutter */}
-              <span className="shrink-0 pt-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink-muted">
-                {String(rank).padStart(2, "0")}
-              </span>
-
-              <div className="min-w-0 flex-1">
-                {/* Identity row: severity chip, category, verification */}
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px]">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between lg:gap-5">
+            <div className="min-w-0 flex-1">
+              {/* Identity row: rank, severity chip, category, verification, time */}
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                <span className={cn(dc.mono, "text-dc-on-surface-variant")}>
+                  {String(rank).padStart(2, "0")}
+                </span>
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold leading-4"
+                  style={{
+                    backgroundColor: severity.softBg,
+                    color: severity.deep,
+                  }}
+                >
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase leading-4 tracking-[0.06em]"
-                    style={{
-                      borderColor: roleColor("severityBorder", finding.severity),
-                      background: roleColor("severitySoft", finding.severity),
-                      color: severity.deep,
-                    }}
-                  >
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: severity.base }}
+                  />
+                  <span>{severity.longLabel}</span>
+                </span>
+                <span className="text-[12px] text-dc-on-surface-variant">{categoryLabel}</span>
+                <span aria-hidden="true" className="text-dc-on-surface-variant/60">
+                  ·
+                </span>
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 text-[12px] font-medium",
+                    verified ? "text-dc-on-success-container" : "text-dc-on-warning-container",
+                  )}
+                  data-evidence-state={evidenceState}
+                >
+                  {verified ? (
+                    <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  {stateLabel}
+                </span>
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11.5px] tabular-nums text-dc-on-surface-variant">
+                  Detected {relativeTime(detectedIso)}
+                </span>
+              </div>
+
+              <div className="mt-2 min-w-0">
+                {isPrimary ? (
+                  <h3 className="text-balance text-[15.5px] font-semibold leading-[1.35] tracking-[-0.015em] text-dc-on-surface">
+                    {finding.title}
+                  </h3>
+                ) : (
+                  <h4 className="text-balance text-[14.5px] font-semibold leading-[1.35] tracking-[-0.012em] text-dc-on-surface">
+                    {finding.title}
+                  </h4>
+                )}
+                <p className="mt-1 line-clamp-2 max-w-prose text-[13px] leading-[1.55] text-dc-on-surface-variant">
+                  {finding.description}
+                </p>
+              </div>
+
+              {/* Quiet evidence line: recorded value, confidence, impact */}
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-dc-on-surface-variant">
+                {hasPrimaryImpact && primaryObservation && (
+                  <span className="inline-flex min-w-0 items-baseline gap-1.5">
                     <span
-                      aria-hidden="true"
-                      className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ background: severity.base }}
-                    />
-                    <span>{severity.longLabel}</span>
+                      className={cn(dc.mono, "truncate text-[12px] font-semibold text-dc-on-surface")}
+                      title={windowLabel ?? undefined}
+                    >
+                      {recordedMetric(primaryObservation)}
+                    </span>
+                    <span className="truncate">{primaryObservation.label}</span>
+                    {windowLabel && (
+                      <span className="hidden shrink-0 font-mono text-[10.5px] tabular-nums sm:inline">
+                        {windowLabel}
+                      </span>
+                    )}
                   </span>
-                  <span className="font-medium text-slate-500">{categoryLabel}</span>
-                  <span aria-hidden="true" className="text-slate-300">
+                )}
+                <span className="inline-flex items-center gap-1.5">
+                  <span aria-hidden="true" className="font-semibold text-dc-outline">
                     ·
                   </span>
-                  <span
-                    className={cn(
-                      "inline-flex items-center gap-1 font-semibold",
-                      verified ? "text-teal-800" : "text-danger-limited",
-                    )}
-                  >
-                    {verified ? (
-                      <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    <span>{stateLabel}</span>
-                  </span>
-                  {(evidenceState === "stale" || evidenceState === "partial") && (
-                    <StateBadge state={evidenceState} />
-                  )}
-                </div>
-
-                {/* Verbatim headline + two-line explanation */}
-                <div className="mt-2 min-w-0">
-                  {isPrimary ? (
-                    <h3 className="text-balance text-[16px] font-semibold leading-[1.35] tracking-[-0.015em] text-slate-900">
-                      {finding.title}
-                    </h3>
-                  ) : (
-                    <h4 className="text-balance text-[15px] font-semibold leading-[1.35] tracking-[-0.015em] text-slate-900">
-                      {finding.title}
-                    </h4>
-                  )}
-                  <p className="mt-1 line-clamp-2 max-w-prose text-[13.5px] leading-[1.6] text-slate-500">
-                    {finding.description}
-                  </p>
-                </div>
-
-                {/* Meta line: key metric, impact, confidence, detection */}
-                <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-slate-500">
-                  {hasPrimaryImpact && primaryObservation ? (
-                    <span className="inline-flex min-w-0 items-baseline gap-1.5">
-                      <span
-                        title={
-                          typeof primaryObservation.value === "string"
-                            ? primaryObservation.value
-                            : undefined
-                        }
-                        className="truncate text-[13px] font-semibold tabular-nums text-slate-900"
-                      >
-                        <PrimaryImpactValue item={primaryObservation} />
-                      </span>
-                      <span className="truncate">{primaryObservation.label}</span>
-                      {windowLabel && (
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums">
-                          {windowLabel}
-                        </span>
-                      )}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span aria-hidden="true" className="font-semibold text-slate-300">
-                        —
-                      </span>
-                      <span>No verified observations recorded</span>
-                    </span>
-                  )}
-                  <ImpactMeter level={severity.impactBars} severity={severity} />
                   <span>
                     Confidence:{" "}
-                    <strong className="font-semibold text-slate-900">
-                      {confidenceLabel}
-                    </strong>
+                    <strong className="font-semibold text-dc-on-surface">{confidenceLabel}</strong>
                   </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="font-mono text-[11px] tabular-nums">
-                      Detected {relativeTime(detectedIso)}
-                    </span>
+                </span>
+                <ImpactMeter level={severity.impactBars} severity={severity} />
+                {supportsTieBreak && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-brand-deeper"
+                    title={finding.priority.tie!.statement}
+                  >
+                    <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
+                    Tiebreak applied
                   </span>
-                  {supportsTieBreak && (
-                    <span className="inline-flex items-center gap-1 font-medium text-brand-deeper">
-                      <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
-                      Tiebreak applied
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
             </div>
 
-            {/* Trailing actions: exactly one primary CTA per queue (top item) */}
-            <div className="flex shrink-0 gap-2 md:w-44 md:flex-col">
+            {/* Trailing actions: Inspect (drawer) + Ask Rev (handoff) */}
+            <div className="flex shrink-0 items-center gap-2">
+              <SheetTrigger asChild>
+                <button type="button" className={dc.secondary} aria-label="View full details">
+                  <PanelRightOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Inspect</span>
+                </button>
+              </SheetTrigger>
+
               <button
                 type="button"
                 onClick={handleCtaClick}
                 disabled={pending}
                 className={cn(
-                  "inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[12.5px] font-semibold transition-colors motion-reduce:transition-none md:w-full md:flex-none",
+                  dc.primary,
                   isPrimary
-                    ? "text-white hover:brightness-110 disabled:cursor-wait disabled:opacity-80"
-                    : "border border-line bg-white text-ink hover:border-line-strong hover:bg-workspace disabled:cursor-wait disabled:opacity-80",
-                  cc.focus,
+                    ? ""
+                    : "border-line bg-white text-ink hover:border-line-strong hover:bg-workspace",
                 )}
                 style={
                   isPrimary
@@ -346,28 +299,8 @@ export function PriorityFindingCard({
                   <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
                 <span>{ctaLabel}</span>
-                <ArrowRight
-                  className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none"
-                  aria-hidden="true"
-                />
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               </button>
-
-              <SheetTrigger asChild>
-                <button
-                  type="button"
-                  className={cn(
-                    "inline-flex min-h-10 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-slate-200 bg-white/80 px-3.5 py-2 text-[12.5px] font-semibold text-slate-800 transition-colors hover:bg-slate-100 motion-reduce:transition-none md:w-full",
-                    cc.focus,
-                  )}
-                >
-                  <PanelRightOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>View full details</span>
-                  <ChevronRight
-                    className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none"
-                    aria-hidden="true"
-                  />
-                </button>
-              </SheetTrigger>
             </div>
           </div>
         </div>

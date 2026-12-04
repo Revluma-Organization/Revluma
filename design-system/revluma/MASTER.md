@@ -550,3 +550,64 @@ handoffs, deep links, empty/loading/error honesty, reduced-motion behavior,
 and the token source of truth. `tokens.test.ts` still forbids raw hex outside
 `tokens.ts`; new surfaces use palette utilities, `white` alpha, and CSS-variable
 gradients only.
+
+## Stage 6 Addendum — Operational Intelligence Rebuild (2026-12-03)
+
+**Direction (user feedback):** build the Command Center to the supplied design
+export ("Revluma — Operational Intelligence Dashboard", Drive desktop + mobile
+HTML) rather than restyling the existing card stack. The export is the visual
+reference; the shipped data contracts decide what may be drawn.
+
+**Source of truth for visuals:** `design-assets/desktop-code.html` and
+`design-assets/mobile-code.html`. Both ship a
+Material 3-style role table. Those roles are now the *second* token layer in
+`command-center/tokens.ts` (`design.light` / `design.dark`), emitted as `--dc-*`
+CSS variables and exposed as `dc-*` Tailwind utilities, so one class themes
+itself in light and dark. The Revluma `palette` layer is unchanged and still
+owns the brand CTA ramp and semantic status colours.
+
+**Adopted 1:1 from the export:**
+
+- Role set: primary `#2A14B4` / on-primary-container `#C1BEFF`; surface
+  `#FCF8FF` / `#13121B`; surface-lowest `#FFFFFF` / `#0E0D15`; on-surface
+  `#1B1B23` / `#E4E1ED`; outline-variant `#C7C4D7` / `#464554`. Cards sit on
+  `surface-lowest` inside the `surface` canvas; dividers are `outline-variant`.
+- Page canvas `1360px` (inside the 1440px workspace shell) with a 12-column
+  grid: 8-column working column, 4-column sticky rail.
+- Mono for ranks, counts, resource ids and store domains — Source Code Pro is
+  added to the font import and mapped to `fontFamily.mono`.
+- 24px section rhythm (`space-y-6`), 12px card radius, hairline dividers
+  instead of nested cards, uppercase 11px labels, 36px controls.
+
+**Composition (desktop):**
+
+1. Welcome header (greeting, supporting line, connected-store strip, sync
+   timestamp, Refresh).
+2. Four-card KPI strip: Open issues, Actionable signals, Evidence coverage,
+   Data posture.
+3. 12-column workspace: left 8 columns = "Order & signal velocity" chart +
+   "Today's Priorities" queue; right 4 columns = sticky rail with Operational
+   briefing → Recent signals → Evidence & data coverage → Data readiness →
+   Recent sync activity.
+4. Signals & Activity, then Operational activity, full width.
+
+**Data-honest substitutions (the export shows things the backend does not
+have — these are the replacements, not omissions):**
+
+| Export element | Backend reality | Shipped substitute |
+| --- | --- | --- |
+| Store health 68/100 + sparkline | no score, no series | Open-issues count with severity mix |
+| Per-day revenue/order series | only window totals | Cumulative step chart from window totals, labelled as reconstructed |
+| Signals "trend vs previous period" | no signal comparison | Evaluated/pending counts for the reporting window |
+| Custom-domain metric | not in contract | Store domain shown as identity, not a metric |
+
+No percentage-change chips, scores, sparklines, or "vs previous period"
+comparatives are drawn on this page; the KPI strip's no-trend contract is
+still asserted by `KpiStrip.test.tsx`.
+
+**Unchanged:** data contracts, finding order and tiebreak semantics, severity
+semantics, Rev handoffs (`Ask Rev about this`, `View full details`, `Inspect`),
+deep-link ids (`priority-finding`, `signals-activity`,
+`operational-briefing-heading`, `operational-activity-heading`,
+`evidence-heading`, `business-health-heading`), empty/loading/error honesty,
+reduced-motion behaviour, and the raw-hex ban outside `tokens.ts`.

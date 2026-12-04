@@ -165,7 +165,8 @@ describe("Command Center Welcome Section", () => {
       renderWelcome();
 
       const storeRegion = screen.getByRole("region", { name: "Connected store" });
-      expect(storeRegion.className).toContain("bg-white");
+      // Drive reference store strip: hairline outline-variant on the raised role.
+      expect(storeRegion.className).toContain("bg-dc-surface-lowest");
       expect(storeRegion.className).toContain("flex-wrap");
 
       const badge = screen.getByText("Connected");

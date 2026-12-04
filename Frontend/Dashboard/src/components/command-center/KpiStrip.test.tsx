@@ -101,7 +101,7 @@ describe("KpiStrip", () => {
     expect(
       screen.getByRole("link", { name: "Evidence coverage: 1 of 1 sources available. View data readiness" }),
     ).toHaveAttribute("href", "/dashboard/overview?section=evidence");
-    expect(screen.getByText("3 of 3 evaluated · 7d window")).toBeInTheDocument();
+    expect(screen.getByText(/3 of 3 evaluated · 7d window/)).toBeInTheDocument();
   });
 
   it("never renders 0 for an unevaluated signal state", () => {
@@ -138,12 +138,15 @@ describe("KpiStrip", () => {
 
   it("uses token-driven dense-surface styling with tabular numerals", () => {
     const { container } = renderStrip(commandCenterFixture());
+    // Drive reference: four executive KPIs (store health, issues, signals, coverage).
     const cards = container.querySelectorAll("li > a");
-    expect(cards).toHaveLength(3);
+    expect(cards).toHaveLength(4);
     for (const card of cards) {
       expect(card.className).toContain("rounded-xl");
-      expect(card.className).toContain("border-line-soft");
-      expect(card.className).toContain("bg-white");
+      // Drive reference surfaces: hairline `outline-variant` on the raised
+      // `surface-container-lowest` role, theme-driven through --dc-* variables.
+      expect(card.className).toContain("border-dc-outline-variant");
+      expect(card.className).toContain("bg-dc-surface-lowest");
       expect(card.className).toContain("cursor-pointer");
       expect(card.className).toContain("transition-colors");
       expect(card.className).toContain("focus-visible:ring-2");
