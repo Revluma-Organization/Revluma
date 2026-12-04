@@ -132,12 +132,12 @@ SYNC_DOMAINS = {entry["domain"] for entry in INTEGRATION_RESOURCES if entry["dom
 # gateway (revEvidenceService.DOMAIN_FRESHNESS).
 DOMAIN_FRESH_SECONDS = {
     "orders": 3600, "transactions": 3600, "refunds": 3600, "order.returns": 3600,
-    "inventory": 1800,
+    "inventory": 3600,
     "customers": 4 * 3600, "products": 2 * 3600, "variants": 2 * 3600,
     "collections": 2 * 3600,
     "content": 24 * 3600, "content.pages": 24 * 3600, "content.blogs": 24 * 3600,
     "themes": 24 * 3600,
-    "discounts": 3600, "discount-nodes": 3600, "abandoned_checkouts": 1800,
+    "discounts": 3600, "discount-nodes": 3600, "abandoned_checkouts": 3600,
     "fulfillments": 4 * 3600, "locations": 24 * 3600, "store_domains": 24 * 3600,
     "shop.shipping_configuration": 24 * 3600, "shop.taxes": 24 * 3600,
     "webhooks": 24 * 3600,

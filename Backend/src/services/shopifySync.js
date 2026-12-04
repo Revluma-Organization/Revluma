@@ -835,8 +835,9 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
       if (webhookSetupError) {
         throw Object.assign(new Error('Webhook reconciliation incomplete'), { code: 'ORDER_COVERAGE_WEBHOOK_SETUP_INCOMPLETE' });
       }
-      const { verifyShopifyOrderCoverage } = require('./intelligenceShopifyCoverageProducer');
-      await verifyShopifyOrderCoverage(prisma, store);
+      const { certifyAndRecord } = require('./intelligenceShopifyCoverageProducer');
+      const coverage = await certifyAndRecord(prisma, store);
+      if (!coverage.certified) throw Object.assign(new Error('Order coverage unverified'), { code: coverage.reason });
       logger.info('shopify_order_coverage_certified', { store_id: store.id });
     } catch (coverageError) {
       logger.warn('shopify_order_coverage_unverified', {

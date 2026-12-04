@@ -171,3 +171,26 @@ test('tenant-scoped snapshot and store reads never accept browser tenant or metr
   for (const [, args] of calls) assert.equal(args.where.organization_id, 'merchant-a');
   assert.equal(JSON.stringify(result).includes('access_token'), false);
 });
+
+test('a source being refreshed stays available on its last successful retrieval, never "unknown"', () => {
+  const state = integration({
+    synchronization: { domains: {
+      products: { state: 'running', last_succeeded_at: '2026-11-08T11:20:00.000Z' },
+      customers: { state: 'running', last_succeeded_at: '2026-11-07T20:00:00.000Z' },
+      orders: { state: 'running', last_succeeded_at: null },
+    } },
+    capabilities: [
+      capability('products', { sync_state: 'running', freshness: 'synchronizing', operational: false }),
+      capability('customers', { sync_state: 'running', freshness: 'synchronizing', operational: false }),
+      capability('orders', { sync_state: 'running', freshness: 'synchronizing', operational: false }),
+      capability('collections', { sync_state: 'succeeded', freshness: 'fresh', operational: false }),
+    ],
+  });
+  const byId = Object.fromEntries(resourceEvidence([state], []).map(item => [item.resource, item]));
+  assert.equal(byId.products.availability, 'available');
+  assert.match(byId.products.reason, /refresh is in progress/);
+  assert.equal(byId.customers.availability, 'stale', 'a refresh over an out-of-date result is disclosed as stale');
+  assert.equal(byId.orders.availability, 'not_synchronized', 'a first retrieval is not presented as available');
+  assert.equal(byId.collections.availability, 'partial', 'completed but uncertified coverage is partial, not unknown');
+  assert.ok(Object.values(byId).every(item => item.availability !== 'unknown'));
+});

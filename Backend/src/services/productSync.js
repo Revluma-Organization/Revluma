@@ -375,6 +375,7 @@ async function syncProductById(store, productGid, graphql = shopifyGraphql) {
 
 module.exports = {
   forEachLimited,
+  WRITE_CONCURRENCY,
   PRODUCT_FIELDS,
   mapProduct,
   upsertProduct,

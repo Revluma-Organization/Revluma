@@ -1080,7 +1080,28 @@ async function promoteInactiveCheckouts() {
 // stores waiting on backoff or on the merchant — are written to
 // automation_job_state under the 'store-sync' job.
 const STORE_SYNC_JOB = 'store-sync';
-const STORE_SYNC_LOCK_TTL_SECONDS = intSetting('STORE_SYNC_LOCK_TTL_SECONDS', '3600', 300);
+// The pass renews its claim every STORE_SYNC_LOCK_RENEW_MS, so the TTL only
+// has to outlive a dead process, not a whole pass. With a 1 h TTL, a deploy
+// that killed a pass blocked every store's sync for up to an hour.
+const STORE_SYNC_LOCK_TTL_SECONDS = intSetting('STORE_SYNC_LOCK_TTL_SECONDS', '600', 300);
+const STORE_SYNC_LOCK_RENEW_MS = 60 * 1000;
+
+async function renewSchedulerLock(lock) {
+    if (!lock?.token) return false;
+    try {
+        const renewed = await prisma.$executeRaw`
+            UPDATE automation_job_state
+            SET last_started_at = now(), updated_at = now()
+            WHERE job_name = ${lock.jobName}
+              AND status = 'running'
+              AND last_result->>'lock_token' = ${lock.token}
+        `;
+        return renewed === 1;
+    } catch (error) {
+        logger.warn('scheduler_lock_renew_failed', { lock: lock.jobName, error_type: error?.code || error?.name || 'lock_error' });
+        return false;
+    }
+}
 
 async function runStoreSync() {
     if (storeSyncRunning) return;
@@ -1089,6 +1110,8 @@ async function runStoreSync() {
     storeSyncRunning = true;
     const startedAt = Date.now();
     let outcome = {};
+    const lockHeartbeat = setInterval(() => { void renewSchedulerLock(lock); }, STORE_SYNC_LOCK_RENEW_MS);
+    lockHeartbeat.unref?.();
 
     try {
         // Observation only: it must never block synchronization.
@@ -1116,7 +1139,35 @@ async function runStoreSync() {
         raiseAlert('store_sync_pass_failed', { severity: 'critical', subject: STORE_SYNC_JOB, error_type: errorType });
         outcome = { status: 'failed', error: errorType, result: { latency_ms: Date.now() - startedAt } };
     } finally {
+        clearInterval(lockHeartbeat);
         storeSyncRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
+// Order-history certification on its own cadence (see
+// intelligenceShopifyCoverageProducer.runCoverageCertificationPass).
+const ORDER_COVERAGE_INTERVAL_MS = intSetting('ORDER_COVERAGE_INTERVAL_MS', String(60 * 60 * 1000), 60 * 1000);
+let orderCoverageRunning = false;
+let orderCoverageTimer = null;
+
+async function runOrderCoverageCertification() {
+    if (orderCoverageRunning) return;
+    const lock = await acquireLock('order-coverage', { ttlSeconds: 900 });
+    if (!lock) return;
+    orderCoverageRunning = true;
+    let outcome = {};
+    try {
+        const { runCoverageCertificationPass } = require('./intelligenceShopifyCoverageProducer');
+        const result = await runCoverageCertificationPass(prisma, { now: new Date() });
+        outcome = { status: 'completed', result };
+        logger.info('scheduler_order_coverage_completed', result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'coverage_error';
+        logger.warn('scheduler_order_coverage_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        orderCoverageRunning = false;
         await releaseLock(lock, outcome);
     }
 }
@@ -1304,6 +1355,7 @@ function startScheduler() {
         ['training-observations', runTrainingObservationQueue],
         ['intelligence-findings', runIntelligenceFindingsRefresh],
         ['webhook-delivery-recovery', scheduledWebhookDeliveryRecovery],
+        ['order-coverage', runOrderCoverageCertification],
     ];
 
     startupPasses.forEach(([jobName, runPass], index) => {
@@ -1342,6 +1394,9 @@ function startScheduler() {
         scheduledBusinessState,
         BUSINESS_STATE_INTERVAL_MS
     );
+
+    orderCoverageTimer = setInterval(() => { void runOrderCoverageCertification(); }, ORDER_COVERAGE_INTERVAL_MS);
+    orderCoverageTimer.unref?.();
 
     recommendationOutcomesTimer = setInterval(
         scheduledRecommendationOutcomes,
@@ -1421,6 +1476,11 @@ function stopScheduler() {
     }
 
     logger.info('scheduler_stopping');
+
+    if (orderCoverageTimer) {
+        clearInterval(orderCoverageTimer);
+        orderCoverageTimer = null;
+    }
 
     if (businessStateTimer) {
         clearInterval(businessStateTimer);
@@ -1512,6 +1572,8 @@ module.exports = {
     runWebhookDeliveryRecovery,
     runSyncStallReaper,
     releaseHeldSchedulerLocks,
+    runOrderCoverageCertification,
+    renewSchedulerLock,
     runRecoveryQueue,
     runAutomationQueue,
     runTrainingObservationQueue,

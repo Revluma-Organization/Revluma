@@ -27,6 +27,7 @@ import { MerchantJourneyStatus } from "@/components/MerchantJourneyStatus";
 import { IntegrationStatusBadge } from "@/components/IntegrationStatus";
 import { SyncProgressCard } from "@/components/SyncProgress";
 import { StorePixelCard } from "@/components/integrations/StorePixelCard";
+import { StoreConnectionCheck } from "@/components/integrations/StoreConnectionCheck";
 import {
   platformStatusFromStates,
   normalizeIntegrationState,
@@ -814,6 +815,13 @@ export default function Integrations() {
                             onReconnect={() => void handleReconnect(store)}
                             className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/30"
                           />
+                          {store.connection_status === "connected" && (
+                            <StoreConnectionCheck
+                              storeId={store.id}
+                              onReconnect={() => void handleReconnect(store)}
+                              onRetrySync={() => void handleRetryStoreSetup(store.id)}
+                            />
+                          )}
                         </div>
                         {webhookDetailsStoreId === store.id && createPortal(
                           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Shopify setup details">
@@ -877,7 +885,7 @@ export default function Integrations() {
                               {(store.diagnostics?.synchronization.resources || []).map(resource => (
                                 <li key={resource.resource} className="flex items-start justify-between gap-3 text-xs">
                                   <span className="font-medium">{resourceName(resource.resource)}{resource.required ? " · required" : " · optional"}</span>
-                                  <span className="text-right text-slate-500">{resourceLanguage(resource.error_code || resource.status).label}{resource.retrieved_record_count !== null ? ` · ${resource.retrieved_record_count} retrieved` : ""}</span>
+                                  <span className="text-right text-slate-500">{resourceLanguage(resource.status, resource.error_code).label}{resource.retrieved_record_count !== null ? ` · ${resource.retrieved_record_count} retrieved` : ""}</span>
                                 </li>
                               ))}
                             </ul>
