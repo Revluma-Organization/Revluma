@@ -90,7 +90,7 @@ export function resolvePulseStatus(
     return {
       tone: "blocked",
       label: "Data stale",
-      detail: "figures show the last successful update",
+      detail: "figures describe the last sync",
       attentionFindingId: worst?.id ?? null,
       rankedFindingIds,
       score,
@@ -100,40 +100,13 @@ export function resolvePulseStatus(
     };
   }
 
-  /*
-   * A partial picture is disclosed here because the banner owns "is anything
-   * wrong?", and it is now the only place that answer lives: Today's Brief used
-   * to carry an "Evidence partial" label, and the brief has been removed. Losing
-   * the signal with the card would have left a partial snapshot looking complete
-   * — the failure mode this whole product exists to avoid.
-   *
-   * It ranks below stale and blocked: those mean the data is unusable or old,
-   * which is worse than knowing it is incomplete.
-   */
-  if (data.business_state?.presentation_status === "partial") {
-    return {
-      tone: "attention",
-      label: "Partial picture",
-      detail: "part of your store could not be read",
-      attentionFindingId: worst?.id ?? null,
-      rankedFindingIds,
-      score,
-      description:
-        "This snapshot was generated while part of the store could not be read. The figures " +
-        "that are shown are verified, but they do not yet describe the whole business.",
-    };
-  }
-
   if (blocked.length > 0) {
     const names = blocked.slice(0, 2).map((resource) => resource.label);
     const more = blocked.length - names.length;
     return {
       tone: "blocked",
       label: "Data blocked",
-      // The detail names the actual consequence in merchant words. The brief
-      // used to carry "part of your store could not be read"; with the brief
-      // gone, a bare source count would leave the merchant to infer it.
-      detail: `${blocked.length} source${blocked.length === 1 ? " can't" : "s can't"} be read`,
+      detail: `${blocked.length} source${blocked.length === 1 ? "" : "s"}`,
       attentionFindingId: worst?.id ?? null,
       rankedFindingIds,
       score,

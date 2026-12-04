@@ -195,12 +195,12 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       }),
     );
 
-    // A connected store must never read as an all-clear. Today's Brief used to
-    // say how much of the store it could actually read; the brief is gone, so
-    // the status banner now states the consequence in the same words.
+    // A connected store must never read as an all-clear. The brief says how
+    // much of the store it could actually read, in words rather than codes.
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByText("Data blocked")).toBeInTheDocument();
-    expect(screen.getByText(/1 source can't be read/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/could not be read, so this picture may be incomplete/),
+    ).toBeInTheDocument();
     expect(screen.getAllByText("Limited access").length).toBeGreaterThan(0);
     expect(
       screen.getAllByText("The required Shopify inventory permission is not granted.").length,
@@ -233,29 +233,18 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
       }),
     );
 
-    // Every examined source verified: the page must not hedge about its own
-    // coverage just because webhook delivery is unproven. The brief that used
-    // to carry "Covering all 2 sources" is gone, so the same guarantee is
-    // asserted against the whole rendered page — a stronger check, and the one
-    // that matters now that the claim has no single owner.
-    const page = document.querySelector("[data-command-center]") as HTMLElement;
-    expect(page).toBeTruthy();
-    expect(page.textContent).toContain("2 / 2 sources verified");
-    expect(page.textContent).not.toContain("couldn't be read");
-    expect(page.textContent).not.toMatch(/could not be read, so this picture may be incomplete/);
+    // Every examined source verified: the brief must not hedge about its own
+    // coverage just because webhook delivery is unproven.
+    const brief = document.getElementById("today-brief-heading")!.closest("section");
+    expect(brief).toBeTruthy();
+    expect(brief?.textContent).toContain("Covering all 2 sources");
+    expect(brief?.textContent).not.toContain("couldn't be read");
     expect(document.getElementById("evidence-heading-panel")).toBeNull();
 
-    // The at-a-glance answer — the status banner, which is now the only element
-    // claiming to say whether anything is wrong — stays free of webhook
-    // plumbing. The note itself is not asserted absent page-wide: the
-    // Supporting-intelligence panel still prints the backend's own indicator
-    // explanation inside its "Metric & coverage" disclosure, which predates this
-    // change and is evidence, not a summary. Asserting it away here would have
-    // meant quietly editing a different surface to make a test pass.
-    const banner = document.getElementById("store-status-label")!.closest("section") as HTMLElement;
-    expect(banner).toBeTruthy();
-    expect(banner.textContent).not.toMatch(/webhook/i);
-    expect(banner.textContent).not.toContain(webhookNote);
+    // Webhook vocabulary is banned from the merchant brief, so the note must
+    // not appear anywhere the merchant can read it.
+    expect(brief?.textContent).not.toMatch(/webhook/i);
+    expect(brief?.textContent).not.toContain(webhookNote);
   });
 
   it("enforces the Premium Hybrid V1 palette, typography, and layout tokens", () => {

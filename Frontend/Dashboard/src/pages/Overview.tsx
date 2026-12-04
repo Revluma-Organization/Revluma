@@ -6,6 +6,7 @@ import { FAILURE_MESSAGES, RETRYABLE_KINDS } from "@/lib/commandCenterError";
 import {
   EvidenceFreshness,
   HealthIndicators,
+  OperationalBriefing,
 } from "@/components/command-center/CommandCenterSections";
 import { RecentSignalsPanel } from "@/components/command-center/RecentSignalsPanel";
 import { SignalsTable } from "@/components/command-center/SignalsTable";
@@ -369,15 +370,31 @@ export default function Overview() {
             onReview={status.attentionFindingId ? reviewWorst : undefined}
           />
 
-          {/* ── Band 2: performance ────────────────────────────────────────
-              The store's financial read — what it earned, whether that moved,
-              and what Revluma has verified about why. It leads the page under
-              the state band: Today's Brief was removed, so the trading
-              question it used to raise now has no card above this one. The KPI
-              strip below answers a different question — the *operational*
-              state of the store (open issues, live orders, evidence coverage,
-              signal evaluation, health) — and the two grids never show the
-              same figure. */}
+          {/* ── Band 2: today's brief ──────────────────────────────────────
+              The brief leads. It is the one thing a merchant should read
+              first, so it sits above the KPI strip and the work queue rather
+              than behind a disclosure at the bottom of the page. It keeps the
+              wide column to itself: the summary, the figures and the
+              developments all need a readable measure, and squeezing them into
+              a rail next to the evidence panels was what made the old card
+              feel like a widget instead of a briefing. */}
+          <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
+            <OperationalBriefing
+              data={data}
+              refreshing={refreshing}
+              failure={failure}
+              onRefresh={() => void refetch(true)}
+            />
+          </div>
+
+          {/* ── Band 3: performance ────────────────────────────────────────
+              The financial read: what the store earned, whether that moved,
+              and what Revluma has verified about why. It sits directly under
+              the brief because it is the question the brief raises ("trading
+              above / below the previous period") and the KPI strip below it
+              answers a different one — the *operational* state of the store
+              (open issues, live orders, evidence coverage, signal evaluation,
+              health). Those two grids never show the same figure. */}
           {performance && (
             <div className={cn(pulse.flat, "min-w-0 p-4 sm:p-5")}>
               <StorePerformanceSection
@@ -400,7 +417,7 @@ export default function Overview() {
           {/* ── Band 3: scale ────────────────────────────────────────────── */}
           <KpiStrip data={data} health={health} selected={metric} onSelect={setMetric} />
 
-          {/* ── Bands 4–5: list and detail ──────────────────────────────────
+          {/* ── Band 3 + 4: list and detail ────────────────────────────────
               The queue is the work surface, so it takes the wide column and is
               the only panel with any elevation. The rail answers "where are
               these concentrated?" without repeating the queue's rows. */}
@@ -446,7 +463,7 @@ export default function Overview() {
             </div>
           </div>
 
-          {/* ── Band 6: depth behind disclosure ────────────────────────────
+          {/* ── Band 5: depth behind disclosure ────────────────────────────
               Everything below is supporting evidence. Collapsing it is the
               point: the skill's smell list calls out "a sentence under every
               KPI" and "cards stretched half-empty"; printing nine panels was
@@ -491,7 +508,7 @@ export default function Overview() {
 
           </div>
 
-          {/* ── Band 7: recorded activity ─────────────────────────────────
+          {/* ── Band 6: recorded activity ─────────────────────────────────
               Always visible, because it is where "system" activity is
               distinguished from merchant actions. That distinction is an
               honesty guarantee, not supporting depth, so it must not sit

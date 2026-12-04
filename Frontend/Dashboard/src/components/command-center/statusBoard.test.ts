@@ -161,9 +161,7 @@ describe("resolvePulseStatus — precedence", () => {
     );
     expect(status.tone).toBe("blocked");
     expect(status.label).toBe("Data blocked");
-    // The detail now states the consequence, not just a count: with Today's
-    // Brief removed, the banner is the only place this is said in words.
-    expect(status.detail).toBe("1 source can't be read");
+    expect(status.detail).toBe("1 source");
     expect(status.description).toMatch(/inventory levels/);
   });
 
