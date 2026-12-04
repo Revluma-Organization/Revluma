@@ -865,3 +865,55 @@ pre-existing `no-this-alias` errors.
 header was not a render failure. `fullPage` screenshots of this app capture only
 the viewport, because `main` is the scroll container (`.cc-scroll`); everything
 below the fold was cut, not missing.
+
+---
+
+# Stage 8c — KPI cards to the supplied reference
+
+Reference supplied by the user (`image-4.png`): four separate cards — icon
+chip, label, value, small chart mark — with one card filled in the accent colour
+to mark it active. The user's note on the previous strip: *"just separated by
+lines, and no real dashboard design"*.
+
+That is correct, and the previous treatment had a doctrinal error of my own
+making. `dashboard-design` says *"tiles divided by hairlines, not seven floating
+cards"* — but that rule is scoped to tiles that merely report. These cards
+select the metric the pulse panel draws, so they were already interactive and
+already carried per-card state. The hairline treatment hid both facts.
+
+The applicable ui-ux-pro-max style is **Bento Box Grid** — "modular cards,
+rounded corners (16–24px), soft shadows, clean hierarchy, neutral backgrounds" —
+whose `Best For` explicitly lists dashboards and dashboard tiles.
+
+## What changed
+
+| Before | After |
+| --- | --- |
+| One card, 1px hairline grid, 7px radius | Five separate cards, `rounded-2xl` (16px), soft layered shadow |
+| Icon inline with label at 12.5px | Icon in a 28px tinted circular chip |
+| Selection = faint inner tint + ring | Selection = card filled with `dc-primary`, white type, accent shadow |
+| No chart mark | Categorical mini-bars where a distribution exists |
+| Value 20px | Value 26px display, tabular |
+
+## What was deliberately not changed
+
+- **No invented deltas.** The reference's cards are decorative; ours carry real
+  metrics, and the contract has no previous period, so no card shows a signed
+  percentage. `statusBoard.test.ts` asserts this.
+- **No fake sparkline.** The reference shows a smooth trend line. The payload
+  carries *distributions*, not daily points, so the only chart mark is a
+  categorical bar group on Open issues. A line would imply a time axis that
+  does not exist.
+- **No progress meters.** A first pass added a filled ratio track for coverage,
+  evaluation and health; rendered, they read as "how far through a task". They
+  were removed — the fraction is already stated as `1/1` and `5/6`.
+- **Missing is not zero.** A metric with no value keeps the muted em dash.
+- **Accessibility.** `aria-pressed` on selectable cards, `aria-describedby`
+  tooltips, focus ring, and the filled state is not the only carrier of
+  meaning — the value and label are white-on-accent at 4.5:1+.
+
+## Verified
+
+Rendered in Chromium at 390px and 1512px: cards separate, stack 2-up on phones,
+fifth card spanning the row, `document.scrollWidth − clientWidth === 0`.
+2029 tests pass; lint unchanged (3 pre-existing errors).
