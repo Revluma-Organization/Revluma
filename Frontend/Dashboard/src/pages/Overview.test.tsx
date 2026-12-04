@@ -47,8 +47,8 @@ const fixture = (extra: Partial<CommandCenterData> = {}): CommandCenterData => (
 function mockApi(data: CommandCenterData) {
   vi.spyOn(api, "get").mockImplementation((() => Promise.resolve({ ok: true, status: 200, data: { success: true, data } })) as typeof api.get);
 }
-async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByText("Today\u2019s Brief"); }
-async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByText("Today\u2019s Brief"); }
+async function renderPage(data: CommandCenterData) { mockApi(data); render(<MemoryRouter><Overview /></MemoryRouter>); await screen.findByRole("heading", { name: "Store Performance" }); }
+async function renderPageAt(route: string, data: CommandCenterData) { mockApi(data); render(<MemoryRouter initialEntries={[route]}><Overview /></MemoryRouter>); await screen.findByRole("heading", { name: "Store Performance" }); }
 /** The queue renders a table on desktop and cards below lg; both carry the title. */
 const queueHasFinding = (title: string) =>
   expect(screen.getAllByText(title).length).toBeGreaterThanOrEqual(1);
@@ -126,12 +126,15 @@ describe("Task 216 Command Center", () => {
     // It sits below the title, not between the eyebrow and it.
     expect(title.compareDocumentPosition(greeting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const banner = document.getElementById("store-status-label")!;
+    const performance = screen.getByRole("heading", { name: "Store Performance" });
     const scale = screen.getByRole("region", { name: "Key store indicators" });
     const priorities = screen.getByRole("heading", { name: "Today's Priorities", level: 2 });
     const pulsePanel = document.getElementById("pulse-heading")!;
     const activity = screen.getByRole("heading", { name: "Signals & recorded activity" });
     expect(title.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(banner.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The brief was removed; performance is now the first band under the state.
+    expect(banner.compareDocumentPosition(performance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(performance.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(scale.compareDocumentPosition(priorities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(priorities.compareDocumentPosition(pulsePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The per-source freshness panel used to sit between the rail and the
@@ -147,7 +150,7 @@ describe("Task 216 Command Center", () => {
 
   it("healthy sufficient evidence stays calm and has no promotional cards", async () => {
     await renderPage(fixture());
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Store Performance" })).toBeInTheDocument();
     expect(screen.queryByText(/Execution intelligence/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Evidence-backed intelligence/i)).not.toBeInTheDocument();
   });
@@ -157,7 +160,7 @@ describe("Task 216 Command Center", () => {
     // The brief speaks for the store now, so the assessment headline is no
     // longer the page heading; the story still has to carry the observation
     // without asserting a cause.
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Store Performance" })).toBeInTheDocument();
     expect(screen.getAllByText(/cause is not established|not its cause/).length).toBeGreaterThan(0);
   });
 
@@ -177,14 +180,16 @@ describe("Task 216 Command Center", () => {
     expect(screen.getAllByText(/Historical evidence remains available; it is not current performance/)).toHaveLength(1);
     // Staleness is stated on the page (queue banner + briefing), not buried.
     expect(screen.getAllByText(/stale/i).length).toBeGreaterThan(1);
-    expect(screen.getByRole("heading", { name: "Today\u2019s Brief" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Store Performance" })).toBeInTheDocument();
   });
 
   it("new merchant synchronization does not fabricate comparisons", async () => {
-    await renderPage(fixture({ briefing: { ...fixture().briefing, headline: "Revluma is preparing your first business overview", summary: "Comparisons remain limited until the required history is available." }, metrics: [metric({ value: null, availability: "not_synchronized", availability_reason: "Orders have not synchronized." }) as CommandCenterData["metrics"][number]] }));
-    expect(
-      screen.getByText("Revluma is preparing your first business overview"),
-    ).toBeInTheDocument();
+    await renderPage(fixture({ metrics: [metric({ value: null, availability: "not_synchronized", availability_reason: "Orders have not synchronized." }) as CommandCenterData["metrics"][number]] }));
+    // The brief used to carry the "preparing your first business overview"
+    // headline. It is gone, so the guarantee is asserted where it now lives:
+    // an unsynchronised metric is withheld (em dash + its reason), never shown
+    // as a zero or as a comparison against nothing.
+    expect(screen.getByText("Orders have not synchronized.")).toBeInTheDocument();
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
     expect(screen.queryByText("$18,420.00")).not.toBeInTheDocument();
   });
@@ -203,10 +208,13 @@ describe("Task 216 Command Center", () => {
   });
 
   it("partial and failed generation states remain visible", async () => {
-    await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "partial", computation_status: "partial" }, briefing: { ...fixture().briefing, headline: "A partial operational picture is available" } }));
-    expect(screen.getByText("Evidence partial")).toBeInTheDocument();
+    await renderPage(fixture({ business_state: { ...fixture().business_state, presentation_status: "partial", computation_status: "partial" } }));
+    // "Evidence partial" lived on the brief's data-quality badge. The brief is
+    // gone, so the status banner now carries the disclosure — the page must
+    // still say out loud that the picture is incomplete.
+    expect(screen.getByText("Partial picture")).toBeInTheDocument();
     expect(
-      screen.getByText("A partial operational picture is available"),
+      screen.getByText(/part of the store could not be read/i),
     ).toBeInTheDocument();
   });
 
@@ -391,7 +399,7 @@ describe("Task 217 priority finding evidence and next step", () => {
     await renderPage(priorityFixture(duplicate));
     // Provenance is retained once per surface (desktop table row + mobile
     // card + the brief's single recommended focus), never a duplicated
-    // priority card on the same surface. Today's Brief names the finding once
+    // priority card on the same surface. The priority card names the finding once
     // as its recommendation; it does not re-render the finding card.
     expect(screen.getAllByText("Net sales declined").length).toBeLessThanOrEqual(4);
     expect(screen.getAllByText(/Cause is not established|not its cause/i).length).toBeLessThanOrEqual(3);

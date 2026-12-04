@@ -95,24 +95,25 @@ describe("Operational overview composition (Stage 6)", () => {
     const { container } = await renderOverview(
       commandCenterFixture({ signal_evaluation: evaluation }),
     );
-    const briefing = screen.getByRole("heading", {
-      name: "Today\u2019s Brief",
+    const performance = screen.getByRole("heading", {
+      name: "Store Performance",
       level: 2,
     });
     const supporting = screen.getByRole("heading", { name: "Supporting intelligence" });
     const activity = screen.getByRole("heading", { name: "Operational activity" });
 
-    expect(follows(briefing, supporting)).toBe(true);
+    expect(follows(performance, supporting)).toBe(true);
     expect(follows(supporting, activity)).toBe(true);
-    // The briefing disclosure is open by default: honest state labels must not
+    // The depth disclosure is open by default: honest state labels must not
     // require a click. The telemetry disclosure below begins closed.
     expect(
       screen.getByRole("button", { name: /^Evidence & readiness/ }),
     ).toHaveAttribute("aria-expanded", "true");
 
-    // Deep-link anchors survive the recomposition. The brief's own heading
-    // moved when it was retitled, so the anchor contract follows it.
-    expect(container.querySelector("#today-brief-heading")).toBeTruthy();
+    // Deep-link anchors survive the recomposition. Today's Brief was removed,
+    // so its anchor is gone with it and must not be resurrected by accident.
+    expect(container.querySelector("#today-brief-heading")).toBeNull();
+    expect(container.querySelector("#store-performance-heading")).toBeTruthy();
     expect(container.querySelector("#operational-activity-heading")).toBeTruthy();
     expect(container.querySelector("#business-health-heading")).toBeTruthy();
   });
