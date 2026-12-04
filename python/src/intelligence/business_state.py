@@ -277,6 +277,25 @@ def _build_lock_job_name(organization_id: str) -> str:
     return f"business-state-build:{organization_id}"
 
 
+def _bounded_text(value: Any, limit: int) -> str | None:
+    if value is None:
+        return None
+    return str(value)[:limit]
+
+
+def _bounded_stages_json(diagnostics: dict | None) -> str | None:
+    """Stage timings as JSON for the lease row: integers under known names only."""
+    stages = (diagnostics or {}).get("stages_ms")
+    if not isinstance(stages, dict) or not stages:
+        return None
+    clean = {
+        str(name)[:40]: int(value)
+        for name, value in list(stages.items())[:20]
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+    return json.dumps(clean) if clean else None
+
+
 def _acquire_business_state_lock(organization_id: str, db):
     """Claim an organization-scoped build lease in Postgres.
 
@@ -357,6 +376,7 @@ def _release_business_state_lock(
     computation_status: str | None = None,
     duration_ms: int | None = None,
     error: str | None = None,
+    diagnostics: dict | None = None,
 ) -> None:
     """Release only the lease this worker owns.
 
@@ -392,7 +412,9 @@ def _release_business_state_lock(
                                             'outcome', :outcome,
                                             'state_id', :state_id,
                                             'computation_status', :computation_status,
-                                            'duration_ms', :duration_ms
+                                            'duration_ms', :duration_ms,
+                                            'stages_ms', CAST(:stages_ms AS JSONB),
+                                            'alert_check_error', :alert_check_error
                                         )),
                        last_error = :error,
                        last_completed_at = now(),
@@ -408,6 +430,10 @@ def _release_business_state_lock(
                 "computation_status": computation_status,
                 "duration_ms": duration_ms,
                 "error": error,
+                "stages_ms": _bounded_stages_json(diagnostics),
+                "alert_check_error": _bounded_text(
+                    (diagnostics or {}).get("alert_check_error"), 80
+                ),
             },
         )
         db.commit()
@@ -436,6 +462,29 @@ def _table_exists(db, table_name: str) -> bool:
             {"table_name": f"public.{table_name}"},
         ).scalar()
     )
+
+
+_ALERT_QUEUE_CONFIRMED = False
+
+
+def _alert_queue_available(db) -> bool:
+    """Whether alert_queue exists, checked on the persistence connection.
+
+    A table that exists does not disappear while the process runs, so a
+    positive answer is cached for the process lifetime. A negative answer is
+    re-checked on every build so a migration applied after deploy is picked up.
+    """
+    global _ALERT_QUEUE_CONFIRMED
+    if _ALERT_QUEUE_CONFIRMED:
+        return True
+    present = bool(_persist_execute(
+        db,
+        "SELECT to_regclass('public.alert_queue') IS NOT NULL",
+        scalar=True,
+    ))
+    if present:
+        _ALERT_QUEUE_CONFIRMED = True
+    return present
 
 
 def _rollback_quietly(db) -> None:
@@ -931,7 +980,9 @@ class BusinessState:
 
 # ── Main builder 
 
-def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
+def _build_business_state_unlocked(
+    organization_id: str, db, diagnostics: dict | None = None
+) -> BusinessState:
     """
     Builds a complete BusinessState for an organization from real database data.
 
@@ -951,6 +1002,20 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
     generated_at = datetime.now(timezone.utc)
     warnings: list[str] = []
     computation_status = "complete"
+
+    # Per-stage wall-clock timings, written to the build lease's last_result
+    # by the caller so a slow build is diagnosable straight from SQL. A 40 s
+    # production build whose every query ran in under a millisecond could not
+    # be attributed without the application logs; this makes it attributable.
+    stage_timings: dict[str, int] = {}
+    if diagnostics is not None:
+        diagnostics["stages_ms"] = stage_timings
+    stage_clock = [time.monotonic()]
+
+    def _stage_done(name: str) -> None:
+        now = time.monotonic()
+        stage_timings[name] = int((now - stage_clock[0]) * 1000)
+        stage_clock[0] = now
 
     # One transaction for the whole read phase, so the twelve source queries
     # share a single pooled connection instead of each pinning its own. Behind
@@ -1007,6 +1072,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
 
     store_params = {"store_ids": tuple(store_ids)}
 
+    _stage_done("stores")
     baseline: dict[str, Any] = {}
     baseline_table_available = False
     try:
@@ -1035,6 +1101,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         warnings.append("Historical anomaly baseline is temporarily unavailable.")
         computation_status = "partial"
 
+    _stage_done("baseline")
     current_event_rate = 0.0
     try:
         event_count = db.execute(
@@ -1061,6 +1128,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
     next_rebuild_at = generated_at + next_interval
     staleness_threshold_mins = max(1, int(next_interval.total_seconds() / 60))
 
+    _stage_done("events")
     # ── 2. Revenue metrics
     revenue_today = None
     revenue_yesterday = None
@@ -1131,6 +1199,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         warnings.append("Revenue metrics could not be computed.")
         computation_status = "partial"
 
+    _stage_done("revenue")
     # ── 3. Cart abandonment metrics 
     abandoned_cart_count = None
     abandoned_cart_value = None
@@ -1210,6 +1279,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         warnings.append("Cart abandonment metrics could not be computed.")
         computation_status = "partial"
 
+    _stage_done("carts")
     # ── 4. Customer health metrics 
     churn_risk_count = None
     vip_inactive_count = None
@@ -1266,6 +1336,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         warnings.append("Customer health metrics could not be computed.")
         computation_status = "partial"
 
+    _stage_done("customers")
     try:
         customer_ml_signals = _load_customer_ml_signals(db, store_params)
     except Exception as exc:
@@ -1277,6 +1348,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         warnings.append("Customer-level agent context could not be computed.")
         computation_status = "partial"
 
+    _stage_done("customer_context")
     # ── 5. Build opportunities list 
     opportunities: list[dict] = []
 
@@ -1341,6 +1413,7 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         warnings.append("Business opportunities could not be computed.")
         computation_status = "partial"
 
+    _stage_done("opportunities")
     # ── 6. Build risks list 
     risks: list[dict] = []
 
@@ -1439,21 +1512,6 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         "root_cause_verification": "not_established",
     }
 
-    alert_table_available = False
-    try:
-        alert_table_available = _table_exists(db, "alert_queue")
-    except Exception as exc:
-        logger.exception(
-            "business_state_alert_queue_check_failed",
-            extra={"org_id": organization_id, "error_type": type(exc).__name__},
-        )
-        _rollback_quietly(db)
-        warnings.append("Alert queue availability could not be checked.")
-        computation_status = "partial"
-
-    # Capture warnings raised during availability checks as well as metric collection.
-    state_metadata["warnings"] = list(warnings)
-
     # Every source read is done. Release the read phase's connection so
     # persistence stands alone. A read-scope release failure previously left
     # one session transaction open across the persistence block, coupling
@@ -1464,6 +1522,35 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
     # below behave identically in every environment.
     end_read_scope(db, read_scope)
     _rollback_quietly(db)
+    _stage_done("read_release")
+
+    # The alert-queue check runs here, on the persistence connection, rather
+    # than as the last statement of the read scope. In production the check at
+    # the end of Casa Carlini's ~40 s read phase failed on every build, marking
+    # an otherwise complete snapshot "partial", while all twelve source reads
+    # succeeded. Persistence statements on their own connection succeed on the
+    # same builds, so the check now shares their path.
+    alert_table_available = False
+    try:
+        alert_table_available = _alert_queue_available(db)
+    except Exception as exc:
+        if diagnostics is not None:
+            diagnostics["alert_check_error"] = type(exc).__name__
+        logger.exception(
+            "business_state_alert_queue_check_failed",
+            extra={"org_id": organization_id, "error_type": type(exc).__name__},
+        )
+        _rollback_quietly(db)
+        if anomalies:
+            # Alerts were owed and cannot be queued: the snapshot really is
+            # degraded. With no anomalies nothing was lost, so a complete set of
+            # metrics is not downgraded over an alert that was never needed.
+            warnings.append("Alert queue availability could not be checked.")
+            computation_status = "partial"
+    _stage_done("alert_check")
+
+    # Capture warnings raised during availability checks as well as metric collection.
+    state_metadata["warnings"] = list(warnings)
 
     persistence_failed = False
     # The underlying driver error, kept because the exception raised below is a
@@ -1721,6 +1808,8 @@ def _build_business_state_unlocked(organization_id: str, db) -> BusinessState:
         computation_status = "partial"
         persistence_failed = True
 
+    _stage_done("persistence")
+
     if persistence_failed:
         # Never report the old snapshot as if this rebuild succeeded. The
         # serving layer must return a retryable failure so scheduler telemetry
@@ -1815,9 +1904,10 @@ def build_business_state_with_status(
     state_id: str | None = None
     computation_status: str | None = None
     error_text: str | None = None
+    diagnostics: dict = {}
 
     try:
-        state = _build_business_state_unlocked(organization_id, db)
+        state = _build_business_state_unlocked(organization_id, db, diagnostics)
         outcome = OUTCOME_REBUILT
         state_id = getattr(state, "id", None)
         computation_status = getattr(state, "computation_status", None)
@@ -1837,6 +1927,7 @@ def build_business_state_with_status(
             computation_status=computation_status,
             duration_ms=int((time.monotonic() - started) * 1000),
             error=error_text,
+            diagnostics=diagnostics,
         )
 
 

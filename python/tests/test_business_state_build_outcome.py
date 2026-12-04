@@ -41,7 +41,7 @@ def lock(monkeypatch):
 def test_a_build_that_writes_a_snapshot_reports_rebuilt(monkeypatch, lock):
     built = FakeState("fresh")
     monkeypatch.setattr(
-        business_state, "_build_business_state_unlocked", lambda _org, _db: built
+        business_state, "_build_business_state_unlocked", lambda _org, _db, *_rest: built
     )
     monkeypatch.setattr(
         business_state,
@@ -90,7 +90,7 @@ def test_a_duplicate_build_with_no_previous_snapshot_raises(monkeypatch, lock):
 
 
 def test_the_lock_is_released_even_when_the_build_raises(monkeypatch, lock):
-    def explode(_org, _db):
+    def explode(_org, _db, *_rest):
         raise RuntimeError("source query failed")
 
     monkeypatch.setattr(business_state, "_build_business_state_unlocked", explode)
@@ -105,7 +105,7 @@ def test_the_lock_is_released_even_when_the_build_raises(monkeypatch, lock):
 def test_build_business_state_keeps_its_original_contract(monkeypatch, lock):
     built = FakeState("fresh")
     monkeypatch.setattr(
-        business_state, "_build_business_state_unlocked", lambda _org, _db: built
+        business_state, "_build_business_state_unlocked", lambda _org, _db, *_rest: built
     )
 
     # orchestrator.py and every other existing caller still get a bare state.
@@ -149,7 +149,7 @@ def test_a_successful_build_reports_its_state_and_duration(recorder, monkeypatch
     built = FakeState("fresh-state")
     built.computation_status = "complete"
     monkeypatch.setattr(
-        business_state, "_build_business_state_unlocked", lambda _org, _db: built
+        business_state, "_build_business_state_unlocked", lambda _org, _db, *_rest: built
     )
 
     state, outcome = business_state.build_business_state_with_status("org-1", db=None)
@@ -165,7 +165,7 @@ def test_a_successful_build_reports_its_state_and_duration(recorder, monkeypatch
 
 
 def test_a_failed_build_reports_the_exception_itself(recorder, monkeypatch):
-    def explode(_org, _db):
+    def explode(_org, _db, *_rest):
         raise RuntimeError("could not serialize snapshot")
 
     monkeypatch.setattr(business_state, "_build_business_state_unlocked", explode)
@@ -181,7 +181,7 @@ def test_a_failed_build_reports_the_exception_itself(recorder, monkeypatch):
 
 
 def test_a_persistence_failure_is_reported_not_hidden(recorder, monkeypatch):
-    def explode(_org, _db):
+    def explode(_org, _db, *_rest):
         raise business_state.BusinessStatePersistenceError(
             "Business-state snapshot persistence failed."
         )
@@ -196,7 +196,7 @@ def test_a_persistence_failure_is_reported_not_hidden(recorder, monkeypatch):
 
 
 def test_the_reported_error_is_bounded(recorder, monkeypatch):
-    def explode(_org, _db):
+    def explode(_org, _db, *_rest):
         raise RuntimeError("x" * 5000)
 
     monkeypatch.setattr(business_state, "_build_business_state_unlocked", explode)
