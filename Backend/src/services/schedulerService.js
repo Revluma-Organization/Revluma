@@ -1158,6 +1158,40 @@ async function runOrderCoverageCertification() {
     }
 }
 
+// Move installs still on a non-expiring Shopify offline token to expiring
+// tokens (shopifyTokenMigration). A no-op unless
+// SHOPIFY_EXPIRING_OFFLINE_TOKENS=true; the summary lands in last_result.
+const TOKEN_MIGRATION_INTERVAL_MS = intSetting('SHOPIFY_TOKEN_MIGRATION_INTERVAL_MS', String(60 * 60 * 1000), 5 * 60 * 1000);
+let tokenMigrationRunning = false;
+let tokenMigrationTimer = null;
+
+async function runShopifyTokenMigration() {
+    if (tokenMigrationRunning) return;
+    const { migrationEnabled, runTokenMigrationPass } = require('./shopifyTokenMigration');
+    if (!migrationEnabled()) return;
+    const lock = await acquireLock('shopify-token-migration', { ttlSeconds: 900 });
+    if (!lock) return;
+    tokenMigrationRunning = true;
+    let outcome = {};
+    try {
+        const pass = await runTokenMigrationPass(prisma, { now: () => new Date() });
+        const { results, ...summary } = pass;
+        outcome = { status: 'completed', result: summary };
+        const log = summary.rejected > 0 || summary.retry_later > 0 ? logger.warn : logger.info;
+        log.call(logger, 'scheduler_shopify_token_migration_completed', {
+            candidates: summary.candidates, migrated: summary.migrated, rejected: summary.rejected,
+            retry_later: summary.retry_later, superseded: summary.superseded, skipped: summary.skipped?.length || 0,
+        });
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'token_migration_error';
+        logger.warn('scheduler_shopify_token_migration_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        tokenMigrationRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
 // Task 229 §3/§9: reap sync domains stuck in `running` (no worker progress
 // beyond the stall window) and drive their stores to a canonical terminal
 // state. This is what un-sticks a store wedged in initial_sync_status='running'
@@ -1342,6 +1376,7 @@ function startScheduler() {
         ['intelligence-findings', runIntelligenceFindingsRefresh],
         ['webhook-delivery-recovery', scheduledWebhookDeliveryRecovery],
         ['order-coverage', runOrderCoverageCertification],
+        ['shopify-token-migration', runShopifyTokenMigration],
     ];
 
     startupPasses.forEach(([jobName, runPass], index) => {
@@ -1383,6 +1418,8 @@ function startScheduler() {
 
     orderCoverageTimer = setInterval(() => { void runOrderCoverageCertification(); }, ORDER_COVERAGE_INTERVAL_MS);
     orderCoverageTimer.unref?.();
+    tokenMigrationTimer = setInterval(() => { void runShopifyTokenMigration(); }, TOKEN_MIGRATION_INTERVAL_MS);
+    tokenMigrationTimer.unref?.();
 
     recommendationOutcomesTimer = setInterval(
         scheduledRecommendationOutcomes,
@@ -1466,6 +1503,11 @@ function stopScheduler() {
     if (orderCoverageTimer) {
         clearInterval(orderCoverageTimer);
         orderCoverageTimer = null;
+    }
+
+    if (tokenMigrationTimer) {
+        clearInterval(tokenMigrationTimer);
+        tokenMigrationTimer = null;
     }
 
     if (businessStateTimer) {
@@ -1559,6 +1601,7 @@ module.exports = {
     runSyncStallReaper,
     releaseHeldSchedulerLocks,
     runOrderCoverageCertification,
+    runShopifyTokenMigration,
     renewSchedulerLock,
     runRecoveryQueue,
     runAutomationQueue,
