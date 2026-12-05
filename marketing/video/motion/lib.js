@@ -1,0 +1,68 @@
+/* Motion library: easing, keyframes, kinetic type helpers. Every function is a pure function of time t,
+ * so any frame can be rendered in any order (the renderer seeks frame by frame). */
+(function () {
+  const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+  const lerp = (a, b, p) => a + (b - a) * p;
+  const E = {
+    linear: (p) => p,
+    outCubic: (p) => 1 - Math.pow(1 - p, 3),
+    inCubic: (p) => p * p * p,
+    inOutCubic: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2),
+    outExpo: (p) => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p)),
+    inExpo: (p) => (p <= 0 ? 0 : Math.pow(2, 10 * p - 10)),
+    inOutExpo: (p) => (p <= 0 ? 0 : p >= 1 ? 1 : p < 0.5 ? Math.pow(2, 20 * p - 10) / 2 : (2 - Math.pow(2, -20 * p + 10)) / 2),
+    outBack: (p) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); },
+    outQuint: (p) => 1 - Math.pow(1 - p, 5),
+  };
+  /** progress of t through [a, b], eased */
+  const prog = (t, a, b, ease = E.outExpo) => ease(clamp((t - a) / (b - a)));
+  /** velocity of an eased move (per second, normalised) for motion blur */
+  const vel = (t, a, b, ease = E.outExpo) => {
+    const h = 1 / 120;
+    return (prog(t + h, a, b, ease) - prog(t - h, a, b, ease)) / (2 * h);
+  };
+  /** visible window helper: 1 inside [a, b], with fade in/out durations */
+  const win = (t, a, b, fin = 0.12, fout = 0.12) => Math.min(prog(t, a, a + fin, E.outCubic), 1 - prog(t, b - fout, b, E.inCubic));
+
+  // seeded PRNG so letter-scramble timings are identical on every frame
+  const rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+
+  /** wrap each letter of el in a span; returns spans */
+  function letters(el) {
+    const txt = el.textContent; el.textContent = '';
+    return [...txt].map((ch) => {
+      const s = document.createElement('span'); s.className = 'ch'; s.textContent = ch === ' ' ? '\u00a0' : ch;
+      el.appendChild(s); return s;
+    });
+  }
+
+  // SVG filters for directional motion blur: one per element id, stdDeviation updated per frame
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', 0); svg.setAttribute('height', 0); svg.style.position = 'absolute';
+  document.documentElement.appendChild(svg);
+  const filters = {};
+  function mblur(el, dx, dy = 0) {
+    const id = el.dataset.mb || (el.dataset.mb = 'mb' + Object.keys(filters).length);
+    if (!filters[id]) {
+      const f = document.createElementNS('http://www.w3.org/2000/svg', 'filter');
+      f.setAttribute('id', id); f.setAttribute('x', '-50%'); f.setAttribute('y', '-50%');
+      f.setAttribute('width', '200%'); f.setAttribute('height', '200%');
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'feGaussianBlur');
+      f.appendChild(g); svg.appendChild(f); filters[id] = g;
+    }
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax < 0.3 && ay < 0.3) { el.style.filter = el.dataset.extraFilter || ''; return; }
+    filters[id].setAttribute('stdDeviation', `${ax.toFixed(2)} ${ay.toFixed(2)}`);
+    el.style.filter = `url(#${id}) ${el.dataset.extraFilter || ''}`;
+  }
+
+  function set(el, { x = 0, y = 0, s = 1, sx, sy, r = 0, rx = 0, ry = 0, o = 1, blur = 0, persp = 0 } = {}) {
+    const p = persp ? `perspective(${persp}px) ` : '';
+    const scl = sx !== undefined || sy !== undefined ? `scale(${sx ?? s}, ${sy ?? s})` : `scale(${s})`;
+    el.style.transform = `${p}translate(${x}px, ${y}px) rotateX(${rx}deg) rotateY(${ry}deg) rotate(${r}deg) ${scl}`;
+    el.style.opacity = o;
+    if (blur > 0.05) el.style.filter = `blur(${blur.toFixed(2)}px)`; else if (!el.dataset.mb) el.style.filter = '';
+  }
+
+  window.M = { clamp, lerp, E, prog, vel, win, rng, letters, mblur, set };
+})();
