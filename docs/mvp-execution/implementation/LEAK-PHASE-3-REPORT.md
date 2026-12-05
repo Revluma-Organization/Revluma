@@ -2,7 +2,7 @@
 
 Plan: [revenue-leak-program.md](../revenue-leak-program.md) §4, Phase 3. Decision: REV-DEC-0040 (detector wave A).
 
-Status: **COMPLETE, one Admin spot-check open.** Gates 3.1, 3.2 and 3.3 pass. Gate 3.4 passes against the synced production data; the merchant-side spot-check in Shopify Admin is listed below as the one open item. PR #632 merged as `91a2e11` on 2026-12-05 with all 7 CI checks green. It was deployed on Render (`revluma-backend-lqve`) and the pilot's findings were re-detected at 07:58 UTC on 2026-12-05. The hand check found one wording defect in `broken_internal_links` (an inflated redirect-chain count). It is fixed in the follow-up PR that carries this report (see *Post-deploy fix*).
+Status: **COMPLETE, one Admin spot-check open.** Gates 3.1, 3.2 and 3.3 pass. Gate 3.4 passes against the synced production data; the merchant-side spot-check in Shopify Admin is listed below as the one open item. PR #632 merged as `91a2e11` on 2026-12-05 with all 7 CI checks green. It was deployed on Render (`revluma-backend-lqve`) and the pilot's findings were re-detected at 07:58 UTC on 2026-12-05. The hand check found one wording defect in `broken_internal_links` (an inflated redirect-chain count). It was fixed and deployed in PR #634 (see *Post-deploy fix*); the corrected count is verified in production.
 
 ## What shipped
 
@@ -68,9 +68,23 @@ No finding (cleared or not assessable): `store_policies_missing` (all 4 policies
 | Broken links | Every counted redirect ends on a draft or missing product, either directly or through other dead product URLs (which do redirect onward). No counted chain passes through a page that resolves. **But** the description said "2,662 redirects need more than one hop" and "Of 4,441 URL redirects": both counted redirects *from* live blog articles and the homepage, which Shopify never applies. | Headline true; description fixed |
 | Existing: `abandoned_checkouts_open`, `inventory_stockouts`, `unfulfilled_orders_backlog` | Unchanged since Phase 2 (20.13 USD; 7 variants; 10 orders, 667.47 USD). | True |
 
-## Post-deploy fix (this PR)
+## Post-deploy fix (PR #634, merged as `f042498`, deployed 2026-12-05)
 
-`analyzeRedirects` treated only active product pages as pages that resolve. Shopify applies a redirect only when its path does not resolve, so redirects from the homepage, collections, published pages, blogs and published articles never fire, and a hop through such a page ends there. New `liveContentPaths` builds that set from the synced `collections`, `content.pages` and `content.blogs` (articles are complete on the pilot: `hasNextPage` false for all 5 blogs). A read-only recursive SQL replica of the corrected walk on the pilot gives: **1,025** redirects that can take effect (from 5,247), **272** ending on an unavailable product across **109** products, **25** loops, **43** multi-hop chains (was 2,662). With the 2 content links, the headline becomes about 299 (was 303). The description now says "Of N URL redirects that can take effect". `collections` is added to the detector's freshness gate and data contract. New test: `redirects: hops stop at pages that resolve`. This needs a deploy; the pilot's finding updates on the next detection after it.
+`analyzeRedirects` treated only active product pages as pages that resolve. Shopify applies a redirect only when its path does not resolve, so a redirect from the homepage, a collection, a published page, a blog or a published article never fires, and a hop through such a page ends there. New `liveContentPaths` builds that set from the synced `collections`, `content.pages` and `content.blogs` (articles are complete on the pilot: `hasNextPage` false for all 5 blogs, 821 articles, 767 published). The description now reads "Of N URL redirects that can take effect". `collections` is added to the detector's freshness gate and data contract. New test: `redirects: hops stop at pages that resolve`.
+
+Production after the deploy (pilot sync finished 08:09 UTC, findings re-detected 08:19:51 UTC):
+
+| Evidence | Before (07:58) | After (08:19) |
+|---|---|---|
+| Redirects that can take effect | 4,441 | 4,439 |
+| Multi-hop chains | 2,662 | **424** |
+| Redirects ending on a product not for sale | 277 (111 products) | 277 (111 products) |
+| Loops / content links | 24 / 2 | 24 / 2 |
+| Headline | 303 | 303 |
+
+Only the chain count was wrong, and the deploy fixed it. A separate read-only recursive SQL walk on the pilot, using the same rules (one entry per source path, store hosts stripped from targets, hops stop at pages that resolve), also gives **424** chains. Only one redirect starts on a published article, so the number of redirects that can take effect and the headline hardly change. The broken count looks only at where a redirect finally lands. A dead product URL with its own redirect is followed onward, as Shopify does, so a redirect counts only if it ends on a product not for sale. A direct read-only count agrees: 283 redirects point straight at a draft (131) or missing (152) product page that has no redirect of its own. That count does not leave out redirects from pages that resolve. The top target is `growth-more-for-less` (a draft, 7 redirects).
+
+Correction to the PR #634 description: its estimate (1,025 redirects that can take effect, 272 broken, 43 chains, headline about 299) came from a faulty replica query and did not match production. The production figures above replace it.
 
 ## Deferred
 
