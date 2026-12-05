@@ -64,6 +64,8 @@ Only real events. Anything marked **[Splendor]** needs his facts first.
 | # | Title on screen | Chapter | Source |
 |---|---|---|---|
 | 1 | Your Life As A Founder (Part 1) | Server shut down over $7 → "all you wanted was one customer" → 200 stores one by one, the dust-plug button → 200 emails, 5 replies → "sold out on purpose… they weren't" → "both your fixes are wrong. She's right." → a night of free hosts that all want a card → the server sleeps 4–6:30, bill still $0 → one store signs up | `videos/s01_founder.py`, **done** (64 s) |
+| P2 | I Built an AI That Investigates Why Customers Don't Buy | Why visitors leave: one checkout is a clue, many are a pattern; real Revluma screens in Scene 5 | `videos/s02_investigate.py`, **done** (87 s) |
+| P3 | Nobody Tells You What Building a Startup Actually Feels Like | Splendor's own script: the highlights vs the 3 a.m. reality (debugging, failed experiments, unanswered emails, building something nobody knows exists yet) → showing up every day → "to every founder building from zero: keep going" → asks the audience for the hardest part | `videos/s03_reality.py`, **done** (78 s) |
 | 2 | Your Life As A Leak Hunter | Five leaks on live stores: $34 card → different price and currency at the last step, price jumps ~40 % on click, "Cyber Monday, today only" on a Wednesday, set of five for $0.99 and every product weighing 0 g, the jewelry button that opens dust plugs | X day 3, LinkedIn day 3 |
 | 3 | Your Life With $0 Servers | Suspended $7 short → a night of free hosts that all want a card → "what actually needs to be awake?" → Python sleeps until there's work, the backend naps 2.5 h a night → half the hours, bill still $0 | LinkedIn day 2, X day 2 |
 | 4 | Your Life As A Cold Emailer | 200 personal emails with real fixes, 5 replies, 1 joins → the waitlist asked 11 required questions → now 2 | X day 2 |
@@ -83,6 +85,8 @@ Only real events. Anything marked **[Splendor]** needs his facts first.
 5. Render again: same command. `--sheet` makes a one-frame-per-second contact sheet for review.
 
 ## Part 2 onward: cinematic renderer (`cine.py`)
+
+Part 3 (`videos/s03_reality.py`) uses the same renderer with only anime frames, no product footage. Its 10 frames were all generated from `splendor.png`. A source backup (frames + voice + word timings) is in the Drive video folder as "Part 3 - source art + voice (backup).zip".
 
 Episode 2, "I Built an AI That Investigates Why Customers Don't Buy" (`videos/s02_investigate.py`),
 uses a full-frame anime-documentary format instead of the Part 1 band layout. It has:
