@@ -61,10 +61,27 @@ months later. The check script in step 4 exists to catch precisely this.
    - Platform: **Node.js** (or "JavaScript → Node.js")
    - Name: `revluma-api`
 
-You do **not** need to run any setup wizard or install anything Sentry tells you
-to install. The code is already written. When Sentry shows you a snippet, look
-for **"Configure SDK"** → then find the line starting `dsn:` — that is the value
-you need. Or use step 2 below, which is more reliable.
+### If Sentry shows you an agent/coding-assistant screen
+
+Sentry's onboarding may greet you with **"Set up Sentry using your coding
+agent"** and a one-time `sntryh_…` handoff code. **Skip it.** Click **Skip
+setup**, or the **"Prefer to do it yourself? Set up manually"** link underneath.
+
+That flow installs the Sentry CLI, runs a sign-in against your account, and
+then tries to add the SDK to your source. The SDK is already committed and
+live here — running it would at best do nothing and at worst add a second,
+conflicting initialisation. The handoff code is also single-use and has to be
+pasted into a shell that can reach `cli.sentry.dev`; this guide needs neither.
+
+You are only after two strings, the DSNs. Nothing else on that screen is
+useful to you.
+
+### Where the DSN actually is
+
+**Settings → Projects → `<project>` → SDK Setup → Client Keys (DSN).** The
+value looks like `https://abc123@o456.ingest.us.sentry.io/7890123`.
+
+Ignore any generated snippet; you are not pasting code anywhere.
 
 ---
 
@@ -153,7 +170,47 @@ Optional (safe defaults are already correct, set only if you want them):
 
 ---
 
-## Step 6 — Prove it works end to end
+## Step 6 — Source maps (optional, but this is what makes a stack trace useful)
+
+Without this, a production crash reads:
+
+```
+TypeError: Cannot read properties of undefined (reading 'replaceAll')
+    at index-Brcdg1ep.js:412:8891
+```
+
+which tells you *which build* broke and nothing about *where*. With it, the
+same event points at `findingDisplay.ts:70`. Worth ten minutes.
+
+You need one more thing from Sentry: a **build auth token**, which is different
+from the DSN and can upload source maps.
+
+1. Sentry → **Settings → Auth Tokens → Create New Token**
+2. Scopes: **`project:releases`** (add `org:read` if the project picker is
+   awkward). Nothing else.
+3. Copy it — it is shown once.
+
+Then in Vercel, add three more environment variables (Production + Preview):
+
+| Key | Value |
+|---|---|
+| `SENTRY_AUTH_TOKEN` | the token from the list above |
+| `SENTRY_ORG` | your organization slug (in the URL: `sentry.io/organizations/<slug>/`) |
+| `SENTRY_PROJECT` | `revluma-dashboard` |
+
+Redeploy. The build log will mention `@sentry/vite-plugin`; if the upload
+succeeds, stacks are readable in Sentry.
+
+**If you skip this step, nothing breaks.** Builds run exactly as before and
+stack traces stay minified. The variable is optional on purpose: a monitoring
+tool must never be able to fail a deploy.
+
+**This is safe to get wrong.** If the token is invalid or revoked the build
+still succeeds, the upload fails, and the source maps are **deleted from the
+output anyway** — so a bad token costs you readable stack traces, never a leak
+of the dashboard's source. That is verified in the test suite.
+
+## Step 7 — Prove it works end to end
 
 Do both. A reporter you have not seen receive an event is a reporter you do not
 know works.
@@ -201,7 +258,7 @@ arrives; the verification script in step 3 already proved the DSN and key work.
 
 ---
 
-## Step 7 — Turn on the quota guards (2 minutes, do not skip)
+## Step 8 — Turn on the quota guards (2 minutes, do not skip)
 
 The free plan drops every event after 5,000 in a month. **The quota is consumed
 fastest during an incident** — the bug that fires 5,000 times in an afternoon is
@@ -255,7 +312,7 @@ If it is absent, the build did not see the variable.
 
 **The dashboard works but you see no `revluma-dashboard` events at all after a
 week of real traffic.** That may simply be accurate — the overview crashes were
-fixed in #649–#651. Confirm with the test throw in step 6.
+fixed in #649–#651. Confirm with the test throw in step 7.
 
 **Backend events never arrive.** Check `SENTRY_DSN` is on the **web** service,
 not a worker or the Python service. Render logs a startup line; if the DSN were
