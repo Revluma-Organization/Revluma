@@ -211,7 +211,7 @@ export function OperationalBriefingSection({
               {context.timezone ? (
                 <>
                   <span aria-hidden="true"> · </span>
-                  {context.timezone.replaceAll("_", " ")}
+                  {typeof context.timezone === "string" ? context.timezone.replaceAll("_", " ") : "UTC"}
                 </>
               ) : null}
             </p>

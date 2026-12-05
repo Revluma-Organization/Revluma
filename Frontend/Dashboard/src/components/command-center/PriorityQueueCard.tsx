@@ -121,7 +121,7 @@ export function PriorityQueueCard({
               >
                 <span className="font-medium text-dc-on-surface">{item.title}</span>
                 <span className="text-[11px] text-dc-on-surface-variant">
-                  not current: {item.reason.replaceAll("_", " ")}
+                  not current: {typeof item.reason === "string" ? item.reason.replaceAll("_", " ") : "Reason unavailable"}
                 </span>
               </li>
             ))}
