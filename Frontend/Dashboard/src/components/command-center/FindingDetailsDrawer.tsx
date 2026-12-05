@@ -250,7 +250,9 @@ export function FindingDetailsDrawer({
                       <MetricValue item={obs} />
                     </p>
                     <p className="mt-0.5 text-[11px] capitalize text-ink-muted">
-                      {obs.period.replaceAll("_", " ")}
+                      {typeof obs.period === "string" && obs.period
+                        ? obs.period.replaceAll("_", " ")
+                        : "Observation"}
                     </p>
                   </div>
                 ))}
@@ -430,7 +432,9 @@ export function FindingDetailsDrawer({
               <div>
                 <dt className="font-medium text-ink-tertiary">Lifecycle validity</dt>
                 <dd className="mt-0.5 text-ink">
-                  {finding.lifecycle.current_validity.replaceAll("_", " ")}
+                  {typeof finding.lifecycle?.current_validity === "string"
+                    ? finding.lifecycle.current_validity.replaceAll("_", " ")
+                    : "Not recorded"}
                 </dd>
               </div>
               <div>

@@ -349,7 +349,13 @@ function recommendationForFinding(finding, assessment) {
 function observationFor(finding) {
   const e = object(finding.evidence);
   const money = (value, label, period) => ({ label, value: finite(value), unit: 'money', currency: text(e.currency, 3), period, availability: finite(value) === null || !e.currency ? 'unknown' : 'available' });
-  const count = (value, label, period) => ({ label, value: finite(value), unit: 'count', currency: null, period, availability: finite(value) === null ? 'unknown' : 'available' });
+  // `period` defaults to 'observation' exactly like `statusObs`. Without it,
+  // every `count(...)` call that omits the third argument produced
+  // `period: undefined`, and the drawer renders that field through
+  // `.replaceAll()` — so opening those findings threw
+  // "Cannot read properties of undefined (reading 'replaceAll')" and took the
+  // page down. 12 of the 25 open finding types hit this path.
+  const count = (value, label, period = 'observation') => ({ label, value: finite(value), unit: 'count', currency: null, period, availability: finite(value) === null ? 'unknown' : 'available' });
   const statusObs = (value, label, period = 'observation') => ({ label, value: text(value, 120), unit: 'status', currency: null, period, availability: text(value, 120) ? 'available' : 'unknown' });
   if (funnelContract.FUNNEL_TYPE_SET.has(finding.type)) return funnelContract.funnelObservations(finding, { count, money, statusObs });
   if (leakContract.LEAK_TYPE_SET.has(finding.type)) return leakContract.leakObservations(finding, { count, money, statusObs });
