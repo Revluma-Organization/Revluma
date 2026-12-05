@@ -212,6 +212,28 @@ async function acquireLock(lockName, options = {}) {
 }
 
 /**
+ * Shorten a thrown error into something safe to persist. Prisma's validation
+ * errors carry a multi-line message with the offending call and a docs link;
+ * the first line names the argument and is the part an operator needs.
+ */
+function truncateErrorDetail(error, limit = 500) {
+    const raw = error?.message;
+    if (typeof raw !== 'string') return null;
+    // Prisma leads with "Invalid `prisma.x.y()` invocation:" and trails with a
+    // docs link; neither names the problem. The clause that does is in between.
+    const informative = raw
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line
+            && !line.startsWith('Invalid `prisma')
+            && !line.startsWith('Note:')
+            && !line.startsWith('https://'));
+    const detail = informative.join(' — ');
+    if (!detail) return null;
+    return detail.length > limit ? `${detail.slice(0, limit - 1)}…` : detail;
+}
+
+/**
  * Release a lock this instance owns and record the pass outcome. `outcome`
  * is passed to releaseDbLock: { result, error, status }.
  */
@@ -1140,9 +1162,22 @@ async function runStoreSync() {
         log.call(logger, 'scheduler_store_sync_completed', result);
     } catch (error) {
         const errorType = error.code || error.name || 'scheduler_error';
-        logger.error('scheduler_store_sync_failed', { error_type: errorType });
-        raiseAlert('store_sync_pass_failed', { severity: 'critical', subject: STORE_SYNC_JOB, error_type: errorType });
-        outcome = { status: 'failed', error: errorType, result: { latency_ms: Date.now() - startedAt } };
+        // `errorType` is only the class name, which is not enough to act on: a
+        // PrismaClientValidationError reads identically whether the cause is a
+        // bad filter, a bad value or a missing field. Production spent an hour
+        // with `last_error = 'PrismaClientValidationError'` and no way to tell
+        // which clause was wrong. Keep the message too, bounded, so the next
+        // failure names its own cause.
+        const detail = truncateErrorDetail(error);
+        logger.error('scheduler_store_sync_failed', { error_type: errorType, error_detail: detail });
+        raiseAlert('store_sync_pass_failed', {
+            severity: 'critical', subject: STORE_SYNC_JOB, error_type: errorType, error_detail: detail,
+        });
+        outcome = {
+            status: 'failed',
+            error: detail ? `${errorType}: ${detail}` : errorType,
+            result: { latency_ms: Date.now() - startedAt },
+        };
     } finally {
         clearInterval(lockHeartbeat);
         storeSyncRunning = false;
