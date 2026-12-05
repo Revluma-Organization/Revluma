@@ -495,8 +495,11 @@ def rounded_mask(size, r):
     return m
 
 
-def panel_layer(ctx: Ctx, shot_img: Image.Image, width: int, tilt: float = 0.0) -> Image.Image:
-    """Screenshot as a floating glass panel: rounded, thin cyan rim, soft glow; optional perspective tilt."""
+def panel_layer(ctx: Ctx, shot_img: Image.Image, width: int, tilt: float = 0.0, cache: bool = True) -> Image.Image:
+    """Screenshot as a floating glass panel: rounded, thin cyan rim, soft glow; optional perspective tilt.
+
+    cache=False for zooming shots: their width changes every frame, and caching one 4K RGBA layer
+    per width ran a render worker out of memory."""
     key = ("panel", id(shot_img), width, tilt)
     if key in ctx.misc:
         return ctx.misc[key]
@@ -523,7 +526,8 @@ def panel_layer(ctx: Ctx, shot_img: Image.Image, width: int, tilt: float = 0.0) 
         dst = [(0, 0), (w2, d), (w2, h2 - d), (0, h2)]
         coeffs = _persp(dst, src)
         lay = lay.transform(lay.size, Image.PERSPECTIVE, coeffs, Image.BICUBIC)
-    ctx.misc[key] = lay
+    if cache:
+        ctx.misc[key] = lay
     return lay
 
 
@@ -687,7 +691,7 @@ class Episode:
         cx, cy, z = x0 + (x1 - x0) * q, y0 + (y1 - y0) * q, z0 + (z1 - z0) * q
         # z = how many screen widths the screenshot spans; (cx, cy) = screenshot point placed at frame centre
         width = int(ctx.W * 0.92 * z)
-        lay = panel_layer(ctx, shot_img, width)
+        lay = panel_layer(ctx, shot_img, width, cache=False)
         pad = ctx.px(60)
         h = lay.height - 2 * pad
         ox = ctx.W / 2 - (pad + cx * width)

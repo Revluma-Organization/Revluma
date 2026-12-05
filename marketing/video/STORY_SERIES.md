@@ -113,14 +113,14 @@ Toolchain (all offline, nothing is persisted outside the repo):
   - `--res 1080` makes a draft (about 6 min).
   - `--res 2160` makes the 4K master plus a 1080p copy.
 
-### Part 2 product screens (real dashboard components)
-These come from the dashboard's own DEV preview routes, which use sample data built into the repo,
-captured in dark theme at 2x with `tools/dashboard_shots.cjs`. Crops are in CSS px:
-- `command_center`: `/dashboard/__preview/brief-document`, box (338, 62, 1262, 550), the Operational Brief executive briefing.
-- `store_performance`: `/dashboard/__preview/performance`, box (197, 90, 1042, 662).
-- `evidence`: brief-document, box (338, 1192, 1262, 1636), Intelligence findings (verified evidence vs unconfirmed factors).
-- `rev_intelligence`: performance, box (1044, 194, 1372, 714), "Worth your attention" with "Investigate with Rev".
-- `next_steps`: brief-document, box (338, 884, 1262, 1168), Recommended priorities + Critical developments.
-
-The sample data is in USD. For a store-specific episode, capture the live dashboard of that store,
-so money shows in the store's own currency.
+### Part 2 product screens (real Revluma screenshots)
+Final version: screenshots Splendor took of the live dashboard (test store, light theme, 1920 px wide).
+Each crop is upscaled 4x with `upscale.py` (Real-ESRGAN), scaled back to 3072 px wide (2048 for the
+narrow one) and padded 1.2% in its corner colour. Crops are in the original screenshot pixels:
+- `command_center`: Command Center overview, box (372, 144, 1892, 749): greeting, KPI cards, Today's Priorities, severity donut.
+- `store_performance`: Rev Intell home, box (371, 98, 1887, 840): "What do you want to know about revluma-test-store-v1?".
+- `evidence`: Rev Intelligence sample investigation (site demo, marked "Sample store"), box (184, 10, 1697, 788).
+- `rev_intelligence`: Today's Priorities findings list, box (404, 103, 1378, 877).
+- `next_steps`: Today's Brief / Operational Brief, box (372, 98, 1892, 872), ends on Recommended Priority #1.
+The sidebar (with the account name and email) is cropped out on purpose.
+The earlier DEV-preview captures (`tools/dashboard_shots.cjs`) are kept in `assets/s02/screens_preview_v1/`.
