@@ -199,11 +199,17 @@ function redirectUriForRequest(configuredRedirectUri, req, env = process.env) {
 const OBSERVATION_WRITE_SCOPES = Object.freeze(['write_pixels']);
 const observationScope = (scope) => /^read_[a-z_]+$/.test(scope) || OBSERVATION_WRITE_SCOPES.includes(scope);
 
-const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
-  const { redirectUri: configuredRedirectUri } = getShopifyOAuthConfig();
-  // A shop with its own custom-distribution pilot app is sent to that app.
-  const { apiKey, pilot } = shopifyAppForShop(shop);
-  const redirectUri = redirectUriForRequest(configuredRedirectUri, req);
+/**
+ * The scopes the OAuth request will ask Shopify for, for one shop.
+ *
+ * Separate from `buildInstallUrl` because the callback needs the same answer
+ * after the fact: Shopify reports what it *granted*, and a grant smaller than
+ * the request is a silently degraded install. Before this was a shared
+ * function, nothing ever compared the two, so a store could reconnect into a
+ * 25-scope read-only grant while the app believed it had asked for the pixel.
+ */
+function requestedScopes({ shop, scopePlan = null } = {}) {
+  const { pilot } = shopifyAppForShop(String(shop || ''));
   const configuredScopes = String(process.env.SHOPIFY_SCOPES || '')
     .split(',')
     .map((scope) => scope.trim())
@@ -235,17 +241,29 @@ const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
     'read_legal_policies',
     'read_online_store_navigation',
   ])].join(',');
-  // Pilot (custom-distribution) apps run on live merchant stores before
-  // review: they only ever ask for read access, plus write_pixels when it is
-  // configured, which only allows the Revluma analytics pixel.
-  // They also always ask for every scope the post-install authorization check
-  // requires, so a pilot connect can never fail on a missing baseline scope
-  // when SHOPIFY_SCOPES is shorter than expected.
+  // Pilot (custom-distribution) apps run on live merchant stores before review:
+  // they only ever ask for read access, plus write_pixels when it is configured,
+  // which only allows the Revluma analytics pixel. They also always ask for
+  // every scope the post-install authorization check requires, so a pilot
+  // connect can never fail on a missing baseline scope when SHOPIFY_SCOPES is
+  // shorter than expected.
+  //
+  // This filter lives here, not in buildInstallUrl, so the callback compares
+  // Shopify's grant against the list that was actually sent.
   const requestedScope = pilot
     ? [...new Set([...scope.split(','), ...REQUIRED_BASELINE_SCOPES])]
       .filter(observationScope)
       .join(',')
     : scope;
+  return { scope: requestedScope, pilot, configuredScopes, preserved, added };
+}
+
+const buildInstallUrl = ({ shop, state, scopePlan = null, req = null }) => {
+  const { redirectUri: configuredRedirectUri } = getShopifyOAuthConfig();
+  // A shop with its own custom-distribution pilot app is sent to that app.
+  const { apiKey } = shopifyAppForShop(shop);
+  const redirectUri = redirectUriForRequest(configuredRedirectUri, req);
+  const { scope: requestedScope } = requestedScopes({ shop, scopePlan });
   const params = new URLSearchParams({
     client_id: apiKey,
     scope: requestedScope,
@@ -304,6 +322,7 @@ module.exports = {
   getShopifyOAuthConfig,
   buildInstallUrl,
   OBSERVATION_WRITE_SCOPES,
+  requestedScopes,
   redirectUriForRequest,
   callbackHosts,
   verifyHmac,
