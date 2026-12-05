@@ -12,6 +12,10 @@ export default defineConfig(({ mode }) => ({
     "import.meta.env.VITE_RELEASE": JSON.stringify(
       (process.env.VITE_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA || "dev").slice(0, 12),
     ),
+    // Exposed to the client bundle by Vite's own `import.meta.env` handling
+    // only when the variable is prefixed VITE_. Sentry reads it in release
+    // tagging, so declare it here to keep the two in step.
+    "import.meta.env.VITE_SENTRY_RELEASE": JSON.stringify(process.env.VITE_SENTRY_RELEASE || ""),
   },
   server: {
     host: "::",
