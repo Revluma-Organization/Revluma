@@ -16,6 +16,7 @@ import { OperationalBriefingSection } from "./OperationalBriefingSection";
 import { TopPrioritiesSection } from "./TopPrioritiesSection";
 import { cc } from "./tokens";
 import type { BusinessMetric, CommandCenterData, EvidenceResource } from "./types";
+import { formatCurrency } from "@/lib/currency";
 
 export {
   BusinessOverviewHeader,
@@ -43,10 +44,8 @@ function useWorkspaceNavigation() {
   };
 }
 
-const money = (value: number, currency: string) => {
-  try { return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value); }
-  catch { return `${value} ${currency}`; }
-};
+// The store's own currency sign (₦, €, $ ...), never an assumed dollar.
+const money = (value: number, currency: string) => formatCurrency(value, currency) ?? `${value} ${currency}`;
 const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : "Not recorded";
 const relative = (value: string | null) => {
   if (!value) return "Not recorded";

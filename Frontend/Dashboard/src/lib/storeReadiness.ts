@@ -1,5 +1,6 @@
 import type { BusinessHealthContract, BusinessIndicator } from "@/lib/businessHealth";
 import type { CommandCenterData, EvidenceResource, Finding } from "@/components/command-center/types";
+import { formatCurrency } from "./currency";
 
 /**
  * The Store Readiness & Performance screen's model.
@@ -383,10 +384,10 @@ function formatIndicatorValue(indicator: BusinessIndicator): string | null {
   const delta = typeof pct === "number" && Number.isFinite(pct)
     ? ` (${pct > 0 ? "+" : ""}${pct.toFixed(1)}%)`
     : "";
+  // The store's own currency sign (₦, €, $ ...), never an assumed dollar.
   const money = (amount: number) => {
-    const code = currency ?? "";
     const formatted = amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return `${code ? `${code} ` : ""}${formatted}`.trim();
+    return formatCurrency(amount, currency, { fractionDigits: 2 }) ?? `${currency ? `${currency} ` : ""}${formatted}`.trim();
   };
 
   switch (category) {
@@ -596,7 +597,7 @@ export function resolveHeadlines(data: CommandCenterData): HeadlineFigure[] {
       label: "Average order value",
       // A bare number beside a money label is ambiguous about its unit, so the
       // ISO code travels with it exactly as it does on net revenue.
-      value: code ? `${code} ${amount}` : amount,
+      value: (code && formatCurrency(aov, code, { fractionDigits: 2 })) || (code ? `${code} ${amount}` : amount),
       change: null,
       changeTone: "neutral",
       note: `Derived from ${orders.value.toLocaleString()} orders — the backend does not report AOV directly.`,

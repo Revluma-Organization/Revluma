@@ -33,12 +33,12 @@ describe("deriveMetricCards (evidence-bound KPI cards)", () => {
     ));
     expect(cards).toHaveLength(1);
     const [card] = cards;
-    expect(card.valueText).toBe("USD 1,250.00");
+    expect(card.valueText).toBe("$1,250.00");
     expect(card.trust).toBe("verified");
-    expect(card.change).toMatchObject({ absolute: 250, relative: 0.25, direction: "up", previousText: "USD 1,000.00", previousId: "ev-revenue-prev" });
-    expect(formatChange(card, card.change!)).toBe("+USD 250.00");
+    expect(card.change).toMatchObject({ absolute: 250, relative: 0.25, direction: "up", previousText: "$1,000.00", previousId: "ev-revenue-prev" });
+    expect(formatChange(card, card.change!)).toBe("+$250.00");
     expect(formatRelative(card.change!)).toBe("+25%");
-    expect(describeMetricCard(card)).toBe("Recorded order value: USD 1,250.00, up USD 250.00 (25%) from USD 1,000.00 in the previous period.");
+    expect(describeMetricCard(card)).toBe("Recorded order value: $1,250.00, up $250.00 (25%) from $1,000.00 in the previous period.");
   });
 
   it("never pairs records across currencies or units", () => {

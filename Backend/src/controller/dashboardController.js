@@ -1,5 +1,6 @@
 const { requireMembership } = require('../utils/organizationContext');
 const prisma = require("../configs/database").prisma;
+const { formatMoney } = require('../utils/currencyFormat');
 
 const getUserOrganization = async (userId, organizationId) => {
   const membership = await requireMembership(prisma, userId, organizationId);
@@ -13,6 +14,23 @@ const getOrgStoreIds = async (orgId) => {
   });
   return stores.map((s) => s.id);
 };
+
+/**
+ * The store's default currency (Shopify shop currency, synced into
+ * store_profiles). Null when the organization's stores disagree or none is
+ * known: amounts are then shown without a sign rather than as dollars.
+ */
+const getStoreCurrency = async (storeIds) => {
+  if (!storeIds.length) return null;
+  const profiles = await prisma.store_profiles.findMany({
+    where: { store_id: { in: storeIds } },
+    select: { currency_code: true },
+  }).catch(() => []);
+  const codes = [...new Set(profiles.map((p) => String(p.currency_code || '').toUpperCase()).filter(Boolean))];
+  return codes.length === 1 ? codes[0] : null;
+};
+
+const money = (value, currency) => formatMoney(Number(value) || 0, currency) ?? (Number(value) || 0).toLocaleString('en-US');
 
 exports.getKpis = async (req, res, next) => {
   try {
@@ -31,6 +49,7 @@ exports.getKpis = async (req, res, next) => {
       totalAbandoned,
       activeCustomers,
       atRiskCarts,
+      storeCurrency,
     ] = await Promise.all([
       prisma.orders.aggregate({
         where: {
@@ -63,6 +82,7 @@ exports.getKpis = async (req, res, next) => {
         },
         _sum: { cart_value: true },
       }),
+      getStoreCurrency(storeIds),
     ]);
 
     const recoveredCount = recoveredOrders._count;
@@ -77,7 +97,7 @@ exports.getKpis = async (req, res, next) => {
       {
         id: "rev",
         label: "Revenue Recovered",
-        value: `$${recoveredRevenue.toLocaleString()}`,
+        value: money(recoveredRevenue, storeCurrency),
         delta: recoveredRevenue > 0 ? "+" : "0",
         dir: recoveredRevenue > 0 ? "up" : "neutral",
         bench: "avg +12%",
@@ -91,7 +111,7 @@ exports.getKpis = async (req, res, next) => {
         value: totalAbandoned.toString(),
         delta: "0 today",
         dir: "neutral",
-        atRisk: `$${riskValue.toLocaleString()} at risk`,
+        atRisk: `${money(riskValue, storeCurrency)} at risk`,
         color: "amber",
         iconKey: "cart",
         zero: totalAbandoned === 0,
@@ -121,7 +141,7 @@ exports.getKpis = async (req, res, next) => {
       {
         id: "risk",
         label: "Revenue at Risk",
-        value: `$${riskValue.toLocaleString()}`,
+        value: money(riskValue, storeCurrency),
         delta: "Active now",
         dir: "neutral",
         bench: "open carts",
@@ -212,6 +232,7 @@ exports.getActivity = async (req, res, next) => {
       });
     }
 
+    const storeCurrency = await getStoreCurrency(storeIds);
     const events = await prisma.events.findMany({
       where: {
         store_id: { in: storeIds },
@@ -233,7 +254,7 @@ exports.getActivity = async (req, res, next) => {
       name: "Store",
       initials: "ST",
       text: formatEventText(e.event_type, e.payload),
-      amt: formatEventAmt(e.event_type, e.payload),
+      amt: formatEventAmt(e.event_type, e.payload, storeCurrency),
       time: formatTime(e.created_at),
       tag: formatEventTag(e.event_type),
     }));
@@ -246,11 +267,11 @@ exports.getActivity = async (req, res, next) => {
 
 function emptyKpis() {
   return [
-    { id: "rev", label: "Revenue Recovered", value: "$0", delta: "0", dir: "neutral", bench: "avg +12%", color: "green", iconKey: "dollar", zero: true },
-    { id: "carts", label: "Abandoned Carts", value: "0", delta: "0 today", dir: "neutral", atRisk: "$0 at risk", color: "amber", iconKey: "cart", zero: true },
+    { id: "rev", label: "Revenue Recovered", value: "0", delta: "0", dir: "neutral", bench: "avg +12%", color: "green", iconKey: "dollar", zero: true },
+    { id: "carts", label: "Abandoned Carts", value: "0", delta: "0 today", dir: "neutral", atRisk: "0 at risk", color: "amber", iconKey: "cart", zero: true },
     { id: "rate", label: "Recovery Rate", value: "0%", delta: "0", dir: "neutral", bench: "top: 28%", color: "blue", iconKey: "trend", zero: true },
     { id: "subs", label: "Active Subscribers", value: "0", delta: "0 this wk", dir: "neutral", bench: "list growth", color: "purple", iconKey: "users", zero: true },
-    { id: "risk", label: "Revenue at Risk", value: "$0", delta: "Active now", dir: "neutral", bench: "open carts", color: "red", iconKey: "alert", zero: true },
+    { id: "risk", label: "Revenue at Risk", value: "0", delta: "Active now", dir: "neutral", bench: "open carts", color: "red", iconKey: "alert", zero: true },
     { id: "score", label: "Opportunity Score", value: "0/100", delta: "Low", dir: "neutral", bench: "top 15%", color: "purple", iconKey: "star", zero: true },
   ];
 }
@@ -348,10 +369,9 @@ function formatEventText(eventType, payload) {
   return "Activity";
 }
 
-function formatEventAmt(eventType, payload) {
+function formatEventAmt(eventType, payload, storeCurrency) {
   if (eventType === "cart_recovered" || eventType === "cart_abandoned") {
-    const val = payload?.cart_value || 0;
-    return `$${Number(val).toLocaleString()}`;
+    return money(payload?.cart_value || 0, payload?.currency || storeCurrency);
   }
   if (eventType === "email_capture") return "—";
   return "—";
@@ -387,20 +407,22 @@ exports.getCartRecovery = async (req, res, next) => {
       { status: 'abandoned', recovered_at: null, updated_at: { lte: inactivityCutoff } },
       { status: { in: ['in_sequence', 'recovered', 'lost'] } },
     ] };
-    const [carts, grouped] = await Promise.all([
+    const [carts, grouped, storeCurrency] = await Promise.all([
       prisma.abandoned_carts.findMany({
         where, orderBy: { abandoned_at: 'desc' }, take: 200,
         select: { id: true, cart_value: true, currency: true, status: true, abandoned_at: true,
           customers: { select: { full_name: true, email: true } } },
       }),
       prisma.abandoned_carts.groupBy({ by: ['status'], where, _count: { _all: true } }),
+      getStoreCurrency(storeIds),
     ]);
     const total = grouped.reduce((sum, row) => sum + row._count._all, 0);
     const recovered = grouped.find(row => row.status === 'recovered')?._count._all || 0;
     return res.status(200).json({ success: true, data: {
+      currency: storeCurrency,
       stats: { total_abandoned: total, total_recovered: recovered, recovery_rate: total ? Number((recovered * 100 / total).toFixed(1)) : 0 },
       carts: carts.map(cart => ({ id: cart.id, customer_name: cart.customers?.full_name || cart.customers?.email || 'Guest checkout',
-        cart_value: Number(cart.cart_value), currency: cart.currency || 'USD',
+        cart_value: Number(cart.cart_value), currency: cart.currency || storeCurrency,
         status: cart.status === 'pending' ? 'abandoned' : cart.status, abandoned_at: cart.abandoned_at })),
     } });
   } catch (error) { next(error); }

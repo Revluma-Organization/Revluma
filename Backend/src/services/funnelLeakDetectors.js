@@ -18,6 +18,7 @@ const { buildFinding } = require('./intelligenceFindingsEngine');
 const { compareProportions, rate, round, pct } = require('./funnelStats');
 
 const { FUNNEL_TYPES, FUNNEL_FINDING_TYPES, ESTIMATE_METHOD } = require('./funnelFindingContract');
+const { formatMoney: formatStoreMoney } = require('../utils/currencyFormat');
 
 // Statistical detectors can be switched off by measured precision. Record
 // checks (out-of-stock items in open checkouts) are counted but never switched off.
@@ -74,14 +75,8 @@ function capitalise(value) {
 const fmtInt = (value) => (Number.isFinite(value) ? Math.round(value).toLocaleString('en-US') : '0');
 const fmtPct = (value) => `${pct(value, value < 0.1 ? 2 : 1)}%`;
 
-function formatMoney(value, currency) {
-  if (!Number.isFinite(value)) return null;
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(value);
-  } catch {
-    return `${currency} ${Math.round(value).toLocaleString('en-US')}`;
-  }
-}
+// The store's own currency sign (₦, €, $ ...), never an assumed dollar.
+const formatMoney = (value, currency) => formatStoreMoney(value, currency, { fractionDigits: 0 });
 
 /**
  * Conservative estimate. comparison = what the affected group would convert at

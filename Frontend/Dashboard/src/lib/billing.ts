@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { formatCurrency } from "@/lib/currency";
 
 /**
  * Billing model for the dashboard.
@@ -223,9 +224,13 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
 
 // ── Formatting ──────────────────────────────────────────────────────────────
 
-/** Minor units (cents) to "$29.00". */
+/** Minor units to "$29.00" / "₦29,000.00", in the invoice's own currency. */
 export function formatMoney(minor: number, currency = "USD", locale?: string): string {
   const value = Number.isFinite(minor) ? minor / 100 : 0;
+  if (!locale) {
+    const formatted = formatCurrency(value, currency, { fractionDigits: 2 });
+    if (formatted) return formatted;
+  }
   try {
     return new Intl.NumberFormat(locale ?? "en-US", { style: "currency", currency: currency.toUpperCase() }).format(value);
   } catch {

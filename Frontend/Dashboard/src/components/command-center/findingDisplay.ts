@@ -2,6 +2,7 @@ import { AlertTriangle, Eye, Gauge, Siren } from "lucide-react";
 import type { CommandCenterAppState } from "./StateBadge";
 import type { Finding, SignalCategoryId } from "./types";
 import { palette } from "./tokens";
+import { formatCurrency } from "@/lib/currency";
 
 /**
  * Shared finding display helpers for the minimal priority card and its
@@ -18,13 +19,8 @@ export const SIGNAL_CATEGORY_LABELS: Record<SignalCategoryId, string> = {
   customer_fulfillment: "Customer & fulfillment",
 };
 
-export const money = (value: number, currency: string) => {
-  try {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
-  } catch {
-    return `${value} ${currency}`;
-  }
-};
+/** The store's own currency sign (₦, €, $ ...), never an assumed dollar. */
+export const money = (value: number, currency: string) => formatCurrency(value, currency) ?? `${value} ${currency}`;
 
 export const dateTime = (value: string | null) =>
   value

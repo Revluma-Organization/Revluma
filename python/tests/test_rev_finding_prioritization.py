@@ -141,7 +141,7 @@ def test_explanation_uses_only_recorded_fields():
     explanation = explain_priority(result, items)
     assert explanation["finding_id"] == "f-top"
     assert "4 orders" in explanation["observed"] and "2 orders" in explanation["observed"]
-    assert "USD 80.00" in explanation["observed"] and "USD 20.00" in explanation["observed"]
+    assert "$80.00" in explanation["observed"] and "$20.00" in explanation["observed"]
     assert "run-1" in explanation["evidence"]
     assert "critical" in explanation["why_ranks_ahead"] and "medium" in explanation["why_ranks_ahead"]
     assert "does not prove" in explanation["uncertain"]

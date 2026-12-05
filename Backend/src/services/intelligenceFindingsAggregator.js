@@ -1272,7 +1272,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
         }).catch(() => null);
         if (latest?.ordered_at) lastOrderAt = new Date(latest.ordered_at).toISOString();
       }
-      const orderCurrency = (liveOrders[0]?.currency || storeProfile?.currency_code || 'USD').toUpperCase();
+      // The store's default currency first (Shopify shop currency); this count-only
+      // finding carries no money, so the last-resort label never reaches a figure.
+      const orderCurrency = (storeProfile?.currency_code || liveOrders[0]?.currency || 'USD').toUpperCase();
       // Emit no_recent_orders when either active catalog exists OR storeProfile/explicit zero-order check applies
       if (activeProductsCount !== null || storeProfile !== null || trafficEvaluated) {
         storeCandidates.push(detectNoRecentOrders({

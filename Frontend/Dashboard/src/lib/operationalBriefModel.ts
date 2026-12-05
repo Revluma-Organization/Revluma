@@ -2,6 +2,7 @@ import type { CommandCenterData, Finding } from "@/components/command-center/typ
 import { confidenceLabelFor } from "@/components/command-center/findingDisplay";
 import { formatCount, formatMoney } from "@/lib/briefPresentation";
 import { resolveOperationalBriefing } from "@/lib/operationalBriefing";
+import { formatCurrency } from "@/lib/currency";
 
 /**
  * The Operational Brief, as a document.
@@ -400,7 +401,7 @@ export function resolveOperationalBrief(
     if (findings.length >= 3) break;
     const observations = finding.evidence.observations
       .filter((o) => o.availability === "available" || o.availability === "stale" || o.availability === "partial")
-      .map((o) => `${o.label}${o.value === null ? "" : `: ${o.value}${o.unit === "money" && o.currency ? ` ${o.currency}` : ""}`}`);
+      .map((o) => `${o.label}${o.value === null ? "" : `: ${o.unit === "money" && o.currency ? formatCurrency(o.value, o.currency) ?? `${o.value} ${o.currency}` : o.value}`}`);
     if (observations.length === 0) continue;
 
     const code = `F-${String(findings.length + 1).padStart(2, "0")}`;

@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 from .base_agent import BaseAgent, AgentResult
+from ..intelligence.currency_format import money_or_amount
 from ..intelligence.business_state import (
     LTV_APPROACH_BAND,
     LTV_THRESHOLDS,
@@ -26,6 +27,12 @@ from ..intelligence.business_state import (
 )
 
 logger = logging.getLogger("rev.agent.customer")
+
+
+def _store_currency(bs) -> str | None:
+    """The store's default currency from the business state; None when unknown."""
+    return getattr(bs, "revenue_currency", None)
+
 
 # VIPs inactive for 45+ days need proactive attention. Business State
 # computes the same threshold as an aggregate; ml_signals adds customer detail.
@@ -438,8 +445,8 @@ class CustomerAgent(BaseAgent):
                 "type": "signal",
                 "metric": "ltv_threshold_proximity",
                 "value": nearest["ltv_gap"],
-                "description": f"Closest customer is ${nearest['ltv_gap']:,.2f} short of the "
-                               f"${nearest['ltv_threshold']:,.0f} LTV band",
+                "description": f"Closest customer is {money_or_amount(nearest['ltv_gap'], _store_currency(bs))} short of the "
+                               f"{money_or_amount(nearest['ltv_threshold'], _store_currency(bs), places=0)} LTV band",
                 "severity": "medium",
             })
             opportunities.append({

@@ -117,7 +117,7 @@ describe("evidence ledger", () => {
     render(<RevInvestigationView payload={payload()} />);
     const ledger = screen.getByRole("region", { name: "Evidence" });
     expect(within(ledger).getByText("Recorded order value")).toBeInTheDocument();
-    expect(within(ledger).getByText("USD 1,250.00")).toBeInTheDocument();
+    expect(within(ledger).getByText("$1,250.00")).toBeInTheDocument();
     expect(within(ledger).getByText(/Shopify orders/)).toBeInTheDocument();
     expect(within(ledger).getByText(/01 Oct 2026 - 31 Oct 2026/)).toBeInTheDocument();
   });
@@ -142,7 +142,7 @@ describe("evidence ledger", () => {
     const ledger = screen.getByRole("region", { name: "Evidence" });
     expect(within(ledger).getByText("Unavailable")).toBeInTheDocument();
     expect(within(ledger).queryByText("0")).not.toBeInTheDocument();
-    expect(within(ledger).queryByText("USD 0.00")).not.toBeInTheDocument();
+    expect(within(ledger).queryByText("$0.00")).not.toBeInTheDocument();
   });
 
   it("tags previous-period records as Comparison without hiding their verification", () => {

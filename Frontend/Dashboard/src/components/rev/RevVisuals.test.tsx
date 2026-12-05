@@ -42,7 +42,7 @@ describe("RevMetricCards", () => {
     const onOpen = vi.fn();
     render(<RevMetricCards cards={deriveMetricCards(payload())} onOpen={onOpen} />);
     const region = screen.getByRole("region", { name: "Key numbers" });
-    const revenue = within(region).getByRole("button", { name: /^Recorded order value: USD 1,250.00, up USD 250.00 \(25%\) from USD 1,000.00 in the previous period\. Open evidence\.$/ });
+    const revenue = within(region).getByRole("button", { name: /^Recorded order value: \$1,250.00, up \$250.00 \(25%\) from \$1,000.00 in the previous period\. Open evidence\.$/ });
     within(region).getByRole("button", { name: "Orders: 42. Open evidence." });
     fireEvent.click(revenue);
     expect(onOpen).toHaveBeenCalledWith("ev-revenue");

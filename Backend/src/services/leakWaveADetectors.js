@@ -13,6 +13,7 @@
 
 const { buildFinding } = require('./intelligenceFindingsEngine');
 const { LEAK_TYPES, RULES, DIGITAL_POLICY_WORDS } = require('./leakDetectorContract');
+const { formatMoney: formatStoreMoney } = require('../utils/currencyFormat');
 
 const DAY = 86400000;
 const round = (value, digits = 2) => (Number.isFinite(value) ? Math.round(value * 10 ** digits) / 10 ** digits : null);
@@ -24,14 +25,8 @@ const scopeOk = (scope) => Boolean(scope?.organizationId && scope?.storeId);
 const int = (value, min = 0) => Number.isInteger(value) && value >= min;
 const text = (value, max = 100) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : null);
 
-function formatMoney(value, currency) {
-  if (!Number.isFinite(value) || !currency) return null;
-  try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
-  } catch {
-    return `${currency} ${value.toFixed(2)}`;
-  }
-}
+// The store's own currency sign (₦, €, $ ...), never an assumed dollar.
+const formatMoney = (value, currency) => formatStoreMoney(value, currency, { fractionDigits: 2 });
 
 function withKey(item, type, storeId) {
   if (item) item.dedupe_key = `${type}:${storeId}:current`;

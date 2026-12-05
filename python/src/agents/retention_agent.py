@@ -22,8 +22,16 @@ from __future__ import annotations
 import json
 import logging
 from .base_agent import BaseAgent, AgentResult
+from ..intelligence.currency_format import money_or_amount
+
 
 logger = logging.getLogger("rev.agent.retention")
+
+
+def _store_currency(bs) -> str | None:
+    """The store's default currency from the business state; None when unknown."""
+    return getattr(bs, "revenue_currency", None)
+
 
 # M4 tiers a win-back discount may be attached to. HEALTHY is excluded by the
 # spec; EARLY_WARNING is excluded because the tier exists to reach someone
@@ -396,10 +404,10 @@ class RetentionAgent(BaseAgent):
             recommendations.append({
                 "action": "targeted_winback",
                 "description": f"Highest-value win-back: one {tier} customer with "
-                               f"${_expected_value(best):,.2f} of LTV at risk. Reach via "
+                               f"{money_or_amount(_expected_value(best), _store_currency(bs))} of LTV at risk. Reach via "
                                f"{best.get('recommended_channel') or preferred_channel}."
                                + ("" if allowed else " No discount — this tier does not warrant one."),
-                "predicted_impact": f"${_expected_value(best):,.2f} of LTV addressed by a single action",
+                "predicted_impact": f"{money_or_amount(_expected_value(best), _store_currency(bs))} of LTV addressed by a single action",
                 "confidence": 0.74,
                 "category": "churn_prevention",
                 "params": {

@@ -6,6 +6,7 @@ import type {
   ResolvedFeaturedIntelligence,
   ResolvedOperationalBriefing,
 } from "./operationalBriefing";
+import { formatCurrency } from "@/lib/currency";
 
 /**
  * "Today's Brief" — the presentation model.
@@ -42,29 +43,12 @@ export const MAX_METRICS = 4;
  * `title` so nothing is actually lost.
  */
 export function formatMoney(value: number, currency: string | null): { short: string; exact: string } {
-  const code = currency || "USD";
-  let exact: string;
-  let short: string;
-  try {
-    exact = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: code,
-      maximumFractionDigits: value % 1 === 0 ? 0 : 2,
-    }).format(value);
-    short =
-      Math.abs(value) >= 10_000
-        ? new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency: code,
-            notation: "compact",
-            maximumFractionDigits: 1,
-          }).format(value)
-        : exact;
-  } catch {
-    // Unknown/invalid ISO code: never drop the number, just label it plainly.
-    exact = `${code} ${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-    short = exact;
-  }
+  // The store's own currency sign (₦, €, $ ...). An unknown currency is shown
+  // as a plain number, never as dollars.
+  const plain = value.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const exact = formatCurrency(value, currency, { minFractionDigits: value % 1 === 0 ? 0 : 2, maxFractionDigits: value % 1 === 0 ? 0 : 2 })
+    ?? (currency ? `${currency} ${plain}` : plain);
+  const short = Math.abs(value) >= 10_000 ? formatCurrency(value, currency, { compact: true }) ?? exact : exact;
   return { short, exact };
 }
 

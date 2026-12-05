@@ -162,7 +162,7 @@ describe("indicators", () => {
     const revenue = rows.find((row) => row.id === "revenue");
     expect(revenue?.measurement).toContain("42,510.50");
     expect(revenue?.measurement).toContain("-5.2%");
-    expect(revenue?.measurement).toContain("USD");
+    expect(revenue?.measurement).toContain("$42,510.50");
   });
 
   it("drops a measurement it cannot format rather than printing a placeholder", () => {
@@ -296,7 +296,7 @@ describe("headline figures", () => {
     expect(aov).toBeTruthy();
     // Carries the ISO code: a bare "136.25" beside a money label leaves the
     // unit ambiguous.
-    expect(aov!.value).toMatch(/USD 136\.2/);
+    expect(aov!.value).toMatch(/\$136\.2/);
     expect(aov!.note).toMatch(/derived/i);
     expect(aov!.note).toMatch(/312/);
   });

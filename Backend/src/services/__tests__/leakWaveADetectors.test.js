@@ -159,6 +159,17 @@ test('discount dependence: share of live orders with a discount; test and cancel
   assert.equal(d.detectDiscountDependence({ scope, evidence: d.analyzeDiscounts(half, { now }).dependence, observedAt }), null);
 });
 
+test('money in descriptions uses the store currency sign: ₦ for a Nigerian store, never $', () => {
+  const orders = Array.from({ length: 12 }, (_, i) => ({ total: 40000, discount_amount: i < 9 ? 12500 : 0, coupon_code: 'LAGOS10',
+    currency: 'NGN', ordered_at: daysAgo(5 + i) }));
+  const { dependence } = d.analyzeDiscounts(orders, { now });
+  const item = d.detectDiscountDependence({ scope, evidence: dependence, observedAt });
+  assertCertified(item, LEAK_TYPES.DISCOUNT_DEPENDENCE);
+  assert.match(item.description, /₦112,500\.00/);
+  assert.doesNotMatch(item.description, /\$|NGN \d/);
+  assert.equal(item.contract.money.currency, 'NGN');
+});
+
 test('discount code spike: last 7 days against the code\'s own weekly average', () => {
   const orders = [];
   for (let i = 0; i < 6; i++) orders.push({ total: 40, discount_amount: 8, coupon_code: 'leak10', currency: 'USD', ordered_at: daysAgo(1 + i * 0.5) });

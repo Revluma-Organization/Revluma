@@ -14,6 +14,7 @@ import statistics
 from datetime import datetime, timezone
 from typing import Any
 
+from ..currency_format import CURRENCY_SYMBOLS, normalize_currency
 from .reader import StorefrontSnapshot, clean_text, html_words
 
 SEVERITY_RANK = {"high": 3, "medium": 2, "low": 1}
@@ -48,9 +49,12 @@ def _finding(area: str, check: str, kind: str, severity: str, fact: str, princip
 def _money(amount: float | None, currency: str | None) -> str:
     if amount is None:
         return "unknown"
-    symbol = {"USD": "$", "GBP": "£", "EUR": "€", "CAD": "CA$", "AUD": "A$", "NGN": "₦"}.get(currency or "", "")
+    code = normalize_currency(currency)
+    symbol = CURRENCY_SYMBOLS.get(code or "", "")
     text = f"{amount:,.0f}" if float(amount).is_integer() else f"{amount:,.2f}"
-    return f"{symbol}{text}" if symbol else f"{text} {currency or ''}".strip()
+    if symbol:
+        return f"{symbol} {text}" if symbol[-1].isalpha() or symbol.endswith(".") else f"{symbol}{text}"
+    return f"{code} {text}" if code else text
 
 
 def catalogue_facts(snapshot: StorefrontSnapshot, now: datetime | None = None) -> dict:

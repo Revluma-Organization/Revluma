@@ -313,7 +313,7 @@ def test_s08_prior_number_provenance_comes_from_the_recorded_claim():
     assert restated["claim_id"] == usd_claim["claim_id"]
     assert restated["classification"] == "verified_fact"
     assert restated["value"] == "30.31"
-    assert "Recorded order value USD 30.31 across 3 orders" in result["text"]
+    assert "Recorded order value $30.31 across 3 orders" in result["text"]
     assert "verified fact" in result["text"]
     assert "shopify" in result["text"].lower()
     # No raw schema or timestamp leaked into the merchant-facing text.
@@ -397,7 +397,7 @@ def test_s10_mixed_currencies_are_never_combined():
                                 for entry in calc.get("inputs", [])
                                 if entry.get("currency")}
             assert len(input_currencies) <= 1, f"mixed-currency calculation: {input_currencies}"
-    assert "USD 30.31" in result["text"] and "NGN 1,000.00" in result["text"]
+    assert "$30.31" in result["text"] and "₦1,000.00" in result["text"]
 
 
 def normalize(code):
