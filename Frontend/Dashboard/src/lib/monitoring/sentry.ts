@@ -46,7 +46,16 @@ export function initSentry(): Promise<typeof import("@sentry/react") | null> {
     const options: BrowserOptions = {
       dsn: DSN,
       environment: import.meta.env.MODE,
-      release: (import.meta.env.VITE_SENTRY_RELEASE as string | undefined) || undefined,
+      /**
+       * Tag events with the build they came from, so "this started on Tuesday"
+       * becomes "this started in deploy 8e10279". `VITE_RELEASE` is already
+       * derived from the commit SHA in vite.config.ts; `VITE_SENTRY_RELEASE`
+       * overrides it when a build wants a different label.
+       */
+      release:
+        (import.meta.env.VITE_SENTRY_RELEASE as string | undefined)?.trim() ||
+        (import.meta.env.VITE_RELEASE as string | undefined)?.trim() ||
+        undefined,
       // Errors only. Tracing every navigation would spend the free quota on a
       // pre-revenue product; opt in deliberately if that changes.
       tracesSampleRate: Number(import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE || 0),
@@ -68,8 +77,27 @@ export function initSentry(): Promise<typeof import("@sentry/react") | null> {
       // Breadcrumbs explain the sequence that led to the crash. Console and
       // navigation are kept; typing into a form is not. `beforeBreadcrumb` is a
       // top-level option in v11, not an integration option.
-      beforeBreadcrumb: (breadcrumb) =>
-        breadcrumb.category === "ui.input" ? null : breadcrumb,
+      beforeBreadcrumb(breadcrumb) {
+        if (breadcrumb.category === "ui.input") return null;
+        // Navigation and fetch breadcrumbs carry the full URL, and a dashboard
+        // URL can carry a support token or a finding id. Strip the query the
+        // same way `beforeSend` does, so the two agree: `?finding=` survives as
+        // a bare key, its value does not.
+        const data = breadcrumb.data;
+        if (data) {
+          for (const key of ["url", "from"] as const) {
+            const value = data[key];
+            if (typeof value !== "string") continue;
+            try {
+              const parsed = new URL(value, window.location.origin);
+              data[key] = cleanUrl(parsed.pathname, parsed.search);
+            } catch {
+              /* not a parseable URL; leave it alone */
+            }
+          }
+        }
+        return breadcrumb;
+      },
       beforeSend(event) {
         // An expired session redirecting to login is expected traffic.
         const status = event.contexts?.response?.status_code;
