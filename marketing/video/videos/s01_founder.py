@@ -18,16 +18,18 @@ TITLE = "Your Life As A Founder"
 END_TEXT = "Which tier are you?"
 
 # Prepended to every image prompt. Keep these identical across the whole series.
+# Master character reference: assets/character/splendor.png (chosen by Splendor).
 STYLE = (
-    "Clean 2D digital illustration in a modern webtoon / anime-inspired cartoon style, "
-    "soft cel shading, clean dark outlines, warm cosy colour palette, detailed believable background, "
-    "expressive face, wide 3:2 landscape composition, the character fully inside the frame, "
-    "no captions, no speech bubbles, no watermark."
+    "2D anime-style illustration in exactly the same art style as the reference character image: "
+    "clean dark outlines, cel shading with soft shadow shapes, realistic proportions, muted natural colours, "
+    "detailed believable background, wide 3:2 landscape composition, the character fully inside the frame, "
+    "no captions, no speech bubbles, no watermark. Not 3D, not chibi."
 )
 CHARACTER = (
-    "The main character is Splendor, a young Nigerian man in his early twenties with light skin "
-    "(face, hair and features exactly as in the reference portrait), wearing a plain black t-shirt "
-    "or a black hoodie, grey joggers and a black backpack. Same outfit in every scene."
+    "The main character is Splendor, exactly as in the reference character image: a slim young Nigerian man "
+    "with light brown skin, short curly black hair with faded sides, black rectangular glasses, a black "
+    "smartwatch on his wrist, a plain black hoodie with drawstrings, grey joggers and a black backpack. "
+    "Same face, hair, glasses and outfit in every scene."
 )
 
 SCENES = [
@@ -35,7 +37,7 @@ SCENES = [
         "You, a founder. Zero dollar server budget. Five hundred pull requests. "
         "You just want one store to sign up.",
         [
-            Shot("01a_tiers.png", move="pan", prompt=(
+            Shot("01a_tiers.png", move="fit", prompt=(
                 "Tier chart on a plain white background: four versions of the main character standing side by side, "
                 "full width, each with a small label under it: 'Idea Guy' (holding a notebook, hoodie), 'Builder' "
                 "(laptop under arm), 'Founder' (black t-shirt, backpack, confident), 'Funded' (blazer, sunglasses, "

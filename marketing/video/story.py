@@ -84,7 +84,7 @@ class Shot:
     image: str              # file name in assets/<ID>/img/
     prompt: str = ""        # what the picture shows (used for --prompts and the placeholder)
     at: str | None = None   # trigger word inside the scene text; None = scene start
-    move: str = "push"      # push | pan (wide image, slides in like the reference hook) | still
+    move: str = "push"      # push | pan (wide image slides across) | fit (whole image, padded with its corner colour, then push) | still
     start: float = 0.0
     end: float = 0.0
 
@@ -253,7 +253,13 @@ def shot_image(shot: Shot, img_dir: Path, idx: str) -> Image.Image:
         im = _placeholder(shot, idx)
     else:
         src = Image.open(p).convert("RGB")
-        if shot.move == "pan":  # keep the full width, fit the height; we slide across it
+        if shot.move == "fit":  # whole picture visible (e.g. a labelled chart), padded with its own background
+            bw, bh = int(W * (1 + PUSH)) + 2, int(BAND_H * (1 + PUSH)) + 2
+            s = min(W / src.width, BAND_H / src.height) * (1 + PUSH)
+            r = src.resize((int(src.width * s), int(src.height * s)), Image.LANCZOS)
+            im = Image.new("RGB", (bw, bh), src.getpixel((2, 2)))
+            im.paste(r, ((bw - r.width) // 2, (bh - r.height) // 2))
+        elif shot.move == "pan":  # keep the full width, fit the height; we slide across it
             s = BAND_H * (1 + PUSH) / src.height
             im = src.resize((max(W, int(src.width * s)), int(BAND_H * (1 + PUSH)) + 1), Image.LANCZOS)
         else:
