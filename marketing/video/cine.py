@@ -351,7 +351,7 @@ class Ctx:
         if im.height > need:
             im = im.resize((int(im.width * need / im.height), need), Image.LANCZOS)
         self.cache[name] = im
-        while len(self.cache) > 4:
+        while len(self.cache) > 3:
             self.cache.popitem(last=False)
         return im
 
@@ -961,6 +961,8 @@ def encode_segment(args):
     proc = subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                              "-s", f"{ep.ctx.W}x{ep.ctx.H}", "-r", str(FPS), "-i", "-",
                              "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-threads", "1",
+                             # 4K frames are 12 MB each: a short lookahead keeps two encoders inside 4 GB RAM
+                             "-rc-lookahead", "6", "-refs", "2", "-bf", "2",
                              "-pix_fmt", "yuv420p", "-profile:v", "high", out], stdin=subprocess.PIPE)
     for i in range(a, b):
         proc.stdin.write(ep.frame(i / FPS, i).tobytes())
