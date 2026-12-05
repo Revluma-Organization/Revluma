@@ -8,6 +8,8 @@ export type PixelState = {
   state: "not_installed" | "awaiting_events" | "active" | "silent" | "failed" | "missing_scope" | "removed" | "unavailable" | string;
   missing_scopes: string[];
   can_connect: boolean;
+  /** Why reconnecting cannot help, when that is the case. */
+  access_reason?: "app_version_missing_scope" | "consent_withheld" | null;
   enabled_at: string | null;
   last_event_at: string | null;
   last_error: string | null;
@@ -52,6 +54,16 @@ const STATE_COPY: Record<string, { label: string; consequence?: string; tone: "g
   missing_scope: {
     label: "Shopify has not granted pixel access",
     consequence: "Reconnect the store once to approve it; the pixel is the only write Revluma requests.",
+    tone: "bad",
+  },
+  // The distinction that the old card could not make. When the app version never
+  // declared the scope, reconnecting re-requests a permission Shopify cannot
+  // offer, and the store comes back identical every time. Saying "reconnect"
+  // there sent a merchant round a loop that could not terminate.
+  missing_scope_version: {
+    label: "This store's app version does not permit storefront insight",
+    consequence:
+      "Revluma's app version for this store does not declare the pixel permission, so reconnecting cannot grant it. An operator has to update the app's scopes and release a new version.",
     tone: "bad",
   },
   failed: {
@@ -134,9 +146,12 @@ export function StorePixelCard({
       setMessage(path === "connect" ? "Turned on. Your first events appear after the next storefront visit." : "Turned off.");
     } catch (error) {
       const body = error instanceof ApiError ? (error.body as { error?: { code?: string } } | undefined) : undefined;
-      const code = body?.error?.code;
+      const bodyError = body?.error as { code?: string; message?: string; access_reason?: string } | undefined;
+      const code = bodyError?.code;
+      // The backend now distinguishes an impossible reconnect from a fixable
+      // one; surface its message rather than inventing a second, vaguer one.
       setMessage(code === "PIXEL_SCOPE_REQUIRED"
-        ? "Shopify has not granted pixel access yet. Reconnect the store to approve it."
+        ? bodyError?.message || "Shopify has not granted pixel access yet. Reconnect the store to approve it."
         : "Shopify did not accept the request. Try again in a few minutes.");
       void load();
     } finally {
@@ -156,7 +171,13 @@ export function StorePixelCard({
     );
   }
 
-  const copy = STATE_COPY[pixel.state] ?? {
+  // A missing scope that the app version can never grant is a different problem
+  // from a merchant who declined consent, and it needs a different actor.
+  const effectiveState =
+    pixel.state === "missing_scope" && pixel.access_reason === "app_version_missing_scope"
+      ? "missing_scope_version"
+      : pixel.state;
+  const copy = STATE_COPY[effectiveState] ?? {
     label: pixel.state.replaceAll("_", " "),
     tone: "idle" as const,
   };
@@ -207,7 +228,13 @@ export function StorePixelCard({
           {!readOnly && (
             <div className="mt-3 flex flex-wrap gap-2">
               {!pixel.can_connect ? (
-                onReconnect ? (
+                pixel.access_reason === "app_version_missing_scope" ? (
+                  // No button. Offering one would be the exact bug this state
+                  // exists to stop: an action that cannot succeed.
+                  <p className="text-xs text-slate-500 dark:text-neutral-400">
+                    Nothing you can do here will change this — it needs Revluma to update the app.
+                  </p>
+                ) : onReconnect ? (
                   <button
                     type="button"
                     onClick={onReconnect}

@@ -30,6 +30,46 @@ describe("StorePixelCard", () => {
     expect(onReconnect).toHaveBeenCalled();
   });
 
+  // The bug this state exists to prevent: the store sat on an app version that
+  // never declared `write_pixels`, and the card offered "Reconnect Shopify to
+  // approve pixel access" anyway. The merchant reconnected repeatedly and got
+  // the identical 25-scope grant every time.
+  it("never offers a reconnect the app version cannot make succeed", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(
+      pixel({
+        state: "missing_scope",
+        can_connect: false,
+        missing_scopes: ["write_pixels", "read_customer_events"],
+        access_reason: "app_version_missing_scope",
+      }) as never,
+    );
+    const onReconnect = vi.fn();
+    render(<StorePixelCard storeId="store-1" onReconnect={onReconnect} />);
+
+    expect(await screen.findByText(/nothing you can do here will change this/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reconnect shopify/i })).not.toBeInTheDocument();
+    expect(onReconnect).not.toHaveBeenCalled();
+  });
+
+  it("names the app version as the cause, not the merchant", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(
+      pixel({ state: "missing_scope", can_connect: false, missing_scopes: ["write_pixels"], access_reason: "app_version_missing_scope" }) as never,
+    );
+    render(<StorePixelCard storeId="store-1" />);
+    expect(await screen.findByText(/revluma to update the app/i)).toBeInTheDocument();
+  });
+
+  it("keeps the reconnect when the merchant simply withheld consent", async () => {
+    // Same state code, opposite remedy: the version declares the scope, so the
+    // authorize screen can grant it and the button is honest.
+    vi.spyOn(api, "get").mockResolvedValue(
+      pixel({ state: "missing_scope", can_connect: false, missing_scopes: ["write_pixels"], access_reason: "consent_withheld" }) as never,
+    );
+    render(<StorePixelCard storeId="store-1" onReconnect={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: /reconnect shopify/i })).toBeInTheDocument();
+    expect(screen.queryByText(/nothing you can do here/i)).not.toBeInTheDocument();
+  });
+
   it("explains a refused request", async () => {
     vi.spyOn(api, "get").mockResolvedValue(pixel() as never);
     vi.spyOn(api, "post").mockRejectedValue(new ApiError(409, "conflict", { error: { code: "PIXEL_SCOPE_REQUIRED" } }));

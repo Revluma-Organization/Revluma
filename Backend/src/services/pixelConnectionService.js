@@ -11,9 +11,9 @@ const logger = require('../utils/logger');
 const ledger = require('./syncDomainState');
 const { shopifyGraphql } = require('./shopifyGraphql');
 const { createStoreTrackingKey } = require('../controller/eventController');
+const { REQUIRED_SCOPES, grantedScopes, missingScopes, pixelAccess } = require('./pixelAccess');
 
 const DOMAIN = 'pixel_events';
-const REQUIRED_SCOPES = Object.freeze(['write_pixels', 'read_customer_events']);
 
 const CREATE = `mutation RevlumaWebPixelCreate($webPixel: WebPixelInput!) {
   webPixelCreate(webPixel: $webPixel) { userErrors { field message code } webPixel { id } }
@@ -25,15 +25,6 @@ const READ = 'query RevlumaWebPixel { webPixel { id } }';
 const DELETE = `mutation RevlumaWebPixelDelete($id: ID!) {
   webPixelDelete(id: $id) { userErrors { field message code } deletedWebPixelId }
 }`;
-
-function grantedScopes(store) {
-  return new Set(String(store?.granted_scopes || '').split(',').map((scope) => scope.trim()).filter(Boolean));
-}
-
-function missingScopes(store) {
-  const granted = grantedScopes(store);
-  return REQUIRED_SCOPES.filter((scope) => !granted.has(scope) && !(scope.startsWith('read_') && granted.has(`write_${scope.slice(5)}`)));
-}
 
 function collectEndpoint(env = process.env) {
   const base = String(env.PIXEL_COLLECT_BASE_URL || env.BACKEND_URL || 'https://api.getrevluma.com').replace(/\/+$/, '');
@@ -64,11 +55,12 @@ async function saveConnection(prisma, store, data) {
  */
 async function connectPixel(prisma, store, { graphql = shopifyGraphql, env = process.env, recorder = ledger } = {}) {
   if (!store?.id || !store.organization_id) throw new Error('store required');
-  const missing = missingScopes(store);
-  if (missing.length) {
+  const access = pixelAccess(store);
+  if (!access.can_install) {
+    const missing = access.missing_scopes;
     await saveConnection(prisma, store, { status: 'missing_scope', last_error: `Missing Shopify access: ${missing.join(', ')}` });
-    await recorder.recordBlocked(store.id, DOMAIN, { kind: 'missing_scope', missingScopes: missing }, prisma);
-    return { status: 'missing_scope', missing_scopes: missing };
+    await recorder.recordBlocked(store.id, DOMAIN, { kind: 'missing_scope', missingScopes: missing, reason: access.reason }, prisma);
+    return { status: 'missing_scope', missing_scopes: missing, access_reason: access.reason ?? null };
   }
   const webPixel = { settings: pixelSettings(store.id, env) };
   try {
@@ -122,14 +114,17 @@ async function pixelStatus(prisma, store, now = new Date()) {
     where: { store_id: store.id },
     select: { status: true, last_error: true, enabled_at: true, last_event_at: true },
   });
-  const missing = missingScopes(store);
+  const access = pixelAccess(store);
   const lastEvent = row?.last_event_at ? new Date(row.last_event_at) : null;
   let state = row?.status || 'not_installed';
   if (state === 'active' && lastEvent && now.getTime() - lastEvent.getTime() > 3 * 86400000) state = 'silent';
   return {
     state,
-    missing_scopes: missing,
-    can_connect: missing.length === 0,
+    missing_scopes: access.missing_scopes,
+    can_connect: access.can_install,
+    // Set only when reconnecting cannot help, so the UI can name the operator
+    // as the actor instead of offering a button that loops.
+    access_reason: access.reconnect_helps ? null : access.reason ?? null,
     enabled_at: row?.enabled_at ? new Date(row.enabled_at).toISOString() : null,
     last_event_at: lastEvent ? lastEvent.toISOString() : null,
     last_error: row?.last_error || null,
@@ -140,6 +135,7 @@ module.exports = {
   DOMAIN,
   REQUIRED_SCOPES,
   missingScopes,
+  pixelAccess,
   collectEndpoint,
   pixelSettings,
   connectPixel,

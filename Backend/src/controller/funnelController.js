@@ -121,7 +121,18 @@ exports.connectPixel = async (req, res, next) => {
     if (!store) return res.status(404).json({ success: false, error: { code: 'STORE_NOT_FOUND' } });
     const result = await pixel.connectPixel(prisma, store);
     if (result.status === 'missing_scope') {
-      return res.status(409).json({ success: false, error: { code: 'PIXEL_SCOPE_REQUIRED', message: 'Reconnect Shopify to grant pixel access.', missing_scopes: result.missing_scopes } });
+      // Say what will actually fix it. "Reconnect" is only true when the app
+      // version already declares the scope and the merchant withheld consent;
+      // when the version never declared it, reconnecting loops forever and an
+      // operator has to update the app. The old message told merchants to
+      // reconnect in both cases.
+      const message = result.access_reason === 'app_version_missing_scope'
+        ? "This store's Revluma app version does not permit storefront insight. An operator must update the app's scopes; reconnecting will not help."
+        : 'Reconnect Shopify to grant pixel access.';
+      return res.status(409).json({
+        success: false,
+        error: { code: 'PIXEL_SCOPE_REQUIRED', message, missing_scopes: result.missing_scopes, access_reason: result.access_reason ?? null },
+      });
     }
     if (result.status !== 'connected') {
       return res.status(502).json({ success: false, error: { code: 'PIXEL_CONNECT_FAILED', message: result.error || 'Shopify did not accept the pixel.' } });
