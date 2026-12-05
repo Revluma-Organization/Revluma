@@ -137,7 +137,7 @@ function QueueActions({
  * The comparison value and the full UTC period stay in the drawer.
  */
 function FindingSummary({ finding }: { finding: Finding }) {
-  const observation = finding.evidence.observations.find(
+  const observation = (finding.evidence?.observations ?? []).find(
     (item) => item.value !== null && item.availability === "available",
   );
   const amount =
