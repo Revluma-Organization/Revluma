@@ -75,7 +75,7 @@ test('every detector type emits a valid v2 contract; money types state range and
     }
   }
   assert.deepEqual([...seen].sort(), [...v2.CONTRACT_TYPES].sort(), 'all detector types covered');
-  assert.equal(v2.CONTRACT_TYPES.length, 48);
+  assert.equal(v2.CONTRACT_TYPES.length, 56);
 
   // Written for the Python cross-check (test_finding_contract.py). The file
   // is committed; the test fails when it drifts from what the detectors build.

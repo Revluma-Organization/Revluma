@@ -35,6 +35,27 @@ function variantFields(variant) {
   };
 }
 
+// Payment provider and method type only (for example "shopify_payments",
+// "wallet"). Card details, names and billing addresses are never read.
+function paymentFields(transactions) {
+  if (!Array.isArray(transactions) || !transactions.length) return null;
+  return transactions.slice(0, 3).map((t) => ({
+    gateway: str(t && t.gateway, 60),
+    methodType: str(t && t.paymentMethod && t.paymentMethod.type, 30),
+    methodName: str(t && t.paymentMethod && t.paymentMethod.name, 60),
+  }));
+}
+
+// Shopify's alert text can quote what the shopper typed. Strip anything that
+// looks like an email address or a long number before it leaves the browser.
+export function redactAlertText(value) {
+  if (value === null || value === undefined) return null;
+  return String(value)
+    .replace(/[^\s@]+@[^\s@]+/g, '[email]')
+    .replace(/\+?\d[\d\s().-]{5,}\d/g, '[number]')
+    .slice(0, 160);
+}
+
 function checkoutFields(checkout) {
   if (!checkout || typeof checkout !== 'object') return null;
   const shippingPrice = checkout.shippingLine && checkout.shippingLine.price;
@@ -48,6 +69,7 @@ function checkoutFields(checkout) {
     discountCount: Array.isArray(checkout.discountApplications) ? checkout.discountApplications.length : null,
     country: str(checkout.shippingAddress && checkout.shippingAddress.countryCode, 2),
     orderId: str(checkout.order && checkout.order.id, 80),
+    payments: paymentFields(checkout.transactions),
   };
 }
 
@@ -77,14 +99,23 @@ export function eventData(name, data) {
       };
     }
     case 'alert_displayed': {
+      // `alert.message` is the text Shopify showed. `alert.value` is what the
+      // shopper typed into the field (an email, an address line), so it is
+      // never sent, except for discount errors, where it is the code that was
+      // rejected. The backend keeps it only when it matches one of the
+      // store's own discount codes, so a gift card number is never stored.
       const alert = d.alert || {};
-      return { checkout: checkoutFields(d.checkout), type: str(alert.type, 60), target: str(alert.target, 120), message: str(alert.value, 160) };
+      const type = str(alert.type, 60);
+      return {
+        checkout: checkoutFields(d.checkout), type, target: str(alert.target, 120), message: redactAlertText(alert.message),
+        code: type === 'DISCOUNT_ERROR' ? str(alert.value, 64) : null,
+      };
     }
     case 'ui_extension_errored': {
       const error = d.error || {};
       return {
         checkout: checkoutFields(d.checkout), appName: str(error.appName, 80), extensionName: str(error.extensionName, 80),
-        extensionTarget: str(error.extensionTarget, 120), errorType: str(error.type, 60), message: str(error.message, 160),
+        extensionTarget: str(error.extensionTarget, 120), errorType: str(error.type, 60), message: redactAlertText(error.message),
       };
     }
     default:
@@ -93,18 +124,34 @@ export function eventData(name, data) {
 }
 
 /** One Shopify event -> one collect event. Returns null for unsupported events. */
-export function toCollectEvent(event, { sessionId, consent }) {
+// Shopify sends alert_displayed and ui_extension_errored without the checkout.
+// The pixel remembers the token of the checkout open on this page (from the
+// checkout events) and attaches it, so the backend can tell which checkout
+// showed the alert.
+const CHECKOUT_LESS_EVENTS = ['alert_displayed', 'ui_extension_errored'];
+
+/** Token of the checkout an event belongs to, if Shopify included it. */
+export function checkoutTokenOf(event) {
+  const checkout = event && event.data && event.data.checkout;
+  return checkout && typeof checkout.token === 'string' && checkout.token ? checkout.token.slice(0, 200) : null;
+}
+
+export function toCollectEvent(event, { sessionId, consent, checkoutToken = null }) {
   if (!event || !SUBSCRIBED_EVENTS.includes(event.name) || !event.id) return null;
   const context = event.context || {};
   const doc = context.document || {};
   const location = doc.location || (context.window && context.window.location) || {};
+  const data = eventData(event.name, event.data);
+  if (CHECKOUT_LESS_EVENTS.includes(event.name) && checkoutToken && !(data.checkout && data.checkout.token)) {
+    data.checkout = { token: str(checkoutToken, 200) };
+  }
   return {
     name: event.name,
     id: str(event.id, 128),
     ts: event.timestamp || new Date().toISOString(),
     clientId: str(event.clientId, 128),
     sid: sessionId,
-    data: eventData(event.name, event.data),
+    data,
     ctx: {
       url: str(location.href, 500),
       referrer: str(doc.referrer, 500),

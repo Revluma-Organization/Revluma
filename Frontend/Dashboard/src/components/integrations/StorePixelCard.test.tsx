@@ -113,6 +113,40 @@ describe("StorePixelCard honesty", () => {
   });
 });
 
+describe("StorePixelCard health", () => {
+  const health = (overrides: Record<string, unknown> = {}) => ({
+    status: "healthy", coverage: { days: 14, pixelSessions: 7000, shopifySessions: 10000, ratioPct: 70, measured: true },
+    consent: { sessionsWithConsentState: 7000, marketingSharePct: 52 }, coverage_line_pct: 60, hours_since_last_event: 1, ...overrides,
+  });
+
+  it("shows how much of Shopify's traffic the pixel sees", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "active", last_event_at: "2026-12-10T11:00:00.000Z", health: health() }) as never);
+    render(<StorePixelCard storeId="store-1" />);
+    const line = await screen.findByTestId("pixel-health");
+    expect(line.textContent).toMatch(/Seen in 70% of Shopify sessions over the last 14 days/);
+    expect(line.textContent).not.toMatch(/below/);
+  });
+
+  it("flags coverage below the line and names the likely reasons", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "active", last_event_at: "2026-12-10T11:00:00.000Z",
+      health: health({ status: "low_coverage", coverage: { days: 14, pixelSessions: 2000, shopifySessions: 10000, ratioPct: 20, measured: true } }) }) as never);
+    render(<StorePixelCard storeId="store-1" />);
+    expect((await screen.findByTestId("pixel-health")).textContent).toMatch(/below 60%.*decline analytics/);
+  });
+
+  it("does not judge coverage before there is enough traffic, and shows nothing without health", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "active", last_event_at: "2026-12-10T11:00:00.000Z",
+      health: health({ status: "healthy_coverage_unmeasured", coverage: { days: 2, pixelSessions: 30, shopifySessions: 50, ratioPct: 60, measured: false } }) }) as never);
+    const { unmount } = render(<StorePixelCard storeId="store-1" />);
+    expect((await screen.findByTestId("pixel-health")).textContent).toMatch(/More days of traffic are needed/);
+    unmount();
+    vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "active", last_event_at: "2026-12-10T11:00:00.000Z" }) as never);
+    render(<StorePixelCard storeId="store-1" />);
+    await screen.findByText(/Storefront insight is on/);
+    expect(screen.queryByTestId("pixel-health")).toBeNull();
+  });
+});
+
 describe("FindingFeedback", () => {
   it("saves the merchant's answer and marks it pressed", async () => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ ok: true, status: 200, data: { success: true } } as never);

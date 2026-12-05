@@ -21,6 +21,7 @@
 const { TYPES } = require('../intelligenceFindingsEngine');
 const { FUNNEL_TYPES } = require('../funnelFindingContract');
 const { LEAK_TYPES, UNASSESSABLE_TYPES, RULES: LEAK_RULES, WAVE_B_TYPES: B, WAVE_B_RULES: BR } = require('../leakDetectorContract');
+const { PIXEL_RULES: PR } = require('../pixelCheckoutDetectors');
 
 const STATES = Object.freeze({ DETECTED: 'detected', NOT_DETECTED: 'not_detected', CANNOT_ASSESS: 'cannot_assess' });
 const HOUR = 3600000;
@@ -178,6 +179,58 @@ const CONTRACTS = Object.freeze({
     requires: ['sync_verified', 'pixel_live'],
     minSample: [min('pixel_searches', FUNNEL_MINIMUMS.searches, 'searches observed by the pixel')],
   },
+  // ---- Phase 5 pixel checkout detectors (pixelCheckoutDetectors) ----------
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: {
+    description: 'Continuation from each checkout step to the next, last 28 days against the previous 28 (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live', 'pixel_baseline_available'],
+    minSample: [min('pixel_checkouts', PR.stepDropoff.minPerArm, 'checkouts observed by the pixel in 28 days'),
+      min('pixel_checkouts_previous', PR.stepDropoff.minPerArm, 'checkouts observed by the pixel in the previous 28 days')],
+  },
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: {
+    description: 'Per product, visitors who viewed it against those who added it to the cart, compared with the rest of the store (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live', 'product_view_events_available'],
+    minSample: [min('pixel_product_view_events', PR.productView.minProductViewers, 'product page views observed by the pixel in 28 days')],
+  },
+  [FUNNEL_TYPES.CART_REMOVALS]: {
+    description: 'Per product, cart adds removed again in the same visit, compared with the rest of the store (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live'],
+    minSample: [min('pixel_cart_adds', PR.cartRemoval.minProductAdds + PR.cartRemoval.minRestAdds, 'cart adds observed by the pixel in 28 days')],
+  },
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: {
+    description: 'Checkout completion on mobile against desktop (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live'],
+    minSample: [min('pixel_mobile_checkouts', PR.deviceFriction.minPerArm, 'mobile checkouts observed by the pixel'),
+      min('pixel_desktop_checkouts', PR.deviceFriction.minPerArm, 'desktop checkouts observed by the pixel')],
+  },
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: {
+    description: 'Payment method type of completed orders, share by device (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live'],
+    minSample: [min('pixel_mobile_orders_with_method', PR.paymentMethod.minPerArm, 'mobile orders with a recorded payment method'),
+      min('pixel_desktop_orders_with_method', PR.paymentMethod.minPerArm, 'desktop orders with a recorded payment method')],
+  },
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: {
+    description: 'One of the store\'s own discount codes refused at checkout in 3 or more checkouts (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live'],
+    minSample: [],
+  },
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: {
+    description: 'The same store-side checkout error (delivery, inventory, merchandise, checkout or extension) in 3 or more checkouts (Revluma Web Pixel).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live'],
+    minSample: [],
+  },
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: {
+    description: 'Pixel silent, no events after install, or pixel sessions below 60% of Shopify sessions over 7 full days.',
+    resources: [],
+    requires: ['pixel_installed'],
+    minSample: [],
+  },
   // ---- Phase 3 detector wave A (leakWaveADetectors) -----------------------
   [LEAK_TYPES.CHECKOUT_RECOVERY_GAP]: {
     description: 'Abandoned checkouts with a known customer over 90 days that never became an order (completion, checkout token or same customer within 14 days).',
@@ -334,12 +387,6 @@ const CONTRACTS = Object.freeze({
     requires: ['sync_verified', 'order_coverage_certified', 'customer_order_history_read'],
     minSample: [min('cohort_buyers_min', BR.cohort.minBuyers, 'first-time buyers in each cohort')],
   },
-  [UNASSESSABLE_TYPES.PRODUCT_VIEW_TO_CART_GAP]: {
-    description: 'Product page views against add-to-cart per product. ShopifyQL has no product-level views; this waits for the Revluma Web Pixel (Phase 5).',
-    resources: [],
-    requires: ['sync_verified', 'pixel_live', 'product_view_events_available'],
-    minSample: [],
-  },
   // Wave A detectors without the data to run today: always cannot_assess.
   [UNASSESSABLE_TYPES.SHIPPING_ZONE_GAP]: {
     description: 'Countries with sessions or carts but no shipping zone. Revluma reads only the number of zone countries per delivery profile, not the country list.',
@@ -375,6 +422,8 @@ const FACT_LABELS = Object.freeze({
   funnel_baseline_available: 'a complete 35-day funnel baseline',
   device_split_available: 'a complete device split with bounce data',
   pixel_live: 'the Revluma Web Pixel receiving events',
+  pixel_installed: 'the Revluma Web Pixel connected to the store',
+  pixel_baseline_available: 'the Revluma Web Pixel live for the whole previous 28 days',
   stock_state_known: 'the current stock state of tracked variants',
   storefront_events_evaluated: 'this detector being run by the findings pass',
   abandoned_checkout_history_read: 'abandoned checkouts and orders read for the last 90 days',
@@ -396,7 +445,7 @@ const FACT_LABELS = Object.freeze({
   product_descriptions_read: 'product descriptions and media read from Shopify',
   variant_prices_read: 'variant prices and compare-at prices read from Shopify',
   customer_order_history_read: 'customer order history read for the last 16 months',
-  product_view_events_available: 'product page view and add-to-cart events from the Web Pixel (Phase 5)',
+  product_view_events_available: 'product page view events from the Revluma Web Pixel',
 });
 
 function domainState(row, maxAgeHours, now) {

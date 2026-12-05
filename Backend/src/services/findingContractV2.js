@@ -118,6 +118,12 @@ const MIN_SAMPLE = Object.freeze({
   store_conversion_low: 1000,
   one_and_done_rate: 50,
   cohort_repeat_decline: 50,
+  // Phase 5 (pixel checkout detectors). Same numbers as pixelCheckoutDetectors PIXEL_RULES.
+  checkout_step_dropoff: 30,
+  product_view_to_cart_gap: 50,
+  cart_removal_concentration: 20,
+  checkout_device_friction: 30,
+  payment_method_device_gap: 20,
 });
 
 const TYPE_PROFILES = Object.freeze({
@@ -172,6 +178,15 @@ const TYPE_PROFILES = Object.freeze({
   one_and_done_rate: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
   repeat_buyers_lapsing: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
   cohort_repeat_decline: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
+  // Phase 5 (Revluma Web Pixel). Rates and counts only, never an estimated amount.
+  checkout_step_dropoff: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  product_view_to_cart_gap: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  cart_removal_concentration: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  checkout_device_friction: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  payment_method_device_gap: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  discount_code_rejected: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  checkout_error_recurring: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  pixel_tracking_gap: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.DATA_GAP, certainty: CERTAINTY.DETERMINISTIC },
 });
 const CONTRACT_TYPES = Object.freeze(Object.keys(TYPE_PROFILES));
 
@@ -228,6 +243,19 @@ const CAUSE_LINKS = Object.freeze({
   one_and_done_rate: [link('returning_customer_change', RELATIONS.RELATED_SYMPTOM), link('cohort_repeat_decline', RELATIONS.RELATED_SYMPTOM)],
   repeat_buyers_lapsing: [link('returning_customer_change', RELATIONS.RELATED_SYMPTOM), link('order_volume_change', RELATIONS.POSSIBLE_EFFECT)],
   cohort_repeat_decline: [link('one_and_done_rate', RELATIONS.RELATED_SYMPTOM), link('returning_customer_change', RELATIONS.RELATED_SYMPTOM)],
+  checkout_step_dropoff: [link('abandonment_checkout_errors', RELATIONS.POSSIBLE_CAUSE), link('checkout_error_recurring', RELATIONS.POSSIBLE_CAUSE),
+    link('abandonment_shipping_cost_shock', RELATIONS.POSSIBLE_CAUSE), link('funnel_stage_rate_drop', RELATIONS.RELATED_SYMPTOM)],
+  product_view_to_cart_gap: [link('product_page_content_gap', RELATIONS.POSSIBLE_CAUSE), link('inventory_stockouts', RELATIONS.POSSIBLE_CAUSE),
+    link('price_anomaly', RELATIONS.POSSIBLE_CAUSE), link('device_conversion_gap', RELATIONS.RELATED_SYMPTOM)],
+  cart_removal_concentration: [link('cart_to_checkout_drop', RELATIONS.POSSIBLE_EFFECT), link('abandonment_shipping_cost_shock', RELATIONS.RELATED_SYMPTOM)],
+  checkout_device_friction: [link('payment_method_device_gap', RELATIONS.POSSIBLE_CAUSE), link('device_conversion_gap', RELATIONS.RELATED_SYMPTOM),
+    link('funnel_segment_conversion_gap', RELATIONS.RELATED_SYMPTOM)],
+  payment_method_device_gap: [link('checkout_device_friction', RELATIONS.POSSIBLE_EFFECT), link('abandonment_payment_failures', RELATIONS.RELATED_SYMPTOM)],
+  discount_code_rejected: [link('abandonment_checkout_errors', RELATIONS.RELATED_SYMPTOM), link('discount_code_volume_spike', RELATIONS.RELATED_SYMPTOM),
+    link('checkout_step_dropoff', RELATIONS.POSSIBLE_EFFECT)],
+  checkout_error_recurring: [link('abandonment_checkout_errors', RELATIONS.RELATED_SYMPTOM), link('checkout_step_dropoff', RELATIONS.POSSIBLE_EFFECT),
+    link('inventory_stockouts', RELATIONS.POSSIBLE_CAUSE)],
+  pixel_tracking_gap: [link('integration_failure', RELATIONS.POSSIBLE_CAUSE), link('no_storefront_events', RELATIONS.RELATED_SYMPTOM)],
 });
 
 // How Revluma itself confirms the fix. recheck: every_sync (current-state
@@ -283,6 +311,14 @@ const VERIFICATION = Object.freeze({
   one_and_done_rate: plan('one_order_buyer_share', 'Fewer than 85% of buyers in the next matured 12-month cohort ordered only once.', 'next_window', 90),
   repeat_buyers_lapsing: plan('lapsing_repeat_buyers', 'Fewer than 20% of repeat buyers (or fewer than 10) are past twice their usual gap over the next 90 days.', 'next_window', 90),
   cohort_repeat_decline: plan('cohort_90_day_repeat_rate', 'The next matured cohort\'s 90-day repeat-rate gap against the earlier cohorts includes 0.', 'next_window', 90),
+  checkout_step_dropoff: plan('checkout_step_continuation_rate', 'Over the next 28 days the step continuation rate against the same previous window: the difference interval includes 0.', 'next_window', 28),
+  product_view_to_cart_gap: plan('product_view_to_cart_rate', 'Over the next 28 days the product\'s view-to-cart gap against the rest of the store includes 0.', 'next_window', 28),
+  cart_removal_concentration: plan('product_cart_removal_rate', 'Over the next 28 days the product\'s cart-removal gap against the rest of the store includes 0.', 'next_window', 28),
+  checkout_device_friction: plan('checkout_completion_by_device', 'Over the next 28 days the checkout completion gap between mobile and desktop includes 0.', 'next_window', 28),
+  payment_method_device_gap: plan('payment_method_share_by_device', 'Over the next 28 days the method\'s share-of-orders gap between devices includes 0.', 'next_window', 28),
+  discount_code_rejected: plan('store_code_rejections', 'No store discount code is refused in 3 or more checkouts over the next 28 days.', 'next_window', 28),
+  checkout_error_recurring: plan('recurring_store_side_checkout_errors', 'No store-side checkout error appears in 3 or more checkouts over the next 28 days.', 'next_window', 28),
+  pixel_tracking_gap: plan('pixel_session_coverage', 'The pixel reports events and its sessions reach at least 60% of Shopify sessions over 7 full days.', 'every_sync'),
 });
 
 const RECURRENCE_LOOKBACK_DAYS = 28;
@@ -400,6 +436,17 @@ const FUNNEL_ARMS = {
     baseline: BASELINES.STORE_OWN_SEGMENTS, description: 'The store\'s own checkouts without a payment warning in the same window.' }),
   search_zero_results: (e) => ({ ref: [e.visitorsWithResultsPurchased, e.visitorsWithResults], test: [e.visitorsZeroResultPurchased, e.visitorsZeroResult], threshold: 2.58,
     baseline: BASELINES.STORE_OWN_SEGMENTS, description: 'The store\'s own visitors whose search found products, same window.' }),
+  // Phase 5 (pixel). Non-money: the arms give the interval, never an amount.
+  checkout_step_dropoff: (e) => ({ ref: [e.previousContinued, e.previousReached], test: [e.currentContinued, e.currentReached], threshold: 2.58,
+    baseline: BASELINES.STORE_OWN_PRIOR_WINDOW, description: 'The same checkout step in the store\'s own previous 28 days.' }),
+  product_view_to_cart_gap: (e) => ({ ref: [e.restAdders, e.restViewers], test: [e.productAdders, e.productViewers], threshold: 2.58,
+    baseline: BASELINES.STORE_OWN_SEGMENTS, description: 'Viewers of the store\'s other products in the same window.' }),
+  cart_removal_concentration: (e) => ({ ref: [diff(e.restAdds, e.restRemovals), e.restAdds], test: [diff(e.productAdds, e.productRemovals), e.productAdds], threshold: 2.58,
+    baseline: BASELINES.STORE_OWN_SEGMENTS, description: 'Cart adds of the store\'s other products in the same window (share kept in the cart).' }),
+  checkout_device_friction: (e) => ({ ref: [e.referenceCompleted, e.referenceCheckouts], test: [e.testCompleted, e.testCheckouts], threshold: 2.58,
+    baseline: BASELINES.STORE_OWN_SEGMENTS, description: 'The store\'s own checkouts on the other device type in the same window.' }),
+  payment_method_device_gap: (e) => ({ ref: [e.referenceDeviceWithMethod, e.referenceDeviceOrders], test: [e.testDeviceWithMethod, e.testDeviceOrders], threshold: 2.58,
+    baseline: BASELINES.STORE_OWN_SEGMENTS, description: 'The store\'s own orders on the other device type in the same window.' }),
 };
 function sum(a, b) { return int(a) && int(b) ? a + b : null; }
 function diff(a, b) { return int(a) && int(b) && a >= b ? a - b : null; }
@@ -641,6 +688,12 @@ function engineContractParts(type, e) {
     }
     case 'non_buying_traffic':
       return { money: null, confidence: recordedConfidence(e.totalSessions) };
+    case 'discount_code_rejected':
+      return { money: null, confidence: recordedConfidence(e.discountRejectedCheckouts) };
+    case 'checkout_error_recurring':
+      return { money: null, confidence: recordedConfidence(e.errorCheckoutsCount) };
+    case 'pixel_tracking_gap':
+      return { money: null, confidence: recordedConfidence(intOrNull(e.shopifyqlSessions)) };
     case 'content_to_commerce_gap':
       return { money: null, confidence: recordedConfidence(e.contentSessions) };
     case 'product_page_content_gap':

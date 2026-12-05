@@ -33,7 +33,9 @@
  */
 
 // 2: Phase 3 detector wave A matchers (measurement SQL unchanged).
-const PROBE_SET_VERSION = 3;
+// 3: Phase 4 detector wave B matchers.
+// 4: Phase 5 pixel probes (refused store discount code, recurring checkout error).
+const PROBE_SET_VERSION = 4;
 
 const KINDS = Object.freeze({ LEAK: 'leak', DATA_INTEGRITY: 'data_integrity' });
 const CERTAINTY = Object.freeze({ DETERMINISTIC: 'deterministic', STATISTICAL: 'statistical' });
@@ -816,6 +818,82 @@ WHERE store_id = $1::uuid AND processed_at >= $2::timestamptz - interval '365 da
     money: () => null,
     summary: (m) => `${m.readable_by_detector} of ${m.refund_transactions} successful refund transactions match what the refund detector reads.`,
   },
+  // Phase 5 pixel probes. Independent of the detectors: an alert counts once
+  // per checkout (its hashed token, or its pixel session when Shopify sent the
+  // alert without one). Sufficient = the pixel recorded checkouts in the window.
+  {
+    id: 'pixel_discount_code_refused',
+    version: 1,
+    kind: KINDS.LEAK,
+    title: 'One of the store\'s own discount codes is refused at checkout',
+    lifecycleStage: 'pricing_discounts',
+    certainty: CERTAINTY.DETERMINISTIC,
+    fidelity: FIDELITY.POINT_IN_TIME,
+    plannedPhase: 5,
+    plannedFindingType: 'discount_code_rejected',
+    matches: [full('discount_code_rejected')],
+    limitations: 'Counts only codes that match the store\'s own synced discount codes (the pixel keeps no other typed value), in checkouts by shoppers who allowed analytics, over the 28 days before as-of. The code itself is not returned.',
+    sql: String.raw`WITH a AS (
+  SELECT upper(e.payload->>'discount_code') AS code,
+         coalesce(e.payload->>'checkout_token_hash', 'session:' || e.session_id) AS checkout_key
+  FROM events e
+  WHERE e.store_id = $1::uuid AND e.source = 'web_pixel' AND e.event_type = 'CHECKOUT_ALERT'
+    AND upper(e.payload->>'alert_type') = 'DISCOUNT_ERROR' AND e.payload->>'discount_code' IS NOT NULL
+    AND e.created_at >= $2::timestamptz - interval '28 days' AND e.created_at < $2::timestamptz
+), per_code AS (
+  SELECT code, count(DISTINCT checkout_key)::int AS checkouts FROM a GROUP BY code
+), started AS (
+  SELECT count(DISTINCT e.payload->>'checkout_token_hash')::int AS checkouts
+  FROM events e
+  WHERE e.store_id = $1::uuid AND e.source = 'web_pixel' AND e.event_type = 'CHECKOUT_STARTED'
+    AND e.created_at >= $2::timestamptz - interval '28 days' AND e.created_at < $2::timestamptz
+)
+SELECT coalesce((SELECT max(checkouts) FROM per_code), 0) >= 3 AS present,
+       (SELECT checkouts FROM started) >= 3 AS sufficient,
+       (SELECT checkouts FROM started) AS pixel_checkouts,
+       (SELECT count(*)::int FROM per_code) AS store_codes_refused,
+       coalesce((SELECT max(checkouts) FROM per_code), 0)::int AS top_code_checkouts`,
+    money: () => null,
+    summary: (m) => `${m.store_codes_refused} of the store's own codes were refused; the most refused in ${m.top_code_checkouts} checkouts (pixel saw ${m.pixel_checkouts} checkouts in 28 days).`,
+  },
+  {
+    id: 'pixel_checkout_error_recurring',
+    version: 1,
+    kind: KINDS.LEAK,
+    title: 'The same store-side checkout error is shown in several checkouts',
+    lifecycleStage: 'checkout',
+    certainty: CERTAINTY.DETERMINISTIC,
+    fidelity: FIDELITY.POINT_IN_TIME,
+    plannedPhase: 5,
+    plannedFindingType: 'checkout_error_recurring',
+    matches: [full('checkout_error_recurring'), partial('abandonment_checkout_errors')],
+    limitations: 'Store-side alerts only (checkout, delivery, inventory and merchandise errors) and checkout extension errors; shopper input errors such as a mistyped email are not counted. Shoppers who declined analytics are not observed.',
+    sql: String.raw`WITH a AS (
+  SELECT CASE WHEN e.event_type = 'CHECKOUT_EXTENSION_ERROR' THEN 'EXTENSION_ERROR' ELSE upper(e.payload->>'alert_type') END AS error_type,
+         coalesce(e.payload->>'alert_message', e.payload->>'extension_name', '') AS error_text,
+         coalesce(e.payload->>'checkout_token_hash', 'session:' || e.session_id) AS checkout_key
+  FROM events e
+  WHERE e.store_id = $1::uuid AND e.source = 'web_pixel'
+    AND (e.event_type = 'CHECKOUT_EXTENSION_ERROR'
+      OR (e.event_type = 'CHECKOUT_ALERT' AND upper(e.payload->>'alert_type') IN ('CHECKOUT_ERROR', 'DELIVERY_ERROR', 'INVENTORY_ERROR', 'MERCHANDISE_ERROR')))
+    AND e.created_at >= $2::timestamptz - interval '28 days' AND e.created_at < $2::timestamptz
+), per_error AS (
+  SELECT error_type, error_text, count(DISTINCT checkout_key)::int AS checkouts FROM a GROUP BY error_type, error_text
+), started AS (
+  SELECT count(DISTINCT e.payload->>'checkout_token_hash')::int AS checkouts
+  FROM events e
+  WHERE e.store_id = $1::uuid AND e.source = 'web_pixel' AND e.event_type = 'CHECKOUT_STARTED'
+    AND e.created_at >= $2::timestamptz - interval '28 days' AND e.created_at < $2::timestamptz
+)
+SELECT coalesce((SELECT max(checkouts) FROM per_error), 0) >= 3 AS present,
+       (SELECT checkouts FROM started) >= 3 AS sufficient,
+       (SELECT checkouts FROM started) AS pixel_checkouts,
+       (SELECT count(*)::int FROM per_error) AS distinct_errors,
+       coalesce((SELECT max(checkouts) FROM per_error), 0)::int AS top_error_checkouts,
+       (SELECT error_type FROM per_error ORDER BY checkouts DESC, error_type LIMIT 1) AS top_error_type`,
+    money: () => null,
+    summary: (m) => `${m.distinct_errors} distinct store-side checkout errors; the most frequent (${m.top_error_type || 'none'}) in ${m.top_error_checkouts} checkouts (pixel saw ${m.pixel_checkouts} checkouts in 28 days).`,
+  },
   {
     id: 'integrity_pixel_not_live',
     version: 1,
@@ -825,7 +903,7 @@ WHERE store_id = $1::uuid AND processed_at >= $2::timestamptz - interval '365 da
     certainty: CERTAINTY.DETERMINISTIC,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 5,
-    matches: [],
+    matches: [partial('pixel_tracking_gap')],
     limitations: 'No pixel event recorded in the 7 days before as-of. Every pixel-fed detector (checkout steps, errors, searches) is dormant until it is live.',
     sql: String.raw`SELECT NOT EXISTS (
          SELECT 1 FROM store_pixel_connections c

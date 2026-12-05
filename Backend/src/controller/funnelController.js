@@ -5,7 +5,7 @@
 
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
-const { buildSnapshotEvidence, buildTrafficQualityEvidence, loadPixelEvidence } = require('../services/funnelEvidenceService');
+const { buildSnapshotEvidence, buildTrafficQualityEvidence, loadPixelEvidence, loadPixelHealth } = require('../services/funnelEvidenceService');
 const { syncStoreFunnel } = require('../services/funnelSnapshotService');
 const pixel = require('../services/pixelConnectionService');
 const accuracy = require('../services/findingAccuracyService');
@@ -107,11 +107,29 @@ exports.getOverview = async (req, res, next) => {
   } catch (error) { next(error); }
 };
 
+/**
+ * Pixel status plus health (Phase 5): coverage of pixel page-view sessions
+ * against Shopify sessions, the marketing-consent share, and silence. Health is
+ * best effort: a failure leaves it null and never hides the connection state.
+ */
+async function pixelStatusWithHealth(store, now = new Date()) {
+  const status = await pixel.pixelStatus(prisma, store, now);
+  let health = null;
+  if (['active', 'awaiting_events', 'silent'].includes(status.state)) {
+    health = await loadPixelHealth(prisma, store, now).catch((error) => {
+      logger.warn('pixel_health_failed', { store_id: store.id, error_type: error?.code || error?.name || 'unknown' });
+      return null;
+    });
+  }
+  return { ...status, health: health ? { status: health.status, coverage: health.coverage, consent: health.consent,
+    coverage_line_pct: health.coverageLinePct, hours_since_last_event: health.hoursSinceLastEvent } : null };
+}
+
 exports.getPixel = async (req, res, next) => {
   try {
     const store = await ownedStore(req, req.query.store_id);
     if (!store) return res.status(404).json({ success: false, error: { code: 'STORE_NOT_FOUND' } });
-    return res.status(200).json({ success: true, data: await pixel.pixelStatus(prisma, store) });
+    return res.status(200).json({ success: true, data: await pixelStatusWithHealth(store) });
   } catch (error) { next(error); }
 };
 

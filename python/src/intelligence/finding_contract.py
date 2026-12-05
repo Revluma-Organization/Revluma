@@ -113,6 +113,15 @@ TYPE_CERTAINTY = {
     "one_and_done_rate": STATISTICAL,
     "repeat_buyers_lapsing": DETERMINISTIC,
     "cohort_repeat_decline": STATISTICAL,
+    # Phase 5 pixel checkout detectors (Backend/src/services/funnelFindingContract.js).
+    "checkout_step_dropoff": STATISTICAL,
+    "product_view_to_cart_gap": STATISTICAL,
+    "cart_removal_concentration": STATISTICAL,
+    "checkout_device_friction": STATISTICAL,
+    "payment_method_device_gap": STATISTICAL,
+    "discount_code_rejected": DETERMINISTIC,
+    "checkout_error_recurring": DETERMINISTIC,
+    "pixel_tracking_gap": DETERMINISTIC,
 }
 
 _ACTIVE_STATUSES = {"open", "acknowledged"}

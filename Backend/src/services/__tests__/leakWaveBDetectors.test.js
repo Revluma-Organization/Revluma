@@ -55,8 +55,10 @@ test('wave B types are registered in the leak contract and the finding contract'
     assert.equal(v2.TYPE_PROFILES[type].certainty, v2.CERTAINTY.STATISTICAL, type);
     assert.ok(Number.isInteger(v2.MIN_SAMPLE[type]), `${type} declares a minimum sample`);
   }
-  assert.ok(!v2.CONTRACT_TYPES.includes(contract.WAVE_B_PIXEL_TYPES.PRODUCT_VIEW_TO_CART_GAP), 'pixel-only detector waits for Phase 5');
-  assert.ok(Object.values(leak.UNASSESSABLE_TYPES).includes('product_view_to_cart_gap'));
+  // Phase 5: the pixel-only product view-to-cart detector is now a funnel type.
+  assert.deepEqual(contract.WAVE_B_PIXEL_TYPES, {});
+  assert.ok(v2.CONTRACT_TYPES.includes('product_view_to_cart_gap'));
+  assert.ok(!Object.values(leak.UNASSESSABLE_TYPES).includes('product_view_to_cart_gap'));
 });
 
 test('thresholds match the ground-truth probe rules and the contract minimum samples', () => {

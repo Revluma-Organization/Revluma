@@ -103,6 +103,44 @@ function consentFlags(consent) {
   };
 }
 
+// Server-side copy of the extension's redaction: the browser is untrusted.
+function redactAlertText(value) {
+  const raw = text(value, 400);
+  if (!raw) return null;
+  return raw.replace(/[^\s@]+@[^\s@]+/g, '[email]').replace(/\+?\d[\d\s().-]{5,}\d/g, '[number]').slice(0, 160);
+}
+
+const LABEL_PATTERN = /^[A-Za-z0-9 _.()&'+-]{1,60}$/;
+const label = (value, max = 60) => {
+  const out = text(value, max);
+  // Labels only: no email-like text and no runs of digits (card or phone numbers).
+  return out && LABEL_PATTERN.test(out) && !/\d{4,}/.test(out) ? out : null;
+};
+
+/** First payment of a completed checkout: provider and method type, nothing about the card or payer. */
+function paymentFields(payments) {
+  const first = Array.isArray(payments) ? payments.find((p) => p && typeof p === 'object') : null;
+  if (!first) return {};
+  return {
+    payment_gateway: label(first.gateway),
+    payment_method_type: label(first.methodType, 30),
+    payment_method_name: label(first.methodName),
+  };
+}
+
+/**
+ * A discount code typed at checkout is kept only when it is one of the
+ * store's own codes (from the synced discount nodes). Anything else, such as
+ * a gift card number or free text, is recorded only as "not a store code".
+ */
+function discountCodeFields(code, discountCodes) {
+  const typed = text(code, 64);
+  if (!typed) return {};
+  if (!(discountCodes instanceof Map)) return {};
+  const canonical = discountCodes.get(typed.toUpperCase());
+  return canonical ? { discount_code: canonical, discount_code_known: true } : { discount_code_known: false };
+}
+
 function checkoutFields(storeId, checkout) {
   if (!checkout || typeof checkout !== 'object') return {};
   return {
@@ -115,6 +153,7 @@ function checkoutFields(storeId, checkout) {
     discount_count: int(checkout.discountCount, 100),
     country: /^[A-Z]{2}$/.test(String(checkout.country || '')) ? String(checkout.country) : null,
     order_id: shopifyId(checkout.orderId),
+    ...paymentFields(checkout.payments),
   };
 }
 
@@ -122,11 +161,30 @@ function compact(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== null && value !== undefined));
 }
 
+/** True when a raw batch contains a discount alert, so the caller loads the store's codes. */
+function needsDiscountCodes(events) {
+  return Array.isArray(events) && events.some((e) => e && e.name === 'alert_displayed' && e.data && String(e.data.type || '').toUpperCase() === 'DISCOUNT_ERROR' && e.data.code);
+}
+
+/** Map of upper-cased code -> code as the merchant wrote it, from synced discount-nodes payloads. */
+function discountCodeMap(payloads) {
+  const map = new Map();
+  for (const payload of payloads || []) {
+    const nodes = payload?.discount?.codes?.nodes;
+    if (!Array.isArray(nodes)) continue;
+    for (const node of nodes) {
+      const code = text(node?.code, 64);
+      if (code) map.set(code.toUpperCase(), code);
+    }
+  }
+  return map;
+}
+
 /**
  * Turn one browser event into an `events` row, or return null when it is not
  * a supported, well-formed Revluma pixel event.
  */
-function normalizePixelEvent(storeId, raw, { now = new Date() } = {}) {
+function normalizePixelEvent(storeId, raw, { now = new Date(), discountCodes = null } = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const name = String(raw.name || '');
   const eventType = EVENT_TYPE_BY_NAME[name];
@@ -167,8 +225,9 @@ function normalizePixelEvent(storeId, raw, { now = new Date() } = {}) {
     Object.assign(payload, { collection_id: shopifyId(data.collectionId), collection_title: text(data.collectionTitle, 160) });
   }
   if (name === 'search_submitted') {
-    // Lower-cased and truncated; detectors only surface queries seen repeatedly.
-    Object.assign(payload, { search_query: text(String(data.query || '').toLowerCase(), 100), search_results: int(data.resultCount, 100000) });
+    // Lower-cased, redacted (emails, long numbers) and truncated; detectors only surface queries seen repeatedly.
+    const query = redactAlertText(String(data.query || '').toLowerCase());
+    Object.assign(payload, { search_query: query ? query.slice(0, 100) : null, search_results: int(data.resultCount, 100000) });
   }
   if (name === 'cart_viewed') {
     Object.assign(payload, { line_count: int(data.lineCount, 1000), value: money(data.value), currency: currency(data.currency) });
@@ -177,10 +236,12 @@ function normalizePixelEvent(storeId, raw, { now = new Date() } = {}) {
     Object.assign(payload, checkoutFields(storeId, data.checkout));
   }
   if (name === 'alert_displayed') {
+    const alertType = text(data.type, 60);
     Object.assign(payload, {
-      alert_type: text(data.type, 60),
+      alert_type: alertType,
       alert_target: text(data.target, 120),
-      alert_message: text(data.message, 160),
+      alert_message: redactAlertText(data.message),
+      ...(alertType && alertType.toUpperCase() === 'DISCOUNT_ERROR' ? discountCodeFields(data.code, discountCodes) : {}),
     });
   }
   if (name === 'ui_extension_errored') {
@@ -189,7 +250,7 @@ function normalizePixelEvent(storeId, raw, { now = new Date() } = {}) {
       extension_name: text(data.extensionName, 80),
       extension_target: text(data.extensionTarget, 120),
       error_type: text(data.errorType, 60),
-      error_message: text(data.message, 160),
+      error_message: redactAlertText(data.message),
     });
   }
 
@@ -212,6 +273,9 @@ module.exports = {
   EVENT_TYPE_BY_NAME,
   PIXEL_EVENT_TYPES,
   normalizePixelEvent,
+  needsDiscountCodes,
+  discountCodeMap,
+  redactAlertText,
   deviceClass,
   hashToken,
 };

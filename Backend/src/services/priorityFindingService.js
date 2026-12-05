@@ -71,7 +71,7 @@ const STORE_SIGNAL_TYPES = new Set([
 ]);
 
 const STATISTICAL_FUNNEL = new Set([
-  ...funnelContract.FUNNEL_FINDING_TYPES.filter(type => type !== funnelContract.FUNNEL_TYPES.OUT_OF_STOCK_ITEMS),
+  ...funnelContract.STATISTICAL_FUNNEL_TYPES,
   ...leakContract.LEAK_STATISTICAL_TYPES,
 ]);
 // Wave B rates read against a fixed review line rather than a comparison group.

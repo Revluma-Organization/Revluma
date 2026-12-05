@@ -17,12 +17,12 @@
 const { buildFinding } = require('./intelligenceFindingsEngine');
 const { compareProportions, rate, round, pct } = require('./funnelStats');
 
-const { FUNNEL_TYPES, FUNNEL_FINDING_TYPES, ESTIMATE_METHOD } = require('./funnelFindingContract');
+const { FUNNEL_TYPES, FUNNEL_FINDING_TYPES, ESTIMATE_METHOD, STATISTICAL_FUNNEL_TYPES } = require('./funnelFindingContract');
 const { formatMoney: formatStoreMoney } = require('../utils/currencyFormat');
 
 // Statistical detectors can be switched off by measured precision. Record
-// checks (out-of-stock items in open checkouts) are counted but never switched off.
-const STATISTICAL_FUNNEL_TYPES = Object.freeze(FUNNEL_FINDING_TYPES.filter((type) => type !== FUNNEL_TYPES.OUT_OF_STOCK_ITEMS));
+// checks (out-of-stock items in open checkouts, rejected store codes, repeated
+// checkout errors, pixel health) are counted but never switched off.
 
 
 const RULES = Object.freeze({
