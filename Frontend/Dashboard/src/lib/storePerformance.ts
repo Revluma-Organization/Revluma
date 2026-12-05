@@ -1,6 +1,7 @@
 import type { CommandCenterData } from "@/components/command-center/types";
 import type { BusinessIndicator, DataQuality } from "./businessHealth";
 import type { ReportingPeriodKey } from "./overviewReporting";
+import { currencySymbol, formatCurrency, normalizeCurrency } from "./currency";
 
 /**
  * Store Performance — the presentation model.
@@ -164,38 +165,30 @@ export function formatPerformanceMoney(
     return { short: plain, exact: plain, amount: plain, currency: null };
   }
 
-  try {
-    // The ISO code travels with the number. A bare "$" cannot distinguish USD
-    // from CAD, AUD or SGD, and a merchant reading a compacted "$42.5K" has no
-    // way to know which dollar it is.
-    const amount = new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-      minimumFractionDigits: value % 1 === 0 ? 0 : 2,
-      maximumFractionDigits: value % 1 === 0 ? 0 : 2,
-    }).format(value);
-    const exact = `${amount} ${currency}`;
-
-    // Compact only in the millions. A store turning over $42k a week needs
-    // "$42,510.50", not "$42.5K": the precision is the point at this scale, and
-    // the compacted form saves four characters while hiding the cents a
-    // merchant reconciles against.
-    const short =
-      Math.abs(value) >= 1_000_000
-        ? `${new Intl.NumberFormat("en-US", {
-            style: "currency",
-            currency,
-            notation: "compact",
-            maximumFractionDigits: 1,
-          }).format(value)} ${currency}`
-        : exact;
-    return { short, exact, amount, currency };
-  } catch {
+  // The store's own sign (₦, €, $ ...) with the ISO code alongside: a bare
+  // "$" cannot distinguish USD from CAD or AUD. A code with no sign
+  // ("KES 1,250") is not repeated.
+  const fixed = value % 1 === 0 ? 0 : 2;
+  const amount = formatCurrency(value, currency, { fractionDigits: fixed });
+  if (!amount) {
     // An unparseable ISO code must not swallow the number.
-    const amount = value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const exact = `${currency} ${amount}`;
-    return { short: exact, exact, amount, currency };
+    const plain = value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const exact = `${currency} ${plain}`;
+    return { short: exact, exact, amount: plain, currency };
   }
+  const label = currencySymbol(currency) === normalizeCurrency(currency) ? null : normalizeCurrency(currency);
+  const exact = label ? `${amount} ${label}` : amount;
+  // Compact only in the millions. A store turning over 42k a week needs the
+  // full figure, not "42.5K": the precision is the point at this scale, and
+  // the compacted form hides the cents a merchant reconciles against.
+  const short =
+    Math.abs(value) >= 1_000_000
+      ? (() => {
+          const compact = formatCurrency(value, currency, { compact: true }) ?? amount;
+          return label ? `${compact} ${label}` : compact;
+        })()
+      : exact;
+  return { short, exact, amount, currency: label };
 }
 
 /** Signed percentage in merchant notation, or null when it is not a number. */

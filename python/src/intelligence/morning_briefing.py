@@ -28,6 +28,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from .currency_format import format_money
 from .business_state import BusinessState, load_current_business_state
 
 logger = logging.getLogger("rev.morning_briefing")
@@ -48,7 +49,7 @@ def _revenue_money(state: BusinessState, value: Any, *, places: int = 2) -> str:
         return "0"
     amount = f"{float(value):,.{places}f}"
     currency = getattr(state, "revenue_currency", None)
-    return f"{currency} {amount}" if currency else amount
+    return (format_money(value, currency, places=places) or f"{currency} {amount}") if currency else amount
 
 
 # ── Data classes ──────────────────────────────────────────────────────────────

@@ -110,6 +110,7 @@ from ..intelligence.investigation_outcomes import (
     unsupported_outcome,
     validate_outcome,
 )
+from ..intelligence.currency_format import format_money
 from .base_agent import AgentResult, normalize_specialist_status
 from .rev_system_prompt import build_rev_prompt
 from .tools import ToolAuthorizationError, catalog, run_tool
@@ -774,15 +775,18 @@ PRIORITY_CHALLENGE_PATTERN = re.compile(
 # claim adjacent to a number is rejected and the deterministic composition is
 # used instead. Negated or unquantified mentions ("not lost or recoverable
 # revenue", "did not prevent the decline") are allowed.
+# Any currency sign the store may use: $, £, ¥ and the U+20A0 block (₦ ₵ ₹ € ...),
+# optionally with a letter prefix (CA$, GH₵, E£).
+_CURRENCY_SIGN = r"(?:[A-Z]{0,3}[\$\u00a3\u00a5\u20a0-\u20cf])"
 OUTCOME_CLAIM_PATTERNS = (
     re.compile(r"\b(?:recovered|recouped|saved|prevented|avoided)\s+"
                r"(?:up\s+to\s+|about\s+|approximately\s+|around\s+|nearly\s+|over\s+|under\s+|"
-               r"at\s+least\s+)?(?:of\s+)?[\$\u20ac\u00a3]?\s?\d[\d,]*(?:\.\d+)?%?", re.I),
-    re.compile(r"\blost\s+[\$\u20ac\u00a3]?\s?\d", re.I),
+               r"at\s+least\s+)?(?:of\s+)?" + _CURRENCY_SIGN + r"?\s?\d[\d,]*(?:\.\d+)?%?", re.I),
+    re.compile(r"\blost\s+" + _CURRENCY_SIGN + r"?\s?\d", re.I),
     re.compile(r"\bwould(?:'’|['’]?ve| have)\s+"
                r"(?:lost|saved|recovered|recouped|prevented|avoided)\b", re.I),
     re.compile(r"\b(?:revenue\s+)?leakage\s+(?:of|worth|is)\b[^.\n]{0,24}?\d", re.I),
-    re.compile(r"\bopportunity\w*\b[^.\n]{0,32}?[\$\u20ac\u00a3]\s?\d", re.I),
+    re.compile(r"\bopportunity\w*\b[^.\n]{0,32}?" + _CURRENCY_SIGN + r"\s?\d", re.I),
 )
 
 
@@ -1934,10 +1938,11 @@ def _overall_status(items: list[dict], tool_results: list) -> str:
 
 
 def _money_text(value: Any, currency: str | None) -> str:
+    """The store's own currency sign (₦, €, $ ...), never an assumed dollar."""
     amount = decimal_value(value)
     if amount is None or not currency:
         return "unavailable"
-    return f"{currency} {amount:,.2f}"
+    return format_money(amount, currency, places=2) or f"{currency} {amount:,.2f}"
 
 
 def _item_fact(item: dict, text: str) -> dict:

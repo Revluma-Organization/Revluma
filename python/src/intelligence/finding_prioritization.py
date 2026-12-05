@@ -41,6 +41,7 @@ import re
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from .currency_format import format_money
 
 PRIORITY_METHOD_VERSION = "finding-priority-v1"
 
@@ -82,7 +83,8 @@ def _money_text(value: Any, currency: Any) -> str:
     except (InvalidOperation, ValueError, TypeError):
         return "unavailable"
     if currency:
-        return f"{str(currency)} {amount.quantize(Decimal('0.01'))}"
+        # The store's own currency sign (₦, €, $ ...), never an assumed dollar.
+        return format_money(amount, currency, places=2) or f"{str(currency)} {amount.quantize(Decimal('0.01'))}"
     return str(amount)
 
 

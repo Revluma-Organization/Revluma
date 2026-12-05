@@ -361,7 +361,7 @@ describe("evidence records and attribution", () => {
   });
   it("keeps supplied currencies separate and does not append an assumed UTC suffix", () => {
     render(<EvidencePanel evidence={{ ...evidence(), items: [item({ unit: "currency", currency: "USD", value: "12.30" }), item({ id: "ev-eur", label: "EUR orders", unit: "currency", currency: "EUR", value: "9.50" })], freshness: { state: "fresh", as_of: "2026-11-01T10:15:00+02:00" } }} />);
-    expect(screen.getByText("USD 12.30")).toBeInTheDocument(); expect(screen.getByText("EUR 9.50")).toBeInTheDocument();
+    expect(screen.getByText("$12.30")).toBeInTheDocument(); expect(screen.getByText("€9.50")).toBeInTheDocument();
     expect(screen.getByText(/last sync/)).toHaveTextContent("2026-11-01 10:15:00+02:00");
     expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
   });

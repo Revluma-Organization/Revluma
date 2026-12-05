@@ -33,7 +33,7 @@ describe("CitationChip marker variant", () => {
     expect(tooltip).toHaveTextContent("Shopify orders");
     expect(tooltip).toHaveTextContent("Recorded non-cancelled order value.");
     expect(tooltip).toHaveTextContent("Excludes canceled orders");
-    expect(tooltip).toHaveTextContent(/USD/);
+    expect(tooltip).toHaveTextContent("$1,250.00");
   });
 
   it("closes the preview after the pointer leaves", async () => {

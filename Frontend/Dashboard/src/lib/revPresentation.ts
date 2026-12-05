@@ -1,3 +1,4 @@
+import { formatCurrency } from "@/lib/currency";
 import type {
   EvidenceItem, EvidencePeriod, InvestigationStep, RevAnswerConfidence,
   RevAnswerPayload, RevClaimConfidence, RevCoverageSummary,
@@ -197,7 +198,7 @@ export function formatEvidenceValue(item: EvidenceItem): string {
   if (numeric === null) return "Unavailable";
   if (item.unit === "currency") {
     if (typeof item.currency !== "string" || !/^[A-Z]{3}$/.test(item.currency)) return "Unavailable (currency missing or invalid)";
-    return `${item.currency} ${numeric.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return formatCurrency(numeric, item.currency, { fractionDigits: 2 }) ?? "Unavailable (currency missing or invalid)";
   }
   if (item.unit === "ratio") return Number.isFinite(numeric * 100) ? `${Math.round(numeric * 100)}%` : "Unavailable";
   return item.unit === "count" && Number.isInteger(numeric) && numeric >= 0 ? String(numeric) : "Unavailable";

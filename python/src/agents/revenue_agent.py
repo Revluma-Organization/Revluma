@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 from .base_agent import BaseAgent, AgentResult
+from ..intelligence.currency_format import money_or_amount
 
 logger = logging.getLogger("rev.agent.revenue")
 
@@ -71,8 +72,8 @@ class RevenueAgent(BaseAgent):
         currency = getattr(bs, "revenue_currency", None)
 
         def _money(value, metric_currency=currency):
-            amount = f"{float(value):,.2f}"
-            return f"{metric_currency} {amount}" if metric_currency else amount
+            # The store's own currency sign (₦, €, $ ...), never an assumed dollar.
+            return money_or_amount(value, metric_currency)
 
         if bs.revenue_today is not None:
             facts.append({

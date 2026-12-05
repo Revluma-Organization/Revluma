@@ -151,8 +151,8 @@ def test_revenue_investigation_is_evidence_backed_and_currency_explicit():
     assert result["evidence"]["validation"]["valid"] is True
 
     text = result["text"]
-    assert "USD 30.31" in text
-    assert "NGN 1,000.00" in text
+    assert "$30.31" in text
+    assert "₦1,000.00" in text
     # Currencies are never combined into one total.
     assert "1,030.31" not in text
     assert "1,000.00 USD" not in text
@@ -382,14 +382,14 @@ def test_partial_results_survive_one_failing_tool():
     assert "recorded_order_value" in metrics
     assert result["investigation"]["status"] == "partial"
     assert any(step["status"] == "failed" for step in result["investigation"]["steps"])
-    assert "USD 30.31" in result["text"]
+    assert "$30.31" in result["text"]
 
 
 def test_zero_orders_never_becomes_a_currency_zero():
     db = workspace_db(order_rows=[])
     result = run_investigation(ORG, USER, "How much revenue did I make this week?",
                                db=db, now=NOW, persist=False)
-    assert "USD 0.00" not in result["text"]
+    assert "$0.00" not in result["text"]
     assert "0 orders" in result["text"] or "0 non-cancelled orders" in result["text"]
     value = next((item for item in result["evidence"]["items"]
                   if item["metric"] == "recorded_order_value"), None)

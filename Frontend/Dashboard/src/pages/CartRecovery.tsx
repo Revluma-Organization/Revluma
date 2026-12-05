@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { api } from "@/lib/api";
+import { formatCurrency } from "@/lib/currency";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { ShoppingCart, TrendingUp, RefreshCw, PackageOpen } from "lucide-react";
 import { DESIGN_TOKENS } from "@/lib/DesignConstants";
@@ -8,7 +9,7 @@ interface CartRow {
   id: string;
   customer_name: string;
   cart_value: number;
-  currency: string;
+  currency: string | null;
   status: "abandoned" | "in_sequence" | "recovered" | "lost";
   abandoned_at: string;
 }
@@ -150,7 +151,7 @@ export default function CartRecovery() {
                 return (
                   <tr key={c.id} className="text-[0.78rem] text-t1">
                     <td className="py-3 pl-1 font-medium">{c.customer_name}</td>
-                    <td className="py-3 text-right tabular-nums font-semibold">{new Intl.NumberFormat("en-US", { style: "currency", currency: c.currency || "USD" }).format(c.cart_value)}</td>
+                    <td className="py-3 text-right tabular-nums font-semibold">{formatCurrency(c.cart_value, c.currency) ?? c.cart_value.toLocaleString("en-US", { maximumFractionDigits: 2 })}</td>
                     <td className="py-3 text-center">
                       <span
                         className="inline-block rounded-full px-2 py-0.5 text-[0.65rem] font-bold uppercase tracking-wide"

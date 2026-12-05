@@ -17,6 +17,7 @@ import {
   textValue, validationSucceeded,
 } from "@/lib/revPresentation";
 import { plainCellText } from "@/lib/revTableExport";
+import { formatCurrency } from "@/lib/currency";
 
 /** How much the merchant can lean on a card's number. Never upgraded. */
 export type MetricTrust = "verified" | "partial" | "unverified";
@@ -75,7 +76,7 @@ export function formatChange(card: Pick<MetricCard, "unit" | "currency">, change
   const magnitude = Math.abs(change.absolute);
   if (card.unit === "currency") {
     const amount = magnitude.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return `${sign}${card.currency ? `${card.currency} ` : ""}${amount}`;
+    return `${sign}${formatCurrency(magnitude, card.currency, { fractionDigits: 2 }) ?? amount}`;
   }
   if (card.unit === "ratio") return `${sign}${Math.round(magnitude * 1000) / 10} pts`;
   return `${sign}${magnitude.toLocaleString()}`;

@@ -304,3 +304,12 @@ Decisions:
 
 Alternatives rejected: estimating shipping-zone gaps from order countries (absence of orders is not absence of a zone); keyword-based digital-product detection (the shipping flag is recorded); counting refunds without line items against a product; reporting the recovery gap's cart value as a loss estimate; running order detectors on uncertified history.
 
+## REV-DEC-0041 — Money is shown in the store's default currency, with that currency's sign
+
+2026-12-05. Merchant request: a Nigerian store must see ₦, not $. Revluma shows every amount in the store's default Shopify currency (`store_profiles.currency_code`, the shop currency that orders and checkouts are recorded in) and never assumes US dollars.
+
+Decisions:
+1. **One sign table, three mirrors.** `Backend/src/utils/currencyFormat.js`, `Frontend/Dashboard/src/lib/currency.ts` and `python/src/intelligence/currency_format.py` share a static table generated from CLDR (en-US). Each currency gets its en-US symbol when it has one ($, €, £, CA$, ₹); otherwise its narrow local symbol (₦, GH₵, R), unless that is a bare $ or £, which would read as US dollars or pounds; otherwise the ISO code (KES 1,250.00, SGD 40.00). The table is static because the en-US `Intl` default prints "NGN 1,000.00" and browsers' ICU data differ. A parity test keeps the three tables identical.
+2. **Unknown currency means no sign, never $.** The dashboard KPIs, activity feed and cart recovery used a hardcoded `$` and a `USD` fallback. They now use the store's currency, or a plain number when the organization's stores disagree or none is known.
+3. **Every money text surface uses it:** finding descriptions (wave A, funnel), Command Center and brief figures, store performance and readiness, the Rev evidence ledger and metric cards, invoices, Rev's deterministic narratives, and the specialist agents. The Rev chat and voice prompts tell the model to write or say money in the evidence's currency and never to assume dollars. The guard against fabricated outcome claims now catches any currency sign (₦, GH₵, CA$), not only $, € and £.
+4. Amounts, currencies and contracts are unchanged; only the display changes. Mixed currencies are still never combined.
