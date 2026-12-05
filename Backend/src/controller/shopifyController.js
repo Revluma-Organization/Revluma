@@ -448,10 +448,17 @@ exports.shopifyCallback = async (req, res, next) => {
     // read-only, the pixel could never be installed, and no log said why. Compare
     // them here, record the delta on the store, and say it out loud.
     const grantedSet = new Set(String(grantedScopes || '').split(',').map(scope => scope.trim()).filter(Boolean));
-    const { scope: askedScope } = requestedScopes({ shop: normalizedShop, scopePlan });
+    // `scopePlan` belongs to the install handler, not here: the callback only
+    // knows the shop. Comparing against the shop's base request still catches
+    // the failure that mattered (a configured scope the grant never received),
+    // and a capability reauthorization tracks its own added scopes separately.
+    const { scope: askedScope } = requestedScopes({ shop: normalizedShop });
     const askedScopes = String(askedScope || '').split(',').map(scope => scope.trim()).filter(Boolean);
     const ungrantedScopes = askedScopes.filter(scope => !grantedSet.has(scope));
-    const grantedButNotAsked = [...grantedSet].filter(scope => !askedScopes.includes(scope));
+    // Only write scopes are interesting here. A read scope the request no longer
+    // asks for is noise; a write scope nobody currently requests is the residue
+    // of an older grant and is exactly what produced this bug report.
+    const grantedButNotAsked = [...grantedSet].filter(scope => scope.startsWith('write_') && !askedScopes.includes(scope));
     if (ungrantedScopes.length) {
       logger.warn('shopify_oauth_scopes_shortfall', {
         shop_domain: normalizedShop,
