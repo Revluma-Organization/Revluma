@@ -17,6 +17,7 @@ import {
   isSupportTab,
 } from "@/lib/support/supportMode";
 import { recordApiAction, reportApiFailure } from "@/lib/telemetry/activity";
+import { announceSubscriptionBlock } from "@/hooks/useSubscriptionState";
 
 /** Read by the sign-in page to explain why the user landed there. */
 export const SIGN_OUT_REASON_KEY = "revluma_signout_reason";
@@ -637,6 +638,12 @@ async function request<T>(
     apiError.retryAfter = response.headers.get("retry-after");
     apiError.correlationId = responseCorrelationId;
     reportApiFailure({ method, path, status: response.status, requestId: responseCorrelationId, message: apiError.message });
+    // 402 is the subscription gate: the workspace is read-only, not broken.
+    // Announce it so the shell's banner updates immediately and the merchant
+    // learns why their action was refused, instead of seeing a bare error.
+    if (response.status === 402) {
+      announceSubscriptionBlock(response.status, data);
+    }
     throw apiError;
   }
 
