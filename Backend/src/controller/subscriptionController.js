@@ -1,4 +1,5 @@
 const { requireMembership } = require('../utils/organizationContext');
+const { resolveSubscriptionState } = require('../services/subscriptionState');
 /**
  * Revluma Subscription Controller — Production Hardened
  *
@@ -640,14 +641,28 @@ exports.getCurrent = async (req, res, next) => {
       },
     });
 
-    // No subscription = free plan
+    // Report the *computed* state, not just the stored row.
+    //
+    // This used to answer `status: 'active'` when there was no subscription at
+    // all, which told the dashboard that every merchant who never visited the
+    // billing page was a paying customer. Combined with nothing ever expiring a
+    // trial, that made the product free forever in a way nothing reported.
+    //
+    // `resolveSubscriptionState` derives the real state from `trial_ends_at`,
+    // or from the organization's creation date when no row exists, so a
+    // signup-and-use merchant gets a genuine 7-day window instead of either an
+    // instant lockout or unlimited access.
+    const state = await resolveSubscriptionState(prisma, org.id);
+
     return res.status(200).json({
       success: true,
-      data: sub || {
-        plan:          'free',
-        billing_cycle: null,
-        status:        'active',
-        current_period_end: null,
+      data: {
+        // Keep the stored row's shape so existing clients do not break.
+        ...(sub || { plan: 'free', billing_cycle: null, current_period_end: null, trial_ends_at: null }),
+        status: state.state,
+        read_only: !state.writable,
+        days_remaining: state.days_remaining,
+        trial_ends_at: state.trial_ends_at || sub?.trial_ends_at || null,
       },
     });
   } catch (error) {

@@ -20,6 +20,7 @@ const rateLimit  = require('express-rate-limit');
 const router     = express.Router();
 
 const { authenticateToken } = require('../middlewares/authMiddleware');
+const { requireActiveSubscription } = require('../middlewares/requireActiveSubscription');
 const revController          = require('../controller/revController');
 const pythonPresence         = require('../services/pythonPresence');
 
@@ -151,13 +152,13 @@ router.get('/internal/metrics',              revController.internalMetrics);
 router.get('/command-center',             authenticateToken,               revController.getCommandCenter);
 
 // Chat — the primary Rev Intelligence endpoint (non-streaming fallback)
-router.post('/chat',                      authenticateToken, chatLimiter,   revController.chat);
+router.post('/chat',                      authenticateToken, chatLimiter, requireActiveSubscription(), revController.chat);
 
 // Streaming investigation — plan, progress, evidence and final answer
-router.post('/stream',                    authenticateToken, chatLimiter,   revController.chatStream);
+router.post('/stream',                    authenticateToken, chatLimiter, requireActiveSubscription(), revController.chatStream);
 
 // Conversation retry — re-runs the last user message without duplicating it
-router.post('/conversation/:id/retry',    authenticateToken, chatLimiter,   revController.retryConversation);
+router.post('/conversation/:id/retry',    authenticateToken, chatLimiter, requireActiveSubscription(), revController.retryConversation);
 
 // Canonical evidence retrieval — authenticated organization/store scoped
 router.get('/evidence',                   authenticateToken,               revController.getEvidence);

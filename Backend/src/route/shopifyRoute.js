@@ -2,13 +2,14 @@ const express = require("express");
 const router = express.Router();
 
 const { authenticateToken } = require("../middlewares/authMiddleware");
+const { requireActiveSubscription } = require("../middlewares/requireActiveSubscription");
 const shopifyController = require("../controller/shopifyController");
 
 // Install Shopify App
-router.post("/start",authenticateToken, shopifyController.startShopify);
+router.post("/start",authenticateToken, requireActiveSubscription(), shopifyController.startShopify);
 
 router.get("/install", authenticateToken, shopifyController.installShopify );
-router.post("/retry-setup", authenticateToken, shopifyController.retryShopifySetup);
+router.post("/retry-setup", authenticateToken, requireActiveSubscription(), shopifyController.retryShopifySetup);
 router.post("/disconnect", authenticateToken, shopifyController.disconnectShopify);
 
 // OAuth Callback
