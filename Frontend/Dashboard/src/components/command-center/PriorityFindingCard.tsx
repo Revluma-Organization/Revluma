@@ -112,7 +112,7 @@ export function PriorityFindingCard({
   const stateLabel = verificationLabelFor(finding, isPrimary);
   const windowLabel = evidenceWindowLabelFor(finding);
 
-  const primaryObservation = finding.evidence.observations[0];
+  const primaryObservation = finding.evidence?.observations?.[0];
   const hasPrimaryImpact = Boolean(
     primaryObservation &&
       primaryObservation.value !== null &&

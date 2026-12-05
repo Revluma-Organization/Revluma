@@ -60,7 +60,7 @@ export const WooCommerceConnect: React.FC<WooCommerceConnectProps> = ({
     setIsConnecting(true);
     
     try {
-      const res = await api.post('/api/v1/integrations/woocommerce/connect', { storeUrl });
+      const res = await api.post<{ redirectUrl?: string | null }>('/api/v1/integrations/woocommerce/connect', { storeUrl });
       
       if (res.data?.redirectUrl) {
         window.open(res.data.redirectUrl, '_blank');

@@ -12,7 +12,7 @@ import { CATEGORY_LABEL, type CommandCategory, type PaletteCommand } from "@/lib
 import { useEffect, useMemo, useState, useCallback, Fragment } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Search, Sparkles, Star, Clock, X, CornerDownLeft,
+  Search, Sparkles, Star, Clock, X, CornerDownLeft, Command,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -326,7 +326,7 @@ export function CommandPalette() {
                 className="px-2 pb-1 text-[0.62rem] font-bold uppercase tracking-[0.11em] text-t4 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:py-2"
               >
                 {entries.map(({ cmd, titleIndices }) => {
-                  const Icon = cmd.icon;
+                  const Icon = cmd.icon ?? Command;
                   const isPinned = pinnedIds.includes(cmd.id);
                   const shortcutNumber = ++runningIndex;
                   return (

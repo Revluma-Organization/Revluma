@@ -9,6 +9,7 @@ import {
   money,
   periodLabelFor,
   relativeTime,
+  type Observation,
 } from "./findingDisplay";
 
 /**
@@ -186,7 +187,7 @@ function FindingSummary({ finding }: { finding: Finding }) {
   );
 }
 
-function observationTextValue(observation: Finding["evidence"]["observations"][number] | undefined): string | null {
+function observationTextValue(observation: Observation | undefined): string | null {
   if (!observation) return null;
   if (observation.value === null) return null;
   if (observation.unit === "percent" && typeof observation.value === "number") {

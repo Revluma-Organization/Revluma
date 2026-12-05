@@ -106,6 +106,7 @@ export function FindingDetailsDrawer({
     (obs) => obs.value !== null && obs.availability === "available",
   );
   const refCount = finding.evidence?.references?.length ?? 0;
+  const confidenceRationale = finding.confidence?.rationale ?? [];
   const confidenceText = confidenceTextFor(finding);
   const periodLabel = periodLabelFor(finding);
   const categoryLabel = categoryLabelFor(finding);
@@ -274,7 +275,7 @@ export function FindingDetailsDrawer({
               <span>
                 {refCount > 0
                   ? `${refCount} ${refCount === 1 ? "verified source" : "verified sources"}`
-                  : formatSourceLabel(finding.evidence.source)}
+                  : formatSourceLabel(finding.evidence?.source)}
               </span>
               <span aria-hidden="true">·</span>
               <span>{confidenceText}</span>
@@ -371,8 +372,8 @@ export function FindingDetailsDrawer({
                     Confidence
                   </h3>
                   <ul className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-slate-600">
-                    {((finding.confidence?.rationale?.length ?? 0) > 0
-                      ? finding.confidence.rationale
+                    {((confidenceRationale.length > 0)
+                      ? confidenceRationale
                       : [confidenceText]
                     ).map((item, idx) => (
                       <li key={idx}>{item}</li>
@@ -477,7 +478,7 @@ export function FindingDetailsDrawer({
               <div className="mt-3.5">
                 <p className="text-[12px] font-semibold text-ink">Evidence references</p>
                 <ul className="mt-1 space-y-0.5">
-                  {finding.evidence.references.map((ref) => (
+                  {(finding.evidence?.references ?? []).map((ref) => (
                     <li key={ref.id} className="font-mono text-[11px] text-slate-600">
                       {ref.source_type}: {ref.source_record_id}
                     </li>
@@ -486,9 +487,9 @@ export function FindingDetailsDrawer({
               </div>
             )}
 
-            {finding.evidence.duplicate_finding_ids.length > 0 && (
+            {(finding.evidence?.duplicate_finding_ids?.length ?? 0) > 0 && (
               <p className="mt-3 text-[11px] text-ink-tertiary">
-                Deduplicated records retained: {finding.evidence.duplicate_finding_ids.join(", ")}
+                Deduplicated records retained: {(finding.evidence?.duplicate_finding_ids ?? []).join(", ")}
               </p>
             )}
           </div>

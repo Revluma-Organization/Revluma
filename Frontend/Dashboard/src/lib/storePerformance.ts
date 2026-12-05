@@ -462,7 +462,7 @@ export function resolveObservations(
 
   for (const finding of data.findings ?? []) {
     if (!finding?.id || seen.has(finding.id)) continue;
-    if (!PERFORMANCE_CATEGORIES.has(finding.category)) continue;
+    if (!PERFORMANCE_CATEGORIES.has(String(finding.category))) continue;
     /*
      * "Verified" is not a field on a finding — it is a derivation, and the
      * backend already performs it in `commandCenterService`'s featured-

@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 export interface CommandCenterPageState {
   data: CommandCenterData;
   refreshing: boolean;
-  announcement: string;
+  announcement: string | null;
   refetch: (force?: boolean) => void | Promise<unknown>;
 }
 

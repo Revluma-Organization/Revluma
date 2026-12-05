@@ -399,7 +399,7 @@ export function resolveOperationalBrief(
   const ranked = rankFindings(data);
   for (const finding of ranked) {
     if (findings.length >= 3) break;
-    const observations = finding.evidence.observations
+    const observations = (finding.evidence?.observations ?? [])
       .filter((o) => o.availability === "available" || o.availability === "stale" || o.availability === "partial")
       .map((o) => `${o.label}${o.value === null ? "" : `: ${o.unit === "money" && o.currency ? formatCurrency(o.value, o.currency) ?? `${o.value} ${o.currency}` : o.value}`}`);
     if (observations.length === 0) continue;
@@ -414,9 +414,9 @@ export function resolveOperationalBrief(
       confidence: {
         label: `${confidenceLabelFor(finding)} confidence`,
         tone:
-          finding.confidence.classification === "high"
+          finding.confidence?.classification === "high"
             ? "positive"
-            : finding.confidence.classification === "moderate"
+            : finding.confidence?.classification === "moderate"
               ? "progress"
               : "neutral",
       },
@@ -424,7 +424,7 @@ export function resolveOperationalBrief(
       verifiedEvidence: observations,
       // "Possible factors" is the finding's own hypothesis, kept visually
       // separate from evidence so the two can never be mistaken for each other.
-      possibleFactors: finding.confidence.rationale.slice(0, 3),
+      possibleFactors: (finding.confidence?.rationale ?? []).slice(0, 3),
       unknowns: finding.unknowns.slice(0, 3),
       steps: buildSteps(finding),
       route: finding.investigation.route,
@@ -578,7 +578,7 @@ function shortTabName(finding: Finding): string {
 
 /** The count the finding is quantified in, e.g. "135 VIP orders". */
 function evidenceQuantum(finding: Finding): string | null {
-  const count = finding.evidence.observations.find((o) => o.unit === "count");
+  const count = (finding.evidence?.observations ?? []).find((o) => o.unit === "count");
   if (!count || count.value === null) return null;
   return `${formatCount(Number(count.value))} ${categoryText(finding.category)}`;
 }
@@ -615,8 +615,8 @@ function confidenceScore(finding: Finding): number | null {
 
 function trajectoryChip(finding: Finding | null): BriefChip {
   if (!finding) return { label: "Monitoring", tone: "neutral" };
-  if (finding.lifecycle.state === "resolved" || finding.lifecycle.invalidated)
+  if (finding.lifecycle?.state === "resolved" || finding.lifecycle?.invalidated)
     return { label: "Resolved", tone: "positive" };
-  if (finding.lifecycle.current_validity === "recurring") return { label: "Recurring", tone: "progress" };
+  if (finding.lifecycle?.current_validity === "recurring") return { label: "Recurring", tone: "progress" };
   return { label: "Unresolved", tone: "negative" };
 }

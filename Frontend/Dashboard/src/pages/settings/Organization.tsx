@@ -48,7 +48,10 @@ export const Organization: FC = () => {
     useEffect(() => {
     const fetchWorkspace = async () => {
       try {
-        const res = await api.get("/workspace/current");
+        const res = await api.get<{
+          data?: { name?: string; slug?: string; logo_url?: string | null; industry?: string };
+          name?: string; slug?: string; logo_url?: string | null; industry?: string;
+        }>("/workspace/current");
         const data = res.data?.data || res.data;
         if (data) {
           setOrgName(data.name || "");

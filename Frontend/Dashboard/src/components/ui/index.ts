@@ -35,7 +35,10 @@ export * from "./sheet";
 export * from "./sidebar";
 export * from "./skeleton";
 export * from "./slider";
-export * from "./sonner";
+// `sonner` and the legacy shadcn toast modules both export `Toaster`/`toast`.
+// The barrel keeps the legacy pair (the app mounts both explicitly by path);
+// sonner is re-exported under distinct names so the barrel stays unambiguous.
+export { Toaster as SonnerToaster, toast as sonnerToast } from "./sonner";
 export * from "./switch";
 export * from "./table";
 export * from "./tabs";

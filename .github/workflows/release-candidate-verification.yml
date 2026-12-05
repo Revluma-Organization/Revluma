@@ -356,5 +356,11 @@ jobs:
         run: npm ci --include=dev
       - name: Vitest suite
         run: npx vitest run
+      # Non-negotiable guard. Three production crashes reached users because a
+      # required-looking `Finding` field was absent on the wire and nothing was
+      # checking. `tsconfig.app.json` now enables `strictNullChecks` and marks
+      # those fields optional; this step keeps it that way.
+      - name: Type check (strictNullChecks)
+        run: npm run typecheck
       - name: Production build
         run: npm run build

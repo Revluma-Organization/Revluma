@@ -321,7 +321,7 @@ export function EvidencePanel({
               Source limitations
             </h3>
             <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>
-              {stringList(evidence.limitations).map((limitation, index) => (
+              {stringList(evidence?.limitations).map((limitation, index) => (
                 <li key={index} style={{ fontSize: "0.72rem", color: muted, lineHeight: 1.5 }}>{limitation}</li>
               ))}
             </ul>
