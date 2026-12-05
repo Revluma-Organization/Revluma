@@ -84,6 +84,7 @@ class Shot:
     image: str              # file name in assets/<ID>/img/
     prompt: str = ""        # what the picture shows (used for --prompts and the placeholder)
     at: str | None = None   # trigger word inside the scene text; None = scene start
+    zoom: tuple | None = None  # punch-in: (cx, cy, z) centre as fractions of the image, z = magnification
     move: str = "push"      # push | pan (wide image slides across) | fit (whole image, padded with its corner colour, then push) | still
     start: float = 0.0
     end: float = 0.0
@@ -190,7 +191,8 @@ def time_shots(scene: Scene):
             continue
         key = shot.at.lower()
         for j in range(k, len(bare)):
-            if key in bare[j].split() or bare[j].startswith(key) or key in bare[j]:
+            ws = bare[j].split()
+            if key in ws or (len(key) >= 4 and any(w.startswith(key) for w in ws)):
                 shot.start = scene.words[j][0]
                 k = j
                 break
@@ -245,7 +247,7 @@ def _placeholder(shot: Shot, idx: str) -> Image.Image:
 
 
 def shot_image(shot: Shot, img_dir: Path, idx: str) -> Image.Image:
-    key = (str(img_dir), shot.image, shot.move)
+    key = (str(img_dir), shot.image, shot.move, shot.zoom)
     if key in _img_cache:
         return _img_cache[key]
     p = img_dir / shot.image
@@ -253,6 +255,13 @@ def shot_image(shot: Shot, img_dir: Path, idx: str) -> Image.Image:
         im = _placeholder(shot, idx)
     else:
         src = Image.open(p).convert("RGB")
+        if shot.zoom:  # punch-in: crop a 3:2 window around (cx, cy), clamped inside the picture
+            cx, cy, z = shot.zoom
+            cw = min(src.width, src.height * 1.5) / z
+            ch = cw / 1.5
+            l = min(max(0, cx * src.width - cw / 2), src.width - cw)
+            t = min(max(0, cy * src.height - ch / 2), src.height - ch)
+            src = src.crop((int(l), int(t), int(l + cw), int(t + ch)))
         if shot.move == "fit":  # whole picture visible (e.g. a labelled chart), padded with its own background
             bw, bh = int(W * (1 + PUSH)) + 2, int(BAND_H * (1 + PUSH)) + 2
             s = min(W / src.width, BAND_H / src.height) * (1 + PUSH)
@@ -301,6 +310,16 @@ def draw_centered(d: ImageDraw.ImageDraw, s: str, y: int, size: int):
     d.text((x, y), s, font=f, fill=WHITE, anchor="lm")
 
 
+def draw_wrapped(d: ImageDraw.ImageDraw, s: str, y_mid: int, size: int):
+    f = serif(size)
+    lines = R.wrap(d, s, f, W - 2 * 130)
+    lh = int(size * 1.25)
+    y = y_mid - (len(lines) - 1) * lh / 2
+    for line in lines:
+        d.text(((W - d.textlength(line, font=f)) / 2, y), line, font=f, fill=WHITE, anchor="lm")
+        y += lh
+
+
 # ---------------------------------------------------------------- render
 def load(path: Path):
     return R.load_video(path)
@@ -337,15 +356,22 @@ def render(path: Path, preview=None, sheet=False, prompts=False):
         img = Image.new("RGB", (W, H), BLACK)
         d = ImageDraw.Draw(img)
         draw_centered(d, mod.TITLE, TITLE_Y, TITLE_SIZE)
+        if getattr(mod, "SUBTITLE", ""):
+            f = serif(40)
+            d.text(((W - d.textlength(mod.SUBTITLE, font=f)) / 2, TITLE_Y + 62), mod.SUBTITLE, font=f,
+                   fill=(170, 170, 170), anchor="lm")
         idx, shot = shots[-1]
         for i, s in shots:
             if s.start <= T < s.end:
                 idx, shot = i, s
                 break
         draw_band(img, shot, T, img_dir, idx)
-        cap = end_text if T >= speech_end and end_text else next((c for t0, t1, c in words if t0 <= T < t1), "")
-        if cap:
-            draw_centered(d, cap, CAP_Y, CAP_SIZE)
+        if T >= speech_end and end_text:
+            draw_wrapped(d, end_text, CAP_Y + 40, 70)
+        else:
+            cap = next((c for t0, t1, c in words if t0 <= T < t1), "")
+            if cap:
+                draw_centered(d, cap, CAP_Y, CAP_SIZE)
         return img
 
     if preview:

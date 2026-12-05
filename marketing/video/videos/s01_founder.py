@@ -1,13 +1,20 @@
 """
 Series: "Your Life As A Founder" (story format, see STORY_SERIES.md)
-Episode 1: the first month of building Revluma in public.
+Episode 1 (Part 1): server shut down over $7, 200 stores, 200 emails, 5 replies, one sign-up.
 
-Every line is a real event from marketing/x and marketing/linkedin posts:
-  500+ merged PRs, ~200 stores checked by hand, the jewelry button that opened
-  phone dust plugs, ~200 personal emails -> 5 replies -> 1 joined, the "sold
-  out on purpose" merchant, "both of my fixes were wrong", the backend
-  suspended $7 short, a night hunting for a free host, the 04:00-06:30 Lagos
-  nap and the $0 bill, the em-dash unit test.
+Audience: everyone (TikTok and Reels first), so no tech words. Every line is a
+real event from the marketing/x and marketing/linkedin posts:
+  backend suspended $7 short; ~200 stores checked by hand for leaks; the
+  jewelry button that opened phone dust plugs; ~200 personal emails with real
+  fixes -> 5 replies -> 1 joined; "sold out on purpose", then hours later "it
+  wasn't"; "both of your fixes were wrong", she was right; a night hunting for
+  a free host (all wanted a card or a paid plan); the server that sleeps
+  04:00-06:30 Lagos time; the bill still $0.
+
+Pacing rules for 60 s+ that feels like 10 s: a cut every ~2 s (reaction swaps
+plus punch-ins on key words), a re-hook every 10-15 s ("Then it gets weird",
+"And the server?"), a small payoff every few seconds, and the thread planted
+at the start ("one customer") paid off at the end.
 
 Render:  python3 marketing/video/story.py marketing/video/videos/s01_founder.py
 """
@@ -15,7 +22,8 @@ from story import Scene, Shot
 
 ID = "s01"
 TITLE = "Your Life As A Founder"
-END_TEXT = "Which tier are you?"
+SUBTITLE = "Part 1"
+END_TEXT = "What's the most broke thing you've done for your dream?"
 
 # Prepended to every image prompt. Keep these identical across the whole series.
 # Master character reference: assets/character/splendor.png (chosen by Splendor).
@@ -32,113 +40,95 @@ CHARACTER = (
     "Same face, hair, glasses and outfit in every scene."
 )
 
+FACE = {  # punch-in targets (cx, cy, zoom) per picture
+    "06a": (0.53, 0.30, 2.2), "06a_screen": (0.26, 0.52, 2.0),
+    "01c": (0.51, 0.30, 2.0), "02a": (0.55, 0.32, 1.9), "02b_face": (0.62, 0.30, 2.0),
+    "02b_screen": (0.40, 0.52, 2.1), "03a": (0.57, 0.38, 2.0), "04a": (0.54, 0.28, 2.0), "04a_screen": (0.27, 0.55, 2.0),
+    "04b": (0.54, 0.26, 2.0), "05a": (0.74, 0.25, 2.0), "08a_server": (0.30, 0.47, 2.0),
+    "08b": (0.64, 0.38, 1.7), "10a": (0.62, 0.22, 1.9),
+}
+
 SCENES = [
     Scene(
-        "You, a founder. Zero dollar server budget. Five hundred pull requests. "
-        "You just want one store to sign up.",
+        "You're a founder in Nigeria. Your server just got shut down. Over seven dollars.",
         [
-            Shot("01a_tiers.png", move="fit", prompt=(
-                "Tier chart on a plain white background: four versions of the main character standing side by side, "
-                "full width, each with a small label under it: 'Idea Guy' (holding a notebook, hoodie), 'Builder' "
-                "(laptop under arm), 'Founder' (black t-shirt, backpack, confident), 'Funded' (blazer, sunglasses, "
-                "joking). Very wide 3:1 image.")),
-            Shot("01b_prs.png", at="five", prompt=(
-                "The main character sits cross-legged on the floor of his room with his laptop, buried up to his "
-                "chest in a mountain of green paper cards with check marks (merged pull requests), smiling, tired.")),
-            Shot("01c_desk.png", at="just", prompt=(
-                "Night, a small bedroom in Nigeria. The main character sits at a simple desk with a laptop, chin on "
-                "his hand, hopeful, staring at an empty sign-ups dashboard. Phone charging, a fan, a plastic chair.")),
+            Shot("06a_suspended.png", zoom=FACE["06a"], prompt="Punch-in: his shocked face in the red glow (first frame)."),
+            Shot("06a_suspended.png", at="shut", prompt="Laptop glows red with a warning; he freezes mid-sip, tea spilling."),
+            Shot("06b_wallet.png", at="seven", prompt="Wallet upside down: one coin and a moth fall out. Deadpan."),
         ],
     ),
     Scene(
-        "You check two hundred stores by hand. A jewelry store's button opens phone dust plugs.",
+        "And all you wanted was one thing. One customer.",
         [
-            Shot("02a_stores.png", prompt=(
-                "The main character at his laptop surrounded by floating browser windows of many different online "
-                "shops, ticking items off a long paper checklist, focused.")),
-            Shot("02b_dustplugs.png", at="jewelry", prompt=(
-                "Close-up over his shoulder: the laptop shows a shop page full of tiny phone dust plugs instead of "
-                "jewelry. He squints at the screen, one eyebrow up, completely confused.")),
+            Shot("01c_desk.png", prompt="Night, his small bedroom, chin on hand at the desk, hopeful."),
+            Shot("02_one.png", at="one", prompt="Close-up: he holds up one finger to the viewer."),
         ],
     ),
     Scene(
-        "You send two hundred emails, each with real fixes. Five people reply.",
+        "So you check two hundred online stores, one by one, looking for mistakes that cost them money.",
         [
-            Shot("03a_emails.png", prompt=(
-                "A storm of paper envelopes flying out of his laptop screen across the room, he types fast, "
-                "proud and energetic.")),
-            Shot("03b_five.png", at="five", prompt=(
-                "Same room, quiet. He stares blankly at a nearly empty inbox on the laptop. A single cricket sits on "
-                "the desk. Deadpan, comedic.")),
+            Shot("02a_stores.png", prompt="Floating shop windows all around him, a very long checklist."),
+            Shot("01b_prs.png", at="one", prompt="Buried in a mountain of green check-mark cards (stores checked)."),
+            Shot("02a_stores.png", at="looking", zoom=FACE["02a"], prompt="Punch-in: his focused face."),
         ],
     ),
     Scene(
-        "One says his products are sold out on purpose. You apologise. Hours later, it wasn't.",
+        "A jewelry store's button opens... phone dust plugs.",
         [
-            Shot("04a_sorry.png", prompt=(
-                "He bows politely to his laptop with both hands together, apologising, embarrassed smile. "
-                "Afternoon light.")),
-            Shot("04b_twist.png", at="hours", prompt=(
-                "Evening, the wall clock shows hours later. He leans into the laptop reading a new email, "
-                "jaw dropped, eyes wide, pointing at the screen.")),
+            Shot("02b_dustplugs.png", zoom=FACE["02b_face"], prompt="Punch-in: he squints, one eyebrow up."),
+            Shot("02b_dustplugs.png", at="phone", zoom=FACE["02b_screen"], prompt="Punch-in: the screen full of dust plugs."),
         ],
     ),
     Scene(
-        "Another says both of your fixes were wrong. She was right.",
+        "You email every owner with real fixes. Two hundred emails. Five reply.",
         [
-            Shot("05a_wrong.png", prompt=(
-                "He reads an email on his phone, wincing, as if hit by the words. Comedic sweat drop.")),
-            Shot("05b_right.png", at="she", prompt=(
-                "He nods humbly and writes a lesson in his notebook, a small smile, accepting he was wrong.")),
+            Shot("03a_emails.png", prompt="A storm of envelopes flies out of the laptop."),
+            Shot("03a_emails.png", at="two", zoom=FACE["03a"], prompt="Punch-in: his proud grin."),
+            Shot("03b_five.png", at="five", prompt="Quiet room, envelopes on the floor, an empty inbox, a cricket."),
         ],
     ),
     Scene(
-        "Your backend gets suspended. You're seven dollars short.",
+        "Then it gets weird. One says his products are sold out on purpose. You say sorry. "
+        "Hours later, he writes back. They weren't.",
         [
-            Shot("06a_suspended.png", prompt=(
-                "The laptop screen glows red with a big warning symbol. He freezes mid-sip of tea, shocked, "
-                "the mug tilting.")),
-            Shot("06b_wallet.png", at="seven", prompt=(
-                "He turns his pockets and an open wallet upside down over the desk; a single coin and a moth fall "
-                "out. Comedic.")),
+            Shot("04a_sorry.png", prompt="Afternoon, he bows to the laptop, apologising."),
+            Shot("04a_sorry.png", at="products", zoom=FACE["04a_screen"], prompt="Punch-in: the email on the laptop."),
+            Shot("04a_sorry.png", at="sorry", zoom=FACE["04a"], prompt="Punch-in: embarrassed smile, sweat drop."),
+            Shot("04b_twist.png", at="hours", prompt="Evening, clock at 8, he points at a new email, jaw dropped."),
+            Shot("04b_twist.png", at="they", zoom=FACE["04b"], prompt="Punch-in: jaw drop."),
         ],
     ),
     Scene(
-        "You spend all night hunting for a free host. Every one wants a card or a paid plan.",
+        "Another says both your fixes are wrong. She's right.",
         [
-            Shot("07a_night.png", prompt=(
-                "3 AM, a dark room lit only by the laptop. He has twenty browser tabs open, tired eyes, "
-                "a cold cup of tea, a phone showing the time.")),
-            Shot("07b_cards.png", at="every", prompt=(
-                "Pop-up windows asking for a credit card pile up on the screen. He rests his forehead on the desk "
-                "in defeat.")),
+            Shot("05a_wrong.png", prompt="On the bed reading his phone, wincing."),
+            Shot("05a_wrong.png", at="wrong", zoom=FACE["05a"], prompt="Punch-in: the wince."),
+            Shot("05b_right.png", at="she's", prompt="He nods humbly and writes the lesson in a notebook."),
         ],
     ),
     Scene(
-        "So you let the server sleep. Four to six thirty every morning, Lagos time. The bill stays at zero.",
+        "And the server? You stay up all night hunting for a free one. Every one wants a card or a paid plan.",
         [
-            Shot("08a_sleep.png", prompt=(
-                "Dawn. A small cute server box with a sleep mask sleeps under a tiny blanket on the desk, "
-                "'Zzz' floating above it. He sleeps in his chair next to it, also snoring.")),
-            Shot("08b_zero.png", at="bill", prompt=(
-                "Morning sunlight. He holds up a printed bill that clearly shows 0.00, grinning proudly at the "
-                "viewer, thumbs up.")),
+            Shot("06a_suspended.png", zoom=FACE["06a_screen"], prompt="Callback: the red warning screen."),
+            Shot("07a_night.png", at="stay", prompt="3 AM, dark room, dozens of tabs, tired eyes."),
+            Shot("07b_cards.png", at="every", prompt="Card pop-ups pile up; forehead on the desk."),
         ],
     ),
     Scene(
-        "You even write a test that fails if anyone types an em dash.",
+        "So you teach your server to sleep, four to six thirty every morning. The bill? Still zero.",
         [
-            Shot("09a_emdash.png", prompt=(
-                "He points proudly at his laptop: code on screen with a big red failed test and a long dash "
-                "character highlighted. A friend on the bed behind him looks at him like he is crazy.")),
+            Shot("08a_sleep.png", prompt="Dawn: the server box asleep in a sleep mask, he snores next to it."),
+            Shot("08a_sleep.png", at="four", zoom=FACE["08a_server"], prompt="Punch-in: the sleeping server, Zzz."),
+            Shot("08b_zero.png", at="bill", prompt="Morning: he holds up a $0.00 bill, thumbs up."),
+            Shot("08b_zero.png", at="still", zoom=FACE["08b"], prompt="Punch-in: the $0.00 bill and his grin."),
         ],
     ),
     Scene(
-        "Then, finally, one store joins.",
+        "Then, finally, one store signs up. Just one.",
         [
-            Shot("10a_joins.png", prompt=(
-                "Night, his small bedroom. He jumps out of his chair celebrating alone, arms up, mouth open in joy. "
-                "The laptop shows a single green notification. Confetti made of sticky notes.")),
+            Shot("01c_desk.png", zoom=FACE["01c"], prompt="Punch-in: waiting at the desk."),
+            Shot("10a_joins.png", at="signs", prompt="He jumps up celebrating, sticky-note confetti, a green notification."),
+            Shot("10a_joins.png", at="just", zoom=FACE["10a"], prompt="Punch-in: pure joy."),
         ],
     ),
 ]
