@@ -409,7 +409,7 @@ export function resolveOperationalBrief(
       key: finding.id,
       code,
       tabLabel: `${code}: ${shortTabName(finding)}`,
-      categoryLabel: finding.category.replaceAll("_", " "),
+      categoryLabel: categoryText(finding.category),
       title: finding.title,
       confidence: {
         label: `${confidenceLabelFor(finding)} confidence`,
@@ -561,17 +561,26 @@ function rankFindings(data: CommandCenterData): Finding[] {
   return [top, ...ordered.filter((f) => f.id !== top.id)];
 }
 
+/**
+ * `category` is optional on the wire. Reading it through `.replaceAll()`
+ * directly threw "Cannot read properties of undefined (reading 'replaceAll')"
+ * and blanked the page, so every read goes through here.
+ */
+function categoryText(category: unknown): string {
+  return typeof category === "string" && category ? category.replaceAll("_", " ") : "finding";
+}
+
 /** A tab needs a name short enough to sit in a pill. */
 function shortTabName(finding: Finding): string {
   const words = finding.title.replace(/[^\w\s]/g, "").split(/\s+/).filter(Boolean);
-  return words.slice(0, 3).join(" ") || finding.category.replaceAll("_", " ");
+  return words.slice(0, 3).join(" ") || categoryText(finding.category);
 }
 
 /** The count the finding is quantified in, e.g. "135 VIP orders". */
 function evidenceQuantum(finding: Finding): string | null {
   const count = finding.evidence.observations.find((o) => o.unit === "count");
   if (!count || count.value === null) return null;
-  return `${formatCount(Number(count.value))} ${finding.category.replaceAll("_", " ")}`;
+  return `${formatCount(Number(count.value))} ${categoryText(finding.category)}`;
 }
 
 /**

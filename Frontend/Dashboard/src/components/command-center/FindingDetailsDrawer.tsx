@@ -102,10 +102,10 @@ export function FindingDetailsDrawer({
   const SeverityIcon = severity.Icon;
   const verified = isVerifiedFinding(finding);
   const evidenceState = findingEvidenceAppState(finding);
-  const availableObservations = finding.evidence.observations.filter(
+  const availableObservations = (finding.evidence?.observations ?? []).filter(
     (obs) => obs.value !== null && obs.availability === "available",
   );
-  const refCount = finding.evidence.references.length;
+  const refCount = finding.evidence?.references?.length ?? 0;
   const confidenceText = confidenceTextFor(finding);
   const periodLabel = periodLabelFor(finding);
   const categoryLabel = categoryLabelFor(finding);
@@ -371,7 +371,7 @@ export function FindingDetailsDrawer({
                     Confidence
                   </h3>
                   <ul className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-slate-600">
-                    {(finding.confidence.rationale.length > 0
+                    {((finding.confidence?.rationale?.length ?? 0) > 0
                       ? finding.confidence.rationale
                       : [confidenceText]
                     ).map((item, idx) => (
@@ -473,7 +473,7 @@ export function FindingDetailsDrawer({
               </div>
             )}
 
-            {finding.evidence.references.length > 0 && (
+            {refCount > 0 && (
               <div className="mt-3.5">
                 <p className="text-[12px] font-semibold text-ink">Evidence references</p>
                 <ul className="mt-1 space-y-0.5">
