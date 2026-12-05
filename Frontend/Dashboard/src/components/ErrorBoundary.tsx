@@ -30,7 +30,7 @@ interface State {
  * defect the merchant needs us to fix. A server-side error reporter can replace
  * the on-screen text once one exists; until then, the screen is the report.
  */
-class ErrorBoundary extends Component<Props, State> {
+export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
     this.state = { hasError: false, error: null, detail: null };
