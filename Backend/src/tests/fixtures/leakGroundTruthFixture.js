@@ -109,11 +109,32 @@ function buildLeakFixture({ storeId, organizationId, customerIds, asOf }) {
     payload: { type: 'REFUND_POLICY', body: '<p>Items can be returned within 30 days if unworn, unwashed and with the tags attached.</p>' },
   }];
 
+  // Pixel events (Phase 5 probes): 3 checkouts, each refused the same store
+  // discount code and shown the same delivery error. The third alert pair
+  // arrives without a checkout token, as Shopify can send it, and is counted
+  // by its pixel session. No pixel connection row, so the pixel integrity
+  // probe (last event per connection) stays present.
+  const events = [];
+  for (let i = 0; i < 3; i += 1) {
+    const hash = `rc${String(i).padStart(30, '0')}`;
+    const session = `rc-session-${i}`;
+    const base = { store_id: storeId, session_id: session, anonymous_id: `rc-client-${i}`, source: 'web_pixel', received_at: at(2) };
+    const alertCheckout = i < 2 ? { checkout_token_hash: hash } : {};
+    events.push(
+      { ...base, event_type: 'CHECKOUT_STARTED', source_event_id: `rc-start-${i}`, created_at: at(3 - i * 0.1),
+        payload: { shopify_event: 'checkout_started', device: 'desktop', checkout_token_hash: hash, currency: 'USD', total: 40 } },
+      { ...base, event_type: 'CHECKOUT_ALERT', source_event_id: `rc-discount-${i}`, created_at: at(3 - i * 0.1 - 0.01),
+        payload: { shopify_event: 'alert_displayed', device: 'desktop', alert_type: 'DISCOUNT_ERROR', alert_message: 'Enter a valid discount code', discount_code: 'RCTEST10', discount_code_known: true, ...alertCheckout } },
+      { ...base, event_type: 'CHECKOUT_ALERT', source_event_id: `rc-delivery-${i}`, created_at: at(3 - i * 0.1 - 0.02),
+        payload: { shopify_event: 'alert_displayed', device: 'desktop', alert_type: 'DELIVERY_ERROR', alert_message: 'Shipping not available for your address', ...alertCheckout } },
+    );
+  }
+
   return {
     organizationId,
     tables: {
       store_sync_domain_states, abandoned_carts, funnel_daily_snapshots, products, product_variants, locations,
-      inventory_items, inventory_levels, orders, order_transactions, commerce_resource_records,
+      inventory_items, inventory_levels, orders, order_transactions, commerce_resource_records, events,
     },
   };
 }

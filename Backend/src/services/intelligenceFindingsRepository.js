@@ -83,6 +83,8 @@ const clearableTypes = new Set([
   'inventory_stockouts',
   'active_products_zero_price',
   'storefront_domain_unconfigured',
+  // Phase 5: closes once the pixel reports healthy again.
+  'pixel_tracking_gap',
 ]);
 
 /**

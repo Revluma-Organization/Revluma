@@ -13,7 +13,38 @@ export type PixelState = {
   enabled_at: string | null;
   last_event_at: string | null;
   last_error: string | null;
+  /** Phase 5 health, present once the pixel is installed. */
+  health?: PixelHealth | null;
 };
+
+export type PixelHealth = {
+  status: "healthy" | "healthy_coverage_unmeasured" | "low_coverage" | "silent" | "no_events_after_install" | "awaiting_events" | string;
+  coverage: { days: number; pixelSessions: number; shopifySessions: number; ratioPct: number | null; measured: boolean } | null;
+  consent: { sessionsWithConsentState: number; marketingSharePct: number } | null;
+  coverage_line_pct: number;
+  hours_since_last_event: number | null;
+};
+
+/**
+ * One plain line on how much of the store's traffic the pixel sees, measured
+ * against Shopify's own session count. Only shoppers who allow analytics are
+ * observed, so a share below 100% is expected; below the line it is flagged.
+ */
+export function pixelHealthLine(health: PixelHealth | null | undefined): { text: string; warn: boolean } | null {
+  if (!health) return null;
+  if (health.status === "no_events_after_install") {
+    return { text: "No storefront visit has been seen in the 48 hours since it was turned on. Check that the app embed is active in your theme.", warn: true };
+  }
+  const coverage = health.coverage;
+  if (!coverage || coverage.ratioPct === null) return null;
+  const nf = new Intl.NumberFormat();
+  const share = `Seen in ${coverage.ratioPct}% of Shopify sessions over the last ${coverage.days} ${coverage.days === 1 ? "day" : "days"} (${nf.format(coverage.pixelSessions)} of ${nf.format(coverage.shopifySessions)}).`;
+  if (health.status === "low_coverage") {
+    return { text: `${share} That is below ${health.coverage_line_pct}%: the pixel may be missing from some pages, or many shoppers decline analytics.`, warn: true };
+  }
+  if (!coverage.measured) return { text: `${share} More days of traffic are needed before this is judged.`, warn: false };
+  return { text: share, warn: false };
+}
 
 /**
  * What each state means to a merchant, and what it costs them.
@@ -182,6 +213,7 @@ export function StorePixelCard({
     tone: "idle" as const,
   };
   const installed = ["awaiting_events", "active", "silent"].includes(pixel.state);
+  const healthLine = installed && pixel.state !== "silent" ? pixelHealthLine(pixel.health) : null;
 
   return (
     <section
@@ -219,6 +251,14 @@ export function StorePixelCard({
           </p>
           {copy.consequence ? (
             <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-neutral-400">{copy.consequence}</p>
+          ) : null}
+          {healthLine ? (
+            <p
+              data-testid="pixel-health"
+              className={cn("mt-1 text-xs leading-relaxed", healthLine.warn ? "text-amber-700 dark:text-amber-400" : "text-slate-500 dark:text-neutral-400")}
+            >
+              {healthLine.text}
+            </p>
           ) : null}
 
           {message ? (

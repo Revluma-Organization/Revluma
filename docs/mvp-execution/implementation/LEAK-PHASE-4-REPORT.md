@@ -27,7 +27,7 @@ The three retention detectors read orders only under certified order coverage. O
 
 | Plan row | Type | Missing data |
 |---|---|---|
-| High-view products with low add-to-cart | `product_view_to_cart_gap` | ShopifyQL has no product-level views or adds. Waits for the Web Pixel (Phase 5). |
+| High-view products with low add-to-cart | `product_view_to_cart_gap` | ShopifyQL has no product-level views or adds. Waits for the Web Pixel (Phase 5). *Phase 5: now a live detector on pixel events (REV-DEC-0043).* |
 
 Integration: finding contract v2 (JS builder and Python mirror) now has 48 types, each with a minimum sample, profile, cause links and verification plan. Detector data contracts cover all 12 types plus the pixel type. Python evidence retrieval knows the new evidence keys, and the session-rate comparisons never attach order rows. The priority service gives the statistical types the statistical confidence wording, rates review-line findings whose interval still reaches the line as `low`, and probe set v3 adds the full matchers.
 
@@ -118,7 +118,7 @@ The store already had 4 open findings from earlier detectors (`no_recorded_traff
 
 ## Deferred
 
-- `product_view_to_cart_gap` and every product-level view rate: Phase 5 (pixel).
+- `product_view_to_cart_gap` and every product-level view rate: Phase 5 (pixel). *Done in Phase 5; see LEAK-PHASE-5-REPORT.md.*
 - Ad spend is not synced, so "share of spend that can never convert" is reported as a share of sessions only.
 - Device and referrer splits cannot exclude non-buying countries (ShopifyQL reports one dimension at a time).
 - Seasonality is not removed from the decline and cohort comparisons.

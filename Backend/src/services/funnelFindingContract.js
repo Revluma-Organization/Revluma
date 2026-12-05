@@ -13,9 +13,27 @@ const FUNNEL_TYPES = Object.freeze({
   PAYMENT_FAILURES: 'abandonment_payment_failures',
   OUT_OF_STOCK_ITEMS: 'abandonment_out_of_stock_items',
   ZERO_RESULT_SEARCHES: 'search_zero_results',
+  // Phase 5: checkout "why" detectors and pixel health (Revluma Web Pixel).
+  CHECKOUT_STEP_DROPOFF: 'checkout_step_dropoff',
+  PRODUCT_VIEW_TO_CART_GAP: 'product_view_to_cart_gap',
+  CART_REMOVALS: 'cart_removal_concentration',
+  CHECKOUT_DEVICE_FRICTION: 'checkout_device_friction',
+  PAYMENT_METHOD_DEVICE_GAP: 'payment_method_device_gap',
+  DISCOUNT_CODE_REJECTED: 'discount_code_rejected',
+  CHECKOUT_ERROR_RECURRING: 'checkout_error_recurring',
+  PIXEL_TRACKING_GAP: 'pixel_tracking_gap',
 });
 const FUNNEL_FINDING_TYPES = Object.freeze(Object.values(FUNNEL_TYPES));
 const FUNNEL_TYPE_SET = new Set(FUNNEL_FINDING_TYPES);
+// Record checks: counted facts, no comparison and no interval. Everything else
+// in the funnel family is statistical.
+const RECORDED_FUNNEL_TYPES = Object.freeze([FUNNEL_TYPES.OUT_OF_STOCK_ITEMS, FUNNEL_TYPES.DISCOUNT_CODE_REJECTED,
+  FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING, FUNNEL_TYPES.PIXEL_TRACKING_GAP]);
+const STATISTICAL_FUNNEL_TYPES = Object.freeze(FUNNEL_FINDING_TYPES.filter((type) => !RECORDED_FUNNEL_TYPES.includes(type)));
+// Phase 5 types: rates and counts only, never an estimated amount.
+const PIXEL_PHASE5_TYPES = Object.freeze([FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF, FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP, FUNNEL_TYPES.CART_REMOVALS,
+  FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION, FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP, FUNNEL_TYPES.DISCOUNT_CODE_REJECTED,
+  FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING, FUNNEL_TYPES.PIXEL_TRACKING_GAP]);
 const ESTIMATE_METHOD = 'affected_x_rate_gap_lower_bound_x_aov_v1';
 
 const SOURCES = {
@@ -27,6 +45,14 @@ const SOURCES = {
   [FUNNEL_TYPES.PAYMENT_FAILURES]: ['order_transactions', 'order_transactions+web_pixel', 'web_pixel'],
   [FUNNEL_TYPES.OUT_OF_STOCK_ITEMS]: ['abandoned_carts'],
   [FUNNEL_TYPES.ZERO_RESULT_SEARCHES]: ['web_pixel'],
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: ['web_pixel'],
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: ['web_pixel'],
+  [FUNNEL_TYPES.CART_REMOVALS]: ['web_pixel'],
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: ['web_pixel'],
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: ['web_pixel'],
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: ['web_pixel'],
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: ['web_pixel'],
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: ['web_pixel', 'web_pixel+shopifyql_sessions'],
 };
 
 const CATEGORY = {
@@ -38,6 +64,14 @@ const CATEGORY = {
   [FUNNEL_TYPES.PAYMENT_FAILURES]: 'conversion_purchasing',
   [FUNNEL_TYPES.OUT_OF_STOCK_ITEMS]: 'product_inventory',
   [FUNNEL_TYPES.ZERO_RESULT_SEARCHES]: 'conversion_purchasing',
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: 'conversion_purchasing',
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: 'conversion_purchasing',
+  [FUNNEL_TYPES.CART_REMOVALS]: 'conversion_purchasing',
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: 'conversion_purchasing',
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: 'conversion_purchasing',
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: 'conversion_purchasing',
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: 'conversion_purchasing',
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: 'storefront_readiness',
 };
 
 // Placed after the existing urgency ranks (0-14).
@@ -50,6 +84,15 @@ const URGENCY = {
   [FUNNEL_TYPES.SEGMENT_CONVERSION_GAP]: 20,
   [FUNNEL_TYPES.ZERO_RESULT_SEARCHES]: 21,
   [FUNNEL_TYPES.MOBILE_ENGAGEMENT_GAP]: 22,
+  // Phase 5, after the wave B ranks (up to 47).
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: 48,
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: 49,
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: 50,
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: 51,
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: 52,
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: 53,
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: 54,
+  [FUNNEL_TYPES.CART_REMOVALS]: 55,
 };
 
 const RESOURCE = {
@@ -62,6 +105,14 @@ const RESOURCE = {
   [FUNNEL_TYPES.CHECKOUT_ERRORS]: null,
   [FUNNEL_TYPES.PAYMENT_FAILURES]: null,
   [FUNNEL_TYPES.ZERO_RESULT_SEARCHES]: null,
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: null,
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: null,
+  [FUNNEL_TYPES.CART_REMOVALS]: null,
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: null,
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: null,
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: null,
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: null,
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: null,
 };
 
 const EVIDENCE_KEYS = Object.freeze([
@@ -82,9 +133,24 @@ const EVIDENCE_KEYS = Object.freeze([
   'rateGapHigh', 'estimatedOrdersHigh', 'estimatedValueHigh',
   'checkoutsWithoutPaymentAlert', 'checkoutsWithoutPaymentAlertCompleted',
   'visitorsWithResults', 'visitorsWithResultsPurchased', 'visitorsZeroResult', 'visitorsZeroResultPurchased',
+  // Phase 5 (checkout "why" detectors and pixel health).
+  'stepFrom', 'stepTo', 'currentReached', 'currentContinued', 'previousReached', 'previousContinued', 'currentRatePct', 'previousRatePct',
+  'productId', 'productTitle', 'productViewers', 'productAdders', 'restViewers', 'restAdders', 'productAddRatePct', 'restAddRatePct',
+  'productAdds', 'productRemovals', 'restAdds', 'restRemovals', 'productRemovalRatePct', 'restRemovalRatePct', 'flaggedProductsCount',
+  'testDevice', 'referenceDevice', 'testCheckouts', 'testCompleted', 'referenceCheckouts', 'referenceCompleted', 'testRatePct', 'referenceRatePct',
+  'widestGapStep', 'paymentMethodType', 'testDeviceOrders', 'testDeviceWithMethod', 'referenceDeviceOrders', 'referenceDeviceWithMethod',
+  'testSharePct', 'referenceSharePct',
+  'discountRejectedCheckouts', 'rejectedCodesCount', 'topRejectedCode', 'topRejectedCodeCheckouts', 'topRejectedCodeCompleted',
+  'topRejectedCodeStatus', 'unknownCodeCheckouts',
+  'errorCheckoutsCount', 'recurringErrorsCount', 'topAlertType', 'topAlertMessage', 'topAlertCheckouts', 'topAlertCompleted',
+  'trackingIssue', 'enabledAt', 'lastEventAt', 'hoursSinceLastEvent', 'coverageRatioPct', 'pixelSessions', 'shopifyqlSessions',
+  'coverageDays', 'marketingConsentSharePct',
 ]);
 
 const validDate = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const CHECKOUT_STEPS = ['started', 'contact', 'address', 'shipping', 'payment', 'completed'];
+const DEVICES = ['mobile', 'desktop'];
+const TRACKING_ISSUES = ['no_events_after_install', 'silent', 'low_coverage'];
 const int = (value, min = 0) => Number.isInteger(value) && value >= min;
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -135,6 +201,38 @@ function certifiedFunnelFinding(finding) {
       return int(evidence.outOfStockCheckoutsCount, 3);
     case FUNNEL_TYPES.ZERO_RESULT_SEARCHES:
       return int(evidence.searchesCount, 20) && int(evidence.zeroResultSearchesCount, 5);
+    case FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF:
+      return CHECKOUT_STEPS.includes(evidence.stepFrom) && CHECKOUT_STEPS.indexOf(evidence.stepTo) === CHECKOUT_STEPS.indexOf(evidence.stepFrom) + 1 &&
+        int(evidence.currentReached, 30) && int(evidence.previousReached, 30) && int(evidence.currentContinued) && int(evidence.previousContinued) &&
+        evidence.currentContinued <= evidence.currentReached && evidence.previousContinued <= evidence.previousReached &&
+        finite(evidence.zScore) && evidence.zScore >= 2.58 && validDate(evidence.previousStart) && validDate(evidence.previousEnd);
+    case FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP:
+      return typeof evidence.productId === 'string' && int(evidence.productViewers, 50) && int(evidence.restViewers, 50) &&
+        int(evidence.productAdders) && int(evidence.restAdders) && evidence.productAdders <= evidence.productViewers &&
+        finite(evidence.zScore) && evidence.zScore >= 2.58;
+    case FUNNEL_TYPES.CART_REMOVALS:
+      return typeof evidence.productId === 'string' && int(evidence.productAdds, 20) && int(evidence.restAdds, 20) &&
+        int(evidence.productRemovals) && int(evidence.restRemovals) && evidence.productRemovals <= evidence.productAdds &&
+        finite(evidence.zScore) && evidence.zScore >= 2.58;
+    case FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION:
+      return DEVICES.includes(evidence.testDevice) && DEVICES.includes(evidence.referenceDevice) && evidence.testDevice !== evidence.referenceDevice &&
+        int(evidence.testCheckouts, 30) && int(evidence.referenceCheckouts, 30) && int(evidence.testCompleted) && int(evidence.referenceCompleted) &&
+        finite(evidence.zScore) && evidence.zScore >= 2.58;
+    case FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP:
+      return typeof evidence.paymentMethodType === 'string' && DEVICES.includes(evidence.testDevice) && DEVICES.includes(evidence.referenceDevice) &&
+        evidence.testDevice !== evidence.referenceDevice && int(evidence.testDeviceOrders, 20) && int(evidence.referenceDeviceOrders, 20) &&
+        int(evidence.testDeviceWithMethod) && int(evidence.referenceDeviceWithMethod) && finite(evidence.zScore) && evidence.zScore >= 2.58;
+    case FUNNEL_TYPES.DISCOUNT_CODE_REJECTED:
+      return typeof evidence.topRejectedCode === 'string' && int(evidence.topRejectedCodeCheckouts, 3) && int(evidence.discountRejectedCheckouts, 3);
+    case FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING:
+      return typeof evidence.topAlertType === 'string' && int(evidence.topAlertCheckouts, 3) && int(evidence.errorCheckoutsCount, 3);
+    case FUNNEL_TYPES.PIXEL_TRACKING_GAP:
+      if (!TRACKING_ISSUES.includes(evidence.trackingIssue)) return false;
+      if (evidence.trackingIssue === 'low_coverage') {
+        return int(evidence.shopifyqlSessions, 200) && int(evidence.pixelSessions) && int(evidence.coverageDays, 7) &&
+          finite(evidence.coverageRatioPct) && evidence.coverageRatioPct < 60;
+      }
+      return validDate(evidence.enabledAt);
     default:
       return false;
   }
@@ -154,6 +252,25 @@ const LIMITATIONS = {
     'Card declines are often legitimate decisions by the card issuer.'],
   [FUNNEL_TYPES.OUT_OF_STOCK_ITEMS]: ['The current stock snapshot does not show whether the item was unavailable when the shopper left the checkout.'],
   [FUNNEL_TYPES.ZERO_RESULT_SEARCHES]: ['Only shoppers who allowed analytics are observed; result counts reflect the first page Shopify reports.'],
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: ['Only shoppers who allowed analytics are observed by the Revluma pixel.',
+    'The comparison is with the store\'s own previous 28 days; promotions, seasonality and traffic mix changes are not removed.',
+    'A checkout that skips a step (for example express checkout) is counted as having passed the earlier steps.'],
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: ['Only shoppers who allowed analytics are observed by the Revluma pixel.',
+    'Visitors who view one product often compare several; a low add rate does not show what put them off.',
+    'Products that were out of stock while they were viewed will also show few adds.'],
+  [FUNNEL_TYPES.CART_REMOVALS]: ['Only shoppers who allowed analytics are observed; removals are counted within the same browsing session.',
+    'Shoppers also remove items to change size or quantity; the count does not separate these.'],
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: ['Only shoppers who allowed analytics are observed by the Revluma pixel.',
+    'Mobile and desktop shoppers differ in intent; the comparison does not isolate the checkout itself.'],
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: ['The pixel records which payment method completed orders used, not which methods were offered.',
+    'Shoppers choose methods differently on phones and computers even when every method is available on both.'],
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: ['Only shoppers who allowed analytics are observed by the Revluma pixel.',
+    'Some rejections are correct (minimum spend not met, a code used up as intended); the count does not separate these.',
+    'Codes that are not one of the store\'s own codes are counted but never stored.'],
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: ['Only shoppers who allowed analytics are observed by the Revluma pixel.',
+    'Messages are recorded as Shopify displayed them, with email addresses and long numbers removed.'],
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: ['The pixel only runs for shoppers who allowed analytics, so part of any gap can be shoppers who declined.',
+    'Shopify session analytics and the pixel count days in different time zones; short windows can differ by a day.'],
 };
 const ESTIMATE_LIMITATION = 'The money figure is an estimate (affected count x conservative rate gap x average order value), not a recorded or guaranteed amount.';
 
@@ -182,6 +299,30 @@ const RECOMMENDATIONS = {
   [FUNNEL_TYPES.ZERO_RESULT_SEARCHES]: ['Add synonyms, spelling variants, tags or redirects in Shopify Search & Discovery for the listed searches.',
     'A meaningful share of storefront searches return no products.',
     'Compare the share of searches with no results over the next 28 days.'],
+  [FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF]: ['Run a test checkout and stop at the listed step: check required fields, address validation, shipping options shown and anything changed recently.',
+    'Fewer checkouts move past one checkout step than in the store\'s previous 28 days.',
+    'Compare the same step\'s continuation rate over the next 28 days against the same baseline.'],
+  [FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP]: ['Open the listed product pages as a shopper: check price, stock per variant, images, delivery information and that the add-to-cart button works on mobile.',
+    'Visitors who view these products add them to the cart measurably less often than other products in the store.',
+    'Compare the product\'s view-to-cart rate over the next 28 days.'],
+  [FUNNEL_TYPES.CART_REMOVALS]: ['Check what shoppers see after adding the listed product: shipping estimate, final price with options, delivery time and any upsell that changes the cart.',
+    'Shoppers remove this product from the cart measurably more often than other products.',
+    'Compare the product\'s removal rate over the next 28 days.'],
+  [FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION]: ['Complete a test checkout on the weaker device type: check autofill, keyboard types, express wallets, pop-ups and the listed step.',
+    'Checkouts on one device type complete measurably less often than on the other.',
+    'Compare checkout completion by device over the next 28 days.'],
+  [FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP]: ['Open checkout on the listed device and confirm the payment method appears; check wallet settings (Apple Pay, Google Pay, Shop Pay) and payment app device rules.',
+    'A payment method is used for a measurably smaller share of orders on one device type.',
+    'Compare the method\'s share of orders by device over the next 28 days.'],
+  [FUNNEL_TYPES.DISCOUNT_CODE_REJECTED]: ['Open the listed codes in Shopify Admin > Discounts: check status, end date, usage limits, minimum requirements and eligible products, and update any page or email that still promotes them.',
+    'Shoppers repeatedly entered one of the store\'s own discount codes and checkout refused it.',
+    'Count checkouts that reject a store code over the next 28 days.'],
+  [FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING]: ['Reproduce the listed message in a test checkout and fix the rule, shipping zone, stock setting or checkout extension behind it.',
+    'The same checkout error was shown in several separate checkouts.',
+    'Count checkouts that show the same error over the next 28 days.'],
+  [FUNNEL_TYPES.PIXEL_TRACKING_GAP]: ['Open Revluma > Integrations > Store pixel and check its state; in Shopify Admin > Settings > Customer events confirm the Revluma pixel is connected, then reconnect it from Revluma if needed.',
+    'The Revluma pixel is not reporting, or reports far fewer sessions than Shopify, so checkout findings may be missing.',
+    'Pixel sessions reach at least 60% of Shopify sessions, or the gap is explained by declined consent.'],
 };
 
 function funnelObservations(finding, { count, money, statusObs }) {
@@ -224,6 +365,39 @@ function funnelObservations(finding, { count, money, statusObs }) {
     case FUNNEL_TYPES.ZERO_RESULT_SEARCHES:
       items.push(count(e.zeroResultSearchesCount, 'Searches with no results'), count(e.searchesCount, 'Storefront searches'));
       break;
+    case FUNNEL_TYPES.CHECKOUT_STEP_DROPOFF:
+      items.push(statusObs(`${e.stepFrom} to ${e.stepTo}`, 'Checkout step'), pctObs(e.currentRatePct, 'Continued past the step'),
+        pctObs(e.previousRatePct, 'Continued in the previous 28 days', 'comparison'), count(e.currentReached, 'Checkouts that reached the step'),
+        count(e.previousReached, 'Checkouts that reached it before', 'comparison'));
+      break;
+    case FUNNEL_TYPES.PRODUCT_VIEW_TO_CART_GAP:
+      items.push(statusObs(e.productTitle || e.productId, 'Product'), pctObs(e.productAddRatePct, 'Viewers who added it to the cart'),
+        pctObs(e.restAddRatePct, 'Same rate for other products', 'comparison'), count(e.productViewers, 'Visitors who viewed it'));
+      break;
+    case FUNNEL_TYPES.CART_REMOVALS:
+      items.push(statusObs(e.productTitle || e.productId, 'Product'), pctObs(e.productRemovalRatePct, 'Cart adds later removed'),
+        pctObs(e.restRemovalRatePct, 'Same rate for other products', 'comparison'), count(e.productAdds, 'Times added to a cart'));
+      break;
+    case FUNNEL_TYPES.CHECKOUT_DEVICE_FRICTION:
+      items.push(pctObs(e.testRatePct, `${e.testDevice} checkouts completed`), pctObs(e.referenceRatePct, `${e.referenceDevice} checkouts completed`, 'comparison'),
+        count(e.testCheckouts, `${e.testDevice} checkouts`), count(e.referenceCheckouts, `${e.referenceDevice} checkouts`, 'comparison'));
+      break;
+    case FUNNEL_TYPES.PAYMENT_METHOD_DEVICE_GAP:
+      items.push(statusObs(e.paymentMethodType, 'Payment method type'), pctObs(e.testSharePct, `Share of ${e.testDevice} orders`),
+        pctObs(e.referenceSharePct, `Share of ${e.referenceDevice} orders`, 'comparison'), count(e.testDeviceOrders, `${e.testDevice} orders`));
+      break;
+    case FUNNEL_TYPES.DISCOUNT_CODE_REJECTED:
+      items.push(statusObs(e.topRejectedCode, 'Most rejected store code'), count(e.topRejectedCodeCheckouts, 'Checkouts that rejected it', 'observation'),
+        count(e.discountRejectedCheckouts, 'Checkouts with a rejected code', 'observation'));
+      break;
+    case FUNNEL_TYPES.CHECKOUT_ERROR_RECURRING:
+      items.push(statusObs(e.topAlertMessage || e.topAlertType, 'Most repeated error'), count(e.topAlertCheckouts, 'Checkouts that showed it', 'observation'),
+        count(e.errorCheckoutsCount, 'Checkouts with a store-side error', 'observation'));
+      break;
+    case FUNNEL_TYPES.PIXEL_TRACKING_GAP:
+      items.push(statusObs(e.trackingIssue, 'Pixel state'));
+      if (finite(e.coverageRatioPct)) items.push(pctObs(e.coverageRatioPct, 'Pixel sessions as a share of Shopify sessions', 'observation'));
+      break;
     default: break;
   }
   if (finite(e.estimatedValueLow)) items.push({ ...money(e.estimatedValueLow, 'Estimated revenue at stake (conservative estimate)', 'current'), estimate: true });
@@ -241,6 +415,9 @@ module.exports = {
   FUNNEL_TYPES,
   FUNNEL_FINDING_TYPES,
   FUNNEL_TYPE_SET,
+  RECORDED_FUNNEL_TYPES,
+  STATISTICAL_FUNNEL_TYPES,
+  PIXEL_PHASE5_TYPES,
   ESTIMATE_METHOD,
   CATEGORY: Object.freeze(CATEGORY),
   URGENCY: Object.freeze(URGENCY),

@@ -328,5 +328,44 @@ Decisions:
    - cohort decline: Newcombe interval of the 90-day repeat rate, latest matured cohort against the two before, ≥ 50 buyers each.
 4. **Deterministic detectors**: non-buying traffic (≥ 300 sessions and ≥ 10% of all from countries with no cart over 8 weeks), content-to-commerce (≥ 300 article landings, cart rate < 0.5%, with whether visited articles link a product for sale), product page content (≥ 20 and ≥ 20% of active top-level products under 80 characters of description or without media), price anomalies (compare-at below price, or 10× off the product-type median; gift cards excluded) and lapsing repeat buyers (past twice their own median gap and ≥ 90 days).
 5. **Retention reads orders only under certified coverage** (`orderHistoryCertified`), like every other order detector. On the pilot (17 buyers, none older than 90 days) the three retention detectors report cannot_assess.
-6. **Product view-to-cart waits for the pixel.** ShopifyQL has no product-level views. `product_view_to_cart_gap` is declared with a contract that is never met (`product_view_events_available`) until Phase 5, so it reports cannot_assess, never "nothing found". The product-content detector weighs thin pages by their landing sessions instead.
+6. **Product view-to-cart waits for the pixel.** ShopifyQL has no product-level views. `product_view_to_cart_gap` is declared with a contract that is never met (`product_view_events_available`) until Phase 5, so it reports cannot_assess, never "nothing found". The product-content detector weighs thin pages by their landing sessions instead. *(Superseded by REV-DEC-0043: the detector is live on pixel events.)*
 7. **Existing detectors kept.** `funnel_stage_rate_drop`, `funnel_segment_conversion_gap` and `mobile_engagement_gap` keep running against their own baselines; they stay partial matchers for the ground-truth entries the new types now cover in full. Dead-end findings are keyed per source (up to 3), so two dead-end sources never merge.
+
+## REV-DEC-0043 — Pixel rollout and checkout "why" detectors, test store first, no PII beyond the spec
+
+2026-11-18. Revenue-leak program, Phase 5 (`revenue-leak-program.md` §Phase 5). Report: `implementation/LEAK-PHASE-5-REPORT.md`.
+
+Eight detectors run on Revluma Web Pixel events: `pixelCheckoutDetectors.js`, aggregated by `funnelEvidenceService.js`. Pixel health is monitored per store.
+
+Decisions:
+
+1. **Test store first.** The rollout is proved on `revluma-test-store-v1` (main app) rather than waiting for the pilot merchant to approve `write_pixels`.
+   - Gate 5.3 (seeded check) is defined on the dev store anyway.
+   - Gate 5.2 only needs 14 days of events on any store.
+   - Gate 5.1 still requires Casa Carlini.
+2. **The store is compared only with itself, and no money is stated.** Step drop-off compares with the store's previous 28 days. Product, removal, device and payment gaps compare with the rest of the same store.
+   - Statistical detectors need z ≥ 2.58, a Newcombe interval that excludes zero, and the per-arm minimums in `PIXEL_RULES`, which equal `MIN_SAMPLE`.
+   - Record checks (refused store code, recurring store-side error) need ≥ 3 checkouts.
+   - None of the eight states an amount: pixel coverage is partial by design (consent), so a money figure would overstate what was seen.
+3. **Settled checkouts only.** Rate detectors count a checkout once it is 6 hours old, so a checkout in progress is never counted as abandoned. Record checks use every checkout, because a refusal or an error has already happened.
+4. **Typed values are not stored.**
+   - The pixel never forwards an alert's typed value, except a discount code for `DISCOUNT_ERROR`.
+   - The server keeps that code only if it is one of the store's own synced codes. Anything else is recorded only as "not a store code".
+   - Alert messages, extension error messages and search queries are redacted on both sides.
+   - Payment data is limited to provider and method labels.
+
+   `docs/PIXEL_EVENT_SPEC.md` §6 is the complete list of what is stored. The privacy review (gate 5.4) is in the report.
+5. **Release before install.** `webPixelCreate` succeeds even when no app version with the extension is released, and then nothing is ever emitted. Pixel health therefore distinguishes `awaiting_events` (under 48 hours) from `no_events_after_install`, and the second one raises `pixel_tracking_gap`. The rollout order is: release the version, set `SHOPIFY_SCOPES` (union plus `write_pixels`, never `write_discounts`), reconnect, then install.
+6. **Coverage against ShopifyQL, explained by consent.** Coverage counts pixel page-view sessions against ShopifyQL sessions, over full days after the pixel was turned on.
+   - It is judged only with ≥ 7 days and ≥ 200 Shopify sessions; below the 60% line it is `low_coverage`.
+   - The marketing-consent share is reported beside it, so a gap can be attributed to consent rather than to missing pages (gate 5.1).
+7. **Alerts without a checkout.** Shopify's `alert_displayed` and `ui_extension_errored` events carry no checkout. The pixel attaches the last checkout token seen on the page, and the backend falls back to the latest checkout in the same pixel session. Orphan alerts are ignored.
+8. **Probe set v4.** Two independent SQL probes grade the seeded check: `pixel_discount_code_refused` and `pixel_checkout_error_recurring`. `integrity_pixel_not_live` gains a partial matcher, `pixel_tracking_gap`. On stores without pixel events, the new probes are insufficient, so earlier detection figures are unchanged.
+
+Alternatives rejected:
+
+- Storing every typed discount code: gift card numbers and free text would be stored.
+- Hashing typed codes: a hash of a short code can be brute-forced, and it would still be shopper input.
+- Money estimates from pixel rates.
+- Waiting for the pilot merchant before building or testing anything.
+

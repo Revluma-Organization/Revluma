@@ -12,6 +12,8 @@ const engine = require('../intelligenceFindingsEngine');
 const funnel = require('../funnelLeakDetectors');
 const waveA = require('../leakWaveADetectors');
 const waveB = require('../leakWaveBDetectors');
+const pixelDetectors = require('../pixelCheckoutDetectors');
+const { buildPixelEvidence, buildProductEvidence } = require('../funnelEvidenceService');
 const { classifyTrafficSegments } = require('../leakProgram/trafficQuality');
 const { compareProportions } = require('../funnelStats');
 
@@ -159,7 +161,107 @@ function sampleFindings() {
   add('one_and_done_rate', waveB.detectOneAndDone({ scope: scopeA, observedAt, evidence: waveB.analyzeOneAndDone(loyal, { now }) }));
   add('repeat_buyers_lapsing', waveB.detectLapsingBuyers({ scope: scopeA, observedAt, evidence: waveB.analyzeLapsingBuyers(loyal, { now }) }));
   add('cohort_repeat_decline', waveB.detectCohortRepeatDecline({ scope: scopeA, observedAt, analysis: waveB.analyzeCohortRepeat(cohorts, { now }) }));
+  // ---- Phase 5 pixel checkout detectors: real aggregation of synthetic events
+  const px = pixelFixture(now);
+  const current = buildPixelEvidence(px.checkoutEvents, now, { from: px.since.getTime() });
+  const previous = buildPixelEvidence(px.checkoutEvents, now, { from: px.previousSince.getTime(), to: px.since.getTime() });
+  const products2 = buildProductEvidence(px.productEvents);
+  add('checkout_step_dropoff', pixelDetectors.detectCheckoutStepDropoff({ scope: scopeA, current: current.stepFunnel, previous: previous.stepFunnel,
+    window: px.window, previousWindow: px.previousWindow, observedAt }));
+  add('product_view_to_cart_gap', pixelDetectors.detectProductViewToCartGap({ scope: scopeA, products: products2, window: px.window, observedAt }));
+  add('cart_removal_concentration', pixelDetectors.detectCartRemovals({ scope: scopeA, products: products2, window: px.window, observedAt }));
+  add('checkout_device_friction', pixelDetectors.detectCheckoutDeviceFriction({ scope: scopeA, byDevice: current.stepFunnelByDevice, window: px.window, observedAt }));
+  add('payment_method_device_gap', pixelDetectors.detectPaymentMethodDeviceGap({ scope: scopeA, methods: current.paymentMethodsByDevice, window: px.window, observedAt }));
+  add('discount_code_rejected', pixelDetectors.detectDiscountCodeRejected({ scope: scopeA, rejections: current.discountRejections,
+    codeStatus: new Map([['SUMMER10', { status: 'EXPIRED', title: 'Summer sale' }]]), window: px.window, observedAt }));
+  add('checkout_error_recurring', pixelDetectors.detectRecurringCheckoutErrors({ scope: scopeA, storeErrors: current.storeErrors, window: px.window, observedAt }));
+  add('pixel_tracking_gap', pixelDetectors.detectPixelTrackingGap({ scope: scopeA, observedAt, health: pixelDetectors.buildPixelHealth({ now,
+    connection: { status: 'active', enabled_at: new Date(now.getTime() - 30 * DAY), last_event_at: new Date(now.getTime() - 3600000) },
+    pixelDays: px.coverageDays.map((day) => ({ day, sessions: 20, marketingSessions: 12, consentKnownSessions: 20 })),
+    shopifyDays: new Map(px.coverageDays.map((day) => [day, 100])) }) }));
   return out;
+}
+
+/**
+ * Synthetic Web Pixel events (normalized rows) for the Phase 5 detectors.
+ * Current 28 days: 200 checkouts (100 mobile, 100 desktop) with a weak
+ * shipping-to-payment step, mobile completing less often, no wallet payments
+ * on mobile, a refused store code and a repeated delivery error. Previous 28
+ * days: 200 checkouts with a healthy payment step. Products: A viewed often and
+ * rarely added, C often removed from the cart.
+ */
+function pixelFixture(now) {
+  const nowMs = now.getTime();
+  const since = new Date(nowMs - 28 * DAY);
+  const previousSince = new Date(nowMs - 56 * DAY);
+  const checkoutEvents = [];
+  let n = 0;
+  const STAGES = ['contact', 'address', 'shipping'];
+  const checkout = ({ startMs, device, stage, method = null, extra = [] }) => {
+    n += 1;
+    const hash = `fixture-checkout-${String(n).padStart(4, '0')}`;
+    const anonymous = `fixture-visitor-${n}`;
+    const at = (offsetMin) => new Date(startMs + offsetMin * 60000);
+    const ev = (event_type, payload, offset) => checkoutEvents.push({ anonymous_id: anonymous, event_type, created_at: at(offset),
+      payload: { checkout_token_hash: hash, device, ...payload } });
+    ev('CHECKOUT_STARTED', {}, 0);
+    for (let i = 1; i <= Math.min(stage, 3); i += 1) ev('CHECKOUT_STEP', { step: STAGES[i - 1] }, i);
+    if (stage >= 4) ev('PAYMENT_INFO_SUBMITTED', {}, 5);
+    extra.forEach((payload, index) => ev(payload.event_type || 'CHECKOUT_ALERT', payload, 4 + index * 0.1));
+    if (stage >= 5) ev('PURCHASE_COMPLETED', method ? { payment_method_type: method } : {}, 6);
+  };
+  // Stage counts per device, current window: [started-only, contact, address, shipping, payment, completed].
+  const plan = (startBase, device, counts, methods = {}) => {
+    let k = 0;
+    counts.forEach((count, stage) => {
+      for (let i = 0; i < count; i += 1) {
+        k += 1;
+        const startMs = startBase + (k % 25) * DAY + k * 60000;
+        let method = null;
+        if (stage === 5) {
+          const done = k - counts.slice(0, 5).reduce((a, b) => a + b, 0);
+          method = done <= (methods.wallet || 0) ? 'wallet' : 'creditCard';
+        }
+        checkout({ startMs, device, stage, method });
+      }
+    });
+  };
+  plan(since.getTime() + DAY, 'desktop', [0, 5, 5, 30, 10, 50], { wallet: 20 });
+  plan(since.getTime() + DAY, 'mobile', [10, 10, 10, 50, 0, 20], { wallet: 0 });
+  plan(previousSince.getTime() + DAY, 'desktop', [20, 10, 10, 20, 20, 120], { wallet: 40 });
+  const recent = since.getTime() + 20 * DAY;
+  for (let i = 0; i < 4; i += 1) {
+    checkout({ startMs: recent + i * 3600000, device: 'desktop', stage: 3,
+      extra: [{ alert_type: 'DISCOUNT_ERROR', alert_target: 'cart.discountCodes', alert_message: 'Enter a valid discount code', discount_code: 'SUMMER10', discount_code_known: true }] });
+  }
+  for (let i = 0; i < 2; i += 1) {
+    checkout({ startMs: recent + (10 + i) * 3600000, device: 'mobile', stage: 3,
+      extra: [{ alert_type: 'DISCOUNT_ERROR', alert_message: 'Enter a valid discount code', discount_code_known: false }] });
+  }
+  for (let i = 0; i < 5; i += 1) {
+    checkout({ startMs: recent + (20 + i) * 3600000, device: i % 2 ? 'mobile' : 'desktop', stage: 3,
+      extra: [{ alert_type: 'DELIVERY_ERROR', alert_target: 'deliveryAddress', alert_message: 'No shipping rates are available for this address' }] });
+  }
+  const productEvents = [];
+  let v = 0;
+  const visitor = ({ productId, title, add = false, remove = false }) => {
+    v += 1;
+    const id = `fixture-shopper-${v}`;
+    const startMs = since.getTime() + (v % 27) * DAY + v * 1000;
+    const base = { anonymous_id: id, session_id: id };
+    productEvents.push({ ...base, event_type: 'PRODUCT_VIEW', created_at: new Date(startMs), payload: { product_id: productId, product_title: title } });
+    if (add) productEvents.push({ ...base, event_type: 'ADD_TO_CART', created_at: new Date(startMs + 30000), payload: { product_id: productId, product_title: title } });
+    if (remove) productEvents.push({ ...base, event_type: 'REMOVE_FROM_CART', created_at: new Date(startMs + 90000), payload: { product_id: productId, product_title: title } });
+  };
+  for (let i = 0; i < 100; i += 1) visitor({ productId: '9001', title: 'Linen Shirt', add: i < 5 });
+  for (let i = 0; i < 300; i += 1) visitor({ productId: '9002', title: 'Cotton Tee', add: i < 90, remove: i < 9 });
+  for (let i = 0; i < 60; i += 1) visitor({ productId: '9003', title: 'Wool Coat', add: i < 40, remove: i < 25 });
+  const coverageDays = Array.from({ length: 10 }, (_, i) => new Date(nowMs - (i + 1) * DAY).toISOString().slice(0, 10));
+  return {
+    since, previousSince, checkoutEvents, productEvents, coverageDays,
+    window: { currentStart: since.toISOString(), currentEnd: now.toISOString(), windowDays: 28 },
+    previousWindow: { currentStart: previousSince.toISOString(), currentEnd: since.toISOString(), windowDays: 28 },
+  };
 }
 
 const DAY = 86400000;
@@ -217,4 +319,4 @@ function waveBOrders(now) {
   return { loyal, cohorts };
 }
 
-module.exports = { STORE_A, STORE_B, ORG, scopeA, scopeB, observedAt, sampleFindings, waveBFunnelRows, waveBOrders };
+module.exports = { STORE_A, STORE_B, ORG, scopeA, scopeB, observedAt, sampleFindings, waveBFunnelRows, waveBOrders, pixelFixture };

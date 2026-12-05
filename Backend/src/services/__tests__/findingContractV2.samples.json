@@ -3749,6 +3749,577 @@
      "measurement": "Compare the 90-day repeat rate of the next cohort with the earlier cohorts."
     }
    }
+  },
+  {
+   "name": "checkout_step_dropoff",
+   "type": "checkout_step_dropoff",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "rate_gap",
+      "low": 0.31125530177360083,
+      "point": 0.4071637426900585,
+      "high": 0.4919088561162504,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 331,
+      "minimum": 30,
+      "per_arm_minimum": 30
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 7.840943,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_prior_window",
+      "description": "The same checkout step in the store's own previous 28 days."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "abandonment_checkout_errors",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "checkout_error_recurring",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "abandonment_shipping_cost_shock",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "funnel_stage_rate_drop",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "checkout_step_continuation_rate",
+     "success_condition": "Over the next 28 days the step continuation rate against the same previous window: the difference interval includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the same step continuation rate over the next 28 days against the same baseline."
+    }
+   }
+  },
+  {
+   "name": "product_view_to_cart_gap",
+   "type": "product_view_to_cart_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "rate_gap",
+      "low": 0.23295447784565904,
+      "point": 0.3111111111111111,
+      "high": 0.3693753434261639,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 460,
+      "minimum": 50,
+      "per_arm_minimum": 50
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 6.044176,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_segments",
+      "description": "Viewers of the store's other products in the same window."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "product_page_content_gap",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "inventory_stockouts",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "price_anomaly",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "device_conversion_gap",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "product_view_to_cart_rate",
+     "success_condition": "Over the next 28 days the product's view-to-cart gap against the rest of the store includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the product view-to-cart rate over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "cart_removal_concentration",
+   "type": "cart_removal_concentration",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "rate_gap",
+      "low": 0.35810353448274435,
+      "point": 0.5302631578947369,
+      "high": 0.67016343152766,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 135,
+      "minimum": 20,
+      "per_arm_minimum": 20
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 6.481119,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_segments",
+      "description": "Cart adds of the store's other products in the same window (share kept in the cart)."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "cart_to_checkout_drop",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "abandonment_shipping_cost_shock",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "product_cart_removal_rate",
+     "success_condition": "Over the next 28 days the product's cart-removal gap against the rest of the store includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the product removal rate over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "checkout_device_friction",
+   "type": "checkout_device_friction",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "rate_gap",
+      "low": 0.14912294807173682,
+      "point": 0.2749820273184759,
+      "high": 0.3888478108675794,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 211,
+      "minimum": 30,
+      "per_arm_minimum": 30
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 4.241266,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_segments",
+      "description": "The store's own checkouts on the other device type in the same window."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "payment_method_device_gap",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "device_conversion_gap",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "funnel_segment_conversion_gap",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "checkout_completion_by_device",
+     "success_condition": "Over the next 28 days the checkout completion gap between mobile and desktop includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare checkout completion by device over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "payment_method_device_gap",
+   "type": "payment_method_device_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "rate_gap",
+      "low": 0.19673534993729452,
+      "point": 0.4,
+      "high": 0.5381856235914368,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 70,
+      "minimum": 20,
+      "per_arm_minimum": 20
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 3.34664,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_segments",
+      "description": "The store's own orders on the other device type in the same window."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "checkout_device_friction",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "abandonment_payment_failures",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "payment_method_share_by_device",
+     "success_condition": "Over the next 28 days the method's share-of-orders gap between devices includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the method share of orders by device over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "discount_code_rejected",
+   "type": "discount_code_rejected",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 6,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "abandonment_checkout_errors",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "discount_code_volume_spike",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "checkout_step_dropoff",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "store_code_rejections",
+     "success_condition": "No store discount code is refused in 3 or more checkouts over the next 28 days.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Count checkouts that refuse a store code over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "checkout_error_recurring",
+   "type": "checkout_error_recurring",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 5,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "abandonment_checkout_errors",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "checkout_step_dropoff",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "inventory_stockouts",
+      "relation": "possible_cause",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "recurring_store_side_checkout_errors",
+     "success_condition": "No store-side checkout error appears in 3 or more checkouts over the next 28 days.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Count checkouts that show the same error over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "pixel_tracking_gap",
+   "type": "pixel_tracking_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "data_gap",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 1000,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "integration_failure",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "no_storefront_events",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "pixel_session_coverage",
+     "success_condition": "The pixel reports events and its sessions reach at least 60% of Shopify sessions over 7 full days.",
+     "recheck": "every_sync",
+     "window_days": 10,
+     "measurement": "Pixel sessions reach at least 60% of Shopify sessions, or the gap is explained by declined consent."
+    }
+   }
   }
  ],
  "money_at_risk": {
@@ -3759,7 +4330,7 @@
    {
     "store_id": "22222222-2222-4222-8222-222222222222",
     "money_findings": 17,
-    "non_money_findings": 32,
+    "non_money_findings": 40,
     "currencies": [
      {
       "currency": "USD",

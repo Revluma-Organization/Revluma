@@ -33,11 +33,10 @@ const WAVE_B_STATISTICAL_TYPES = Object.freeze([
 const WAVE_B_STATISTICAL_SET = new Set(WAVE_B_STATISTICAL_TYPES);
 
 // Plan rows that need product-level views and cart adds, which ShopifyQL does
-// not provide (Phase 1: `products` dataset rejected). They wait for the Web
-// Pixel (Phase 5) and always report cannot_assess until then.
-const WAVE_B_PIXEL_TYPES = Object.freeze({
-  PRODUCT_VIEW_TO_CART_GAP: 'product_view_to_cart_gap',
-});
+// not provide (Phase 1: `products` dataset rejected). product_view_to_cart_gap
+// waited here until Phase 5 and is now a funnel type fed by the Web Pixel
+// (funnelFindingContract, pixelCheckoutDetectors). Nothing is left waiting.
+const WAVE_B_PIXEL_TYPES = Object.freeze({});
 
 // Thresholds. The ground-truth probes (leakProgram/groundTruthProbes.js) use
 // the same numbers; leakWaveBDetectors.test.js pins them.

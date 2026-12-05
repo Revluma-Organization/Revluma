@@ -1,6 +1,6 @@
 # Revenue-Leak Program: Phased Build Plan and Final Acceptance Guarantee
 
-**Status:** Plan approved for phase-by-phase execution (2026-12-04). Phases 0–3 complete (reports in `implementation/LEAK-PHASE-{0,1,2,3}-REPORT.md`).
+**Status:** Plan approved for phase-by-phase execution (2026-12-04). Phases 0–4 complete (reports in `implementation/LEAK-PHASE-{0,1,2,3,4}-REPORT.md`). Phase 5 code is complete and gate 5.4 passes. Gates 5.1–5.3 are pending the live pixel rollout, starting with the test store (`implementation/LEAK-PHASE-5-REPORT.md`).
 **Owner:** Splendor Benjamin (product); build by agent sessions, one phase at a time.
 **Baseline evidence:** deep review of 2026-12-04 against the Casa Carlini pilot (`a251e17b`), read-only.
 

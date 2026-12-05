@@ -11,3 +11,8 @@ maintaining a second copy. The enforced routes are:
 
 Each accepted event is stored with its canonical timestamp and committed in the
 same database transaction as its idempotent feature job.
+
+The Shopify Web Pixel (`POST /api/v1/pixel/collect`, `source = 'web_pixel'`)
+is specified in section 6 of the same document. That section is the complete
+list of what the pixel stores, including redaction, the checkout-token hash,
+payment labels and the store-code rule for discount codes.

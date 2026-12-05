@@ -24,6 +24,19 @@ const {
   detectZeroResultSearches,
 } = require('./funnelLeakDetectors');
 const { PIXEL_SOURCE } = require('./pixelEventNormalizer');
+const {
+  STORE_SIDE_ALERT_TYPES,
+  EXTENSION_ERROR_TYPE,
+  buildPixelHealth,
+  detectCheckoutStepDropoff,
+  detectProductViewToCartGap,
+  detectCartRemovals,
+  detectCheckoutDeviceFriction,
+  detectPaymentMethodDeviceGap,
+  detectDiscountCodeRejected,
+  detectRecurringCheckoutErrors,
+  detectPixelTrackingGap,
+} = require('./pixelCheckoutDetectors');
 const trafficQuality = require('./leakProgram/trafficQuality');
 const { buildFunnelBaselines } = require('./leakProgram/funnelBaselines');
 const { compareCurrentPeriod } = require('./leakProgram/periodNormalisation');
@@ -37,6 +50,7 @@ const PIXEL_MAX_SILENCE_MS = 3 * DAY;
 const PIXEL_ROW_CAP = 200000;
 const CHECKOUT_SETTLE_MS = 6 * 3600000;
 const PURCHASE_FOLLOW_MS = DAY;
+const HEALTH_DAYS = 14;
 const MIN_AOV_ORDERS = 10;
 const SPLIT_TOLERANCE = 0.03;
 const EXCLUDED_ORDER_STATUSES = new Set(['cancelled', 'canceled', 'voided', 'test']);
@@ -269,28 +283,40 @@ function topCounts(map, limit, key = 'label') {
     .slice(0, limit).map(([label, count]) => ({ [key]: label, count }));
 }
 
+const STAGE_INDEX = Object.freeze({ contact: 1, address: 2, shipping: 3 });
+const emptyFunnel = () => ({ started: 0, contact: 0, address: 0, shipping: 0, payment: 0, completed: 0 });
+const STAGE_KEYS = ['started', 'contact', 'address', 'shipping', 'payment', 'completed'];
+const STORE_SIDE_ALERTS = new Set(STORE_SIDE_ALERT_TYPES);
+
 /**
  * Pure: builds checkout, shipping, payment and search evidence from pixel
  * events. Checkouts younger than CHECKOUT_SETTLE_MS are left out so an
  * in-progress checkout is never counted as abandoned.
+ *
+ * `from`/`to` (ms) restrict the window by each checkout's first event, so a
+ * checkout that crosses the boundary is counted once. Record checks (rejected
+ * store codes, repeated store-side errors, payment methods of completed
+ * orders) use every checkout in the window: their outcome is already known.
  */
-function buildPixelEvidence(events, now) {
+function buildPixelEvidence(events, now, { from = -Infinity, to = Infinity } = {}) {
   const checkouts = new Map();
   const searchesByVisitor = new Map();
   const purchasesByVisitor = new Map();
   const zeroQueries = new Map();
   let searchesTotal = 0;
   let searchesZero = 0;
+  const sessionCheckout = new Map();
   const checkout = (hash) => {
     if (!checkouts.has(hash)) checkouts.set(hash, { first: Infinity, completed: false, alert: false, paymentAlert: false,
-      reachedShipping: false, paymentSubmitted: false, shipping: null, subtotal: null, steps: new Set(), alerts: [], extensionErrors: [] });
+      reachedShipping: false, paymentSubmitted: false, shipping: null, subtotal: null, steps: new Set(), alerts: [], extensionErrors: [],
+      device: null, stage: 0, discountCodes: new Set(), discountAlert: false, unknownDiscount: false, storeErrors: new Map(), paymentMethodType: null });
     return checkouts.get(hash);
   };
   for (const event of events) {
     const payload = event.payload && typeof event.payload === 'object' ? event.payload : {};
     const at = new Date(event.created_at).getTime();
     if (event.event_type === 'SEARCH_SUBMITTED') {
-      if (!Number.isInteger(payload.search_results)) continue;
+      if (!Number.isInteger(payload.search_results) || at < from || at >= to) continue;
       searchesTotal += 1;
       const zero = payload.search_results === 0;
       if (zero) {
@@ -305,40 +331,67 @@ function buildPixelEvidence(events, now) {
       }
       continue;
     }
-    if (event.event_type === 'PURCHASE_COMPLETED' && event.anonymous_id) {
+    if (event.event_type === 'PURCHASE_COMPLETED' && event.anonymous_id && at >= from) {
       const list = purchasesByVisitor.get(event.anonymous_id) || [];
       list.push(at);
       purchasesByVisitor.set(event.anonymous_id, list);
     }
-    const hash = payload.checkout_token_hash;
+    let hash = payload.checkout_token_hash;
+    // Shopify sends alerts and extension errors without the checkout. Older
+    // pixel builds could not attach it, so join them to the latest checkout
+    // seen in the same pixel session.
+    if (hash && event.session_id) sessionCheckout.set(event.session_id, hash);
+    if (!hash && (event.event_type === 'CHECKOUT_ALERT' || event.event_type === 'CHECKOUT_EXTENSION_ERROR') && event.session_id) {
+      hash = sessionCheckout.get(event.session_id);
+    }
     if (!hash) continue;
     const record = checkout(hash);
     record.first = Math.min(record.first, at);
+    if (!record.device && (payload.device === 'mobile' || payload.device === 'desktop' || payload.device === 'tablet')) record.device = payload.device;
     if (Number.isFinite(payload.shipping)) record.shipping = payload.shipping;
     if (Number.isFinite(payload.subtotal) && payload.subtotal > 0) record.subtotal = payload.subtotal;
     switch (event.event_type) {
-      case 'PURCHASE_COMPLETED': record.completed = true; break;
+      case 'PURCHASE_COMPLETED':
+        record.completed = true;
+        record.stage = 5;
+        if (typeof payload.payment_method_type === 'string') record.paymentMethodType = payload.payment_method_type;
+        break;
       case 'CHECKOUT_STEP':
         if (payload.step) record.steps.add(payload.step);
         if (payload.step === 'shipping') record.reachedShipping = true;
+        if (STAGE_INDEX[payload.step]) record.stage = Math.max(record.stage, STAGE_INDEX[payload.step]);
         break;
-      case 'PAYMENT_INFO_SUBMITTED': record.paymentSubmitted = true; record.reachedShipping = true; break;
+      case 'PAYMENT_INFO_SUBMITTED': record.paymentSubmitted = true; record.reachedShipping = true; record.stage = Math.max(record.stage, 4); break;
       case 'CHECKOUT_ALERT': {
         record.alert = true;
         const label = payload.alert_message || payload.alert_type || 'Unlabelled alert';
         record.alerts.push(label);
         if (/payment/i.test(`${payload.alert_type || ''} ${payload.alert_target || ''}`)) record.paymentAlert = true;
+        const alertType = String(payload.alert_type || '').toUpperCase();
+        if (alertType === 'DISCOUNT_ERROR') {
+          record.discountAlert = true;
+          if (payload.discount_code) record.discountCodes.add(payload.discount_code);
+          else if (payload.discount_code_known === false) record.unknownDiscount = true;
+        } else if (STORE_SIDE_ALERTS.has(alertType)) {
+          const message = payload.alert_message || null;
+          record.storeErrors.set(`${alertType}\u0000${message || ''}`, { type: alertType, message, target: payload.alert_target || null });
+        }
         break;
       }
-      case 'CHECKOUT_EXTENSION_ERROR':
+      case 'CHECKOUT_EXTENSION_ERROR': {
         record.alert = true;
-        record.extensionErrors.push(payload.extension_app || payload.extension_name || 'Unknown extension');
+        const extension = payload.extension_app || payload.extension_name || 'Unknown extension';
+        record.extensionErrors.push(extension);
+        const name = [payload.extension_app, payload.extension_name].filter(Boolean).join(' - ') || extension;
+        record.storeErrors.set(`${EXTENSION_ERROR_TYPE}\u0000${name}`, { type: EXTENSION_ERROR_TYPE, message: name, target: payload.extension_target || null });
         break;
+      }
       default: break;
     }
   }
 
-  const settled = [...checkouts.values()].filter((record) => Number.isFinite(record.first) && now.getTime() - record.first >= CHECKOUT_SETTLE_MS);
+  const inWindow = [...checkouts.values()].filter((record) => Number.isFinite(record.first) && record.first >= from && record.first < to);
+  const settled = inWindow.filter((record) => now.getTime() - record.first >= CHECKOUT_SETTLE_MS);
   const alertCounts = new Map();
   const extensionCounts = new Map();
   const result = {
@@ -377,6 +430,54 @@ function buildPixelEvidence(events, now) {
   result.topAlerts = topCounts(alertCounts, 5);
   result.topExtensionErrors = topCounts(extensionCounts, 5);
 
+  // Monotone step funnel: a checkout that reached a later step passed the earlier ones.
+  const stepFunnel = emptyFunnel();
+  const stepFunnelByDevice = { mobile: emptyFunnel(), desktop: emptyFunnel() };
+  for (const record of settled) {
+    const stage = record.completed ? 5 : record.stage;
+    for (let i = 0; i <= stage; i += 1) {
+      stepFunnel[STAGE_KEYS[i]] += 1;
+      if (stepFunnelByDevice[record.device]) stepFunnelByDevice[record.device][STAGE_KEYS[i]] += 1;
+    }
+  }
+  result.stepFunnel = stepFunnel;
+  result.stepFunnelByDevice = stepFunnelByDevice;
+
+  const paymentMethodsByDevice = { mobile: { orders: 0, byType: {} }, desktop: { orders: 0, byType: {} } };
+  const codes = new Map();
+  const errorGroups = new Map();
+  const discount = { checkouts: 0, unknownCodeCheckouts: 0 };
+  let errorCheckouts = 0;
+  for (const record of inWindow) {
+    const methods = paymentMethodsByDevice[record.device];
+    if (record.completed && record.paymentMethodType && methods) {
+      methods.orders += 1;
+      methods.byType[record.paymentMethodType] = (methods.byType[record.paymentMethodType] || 0) + 1;
+    }
+    if (record.discountAlert) {
+      discount.checkouts += 1;
+      if (record.unknownDiscount && !record.discountCodes.size) discount.unknownCodeCheckouts += 1;
+      for (const code of record.discountCodes) {
+        const entry = codes.get(code) || { code, checkouts: 0, completed: 0 };
+        entry.checkouts += 1;
+        if (record.completed) entry.completed += 1;
+        codes.set(code, entry);
+      }
+    }
+    if (record.storeErrors.size) {
+      errorCheckouts += 1;
+      for (const [key, item] of record.storeErrors) {
+        const entry = errorGroups.get(key) || { ...item, checkouts: 0, completed: 0 };
+        entry.checkouts += 1;
+        if (record.completed) entry.completed += 1;
+        errorGroups.set(key, entry);
+      }
+    }
+  }
+  result.paymentMethodsByDevice = paymentMethodsByDevice;
+  result.discountRejections = { ...discount, codes: [...codes.values()].sort((a, b) => b.checkouts - a.checkouts).slice(0, 50) };
+  result.storeErrors = { checkouts: errorCheckouts, groups: [...errorGroups.values()].sort((a, b) => b.checkouts - a.checkouts).slice(0, 50) };
+
   const sortedShares = shippingShares.map((item) => item.share).sort((a, b) => a - b);
   const p75 = quantile(sortedShares, 0.75);
   if (p75 !== null) {
@@ -403,32 +504,175 @@ function buildPixelEvidence(events, now) {
   return result;
 }
 
+/**
+ * Pure: per-product view, add and removal counts from pixel events.
+ *   viewers  - distinct visitors who viewed the product
+ *   adders   - of those viewers, how many added the product to a cart
+ *   adds     - (session, product) pairs with an add to cart
+ *   removals - of those pairs, how many removed the product later in the session
+ * Visitors are the pixel's anonymous client id (the session when absent).
+ */
+function buildProductEvidence(events) {
+  const products = new Map();
+  const product = (id) => {
+    if (!products.has(id)) products.set(id, { productId: id, title: null, viewers: new Map(), adders: new Set(), addPairs: new Map(), removedPairs: new Set() });
+    return products.get(id);
+  };
+  for (const event of events) {
+    const payload = event.payload && typeof event.payload === 'object' ? event.payload : {};
+    const id = payload.product_id;
+    if (!id) continue;
+    const at = new Date(event.created_at).getTime();
+    const visitor = event.anonymous_id || event.session_id;
+    const session = event.session_id || event.anonymous_id;
+    if (!visitor || !Number.isFinite(at)) continue;
+    const entry = product(String(id));
+    if (payload.product_title) entry.title = payload.product_title;
+    if (event.event_type === 'PRODUCT_VIEW') {
+      if (!entry.viewers.has(visitor) || entry.viewers.get(visitor) > at) entry.viewers.set(visitor, at);
+    } else if (event.event_type === 'ADD_TO_CART') {
+      entry.adders.add(visitor);
+      if (!entry.addPairs.has(session) || entry.addPairs.get(session) > at) entry.addPairs.set(session, at);
+    } else if (event.event_type === 'REMOVE_FROM_CART') {
+      const added = entry.addPairs.get(session);
+      if (added !== undefined && added <= at) entry.removedPairs.add(session);
+    }
+  }
+  return [...products.values()].map((entry) => ({
+    productId: entry.productId,
+    title: entry.title,
+    viewers: entry.viewers.size,
+    adders: [...entry.viewers.keys()].filter((visitor) => entry.adders.has(visitor)).length,
+    adds: entry.addPairs.size,
+    removals: entry.removedPairs.size,
+  })).filter((entry) => entry.viewers > 0 || entry.adds > 0);
+}
+
 const PIXEL_EVENT_TYPES_FOR_FUNNEL = ['CHECKOUT_STARTED', 'CHECKOUT_STEP', 'PAYMENT_INFO_SUBMITTED', 'PURCHASE_COMPLETED',
   'CHECKOUT_ALERT', 'CHECKOUT_EXTENSION_ERROR', 'SEARCH_SUBMITTED'];
+const PIXEL_PRODUCT_EVENT_TYPES = ['PRODUCT_VIEW', 'ADD_TO_CART', 'REMOVE_FROM_CART'];
+const PRODUCT_ROW_CAP = 300000;
 
 async function loadPixelEvidence(prisma, storeId, now) {
-  if (!modelReady(prisma, 'store_pixel_connections') || !modelReady(prisma, 'events')) return { status: 'unavailable' };
+  if (!modelReady(prisma, 'store_pixel_connections') || !modelReady(prisma, 'events')) return { status: 'unavailable', connection: null };
   const connection = await prisma.store_pixel_connections.findUnique({
     where: { store_id: storeId }, select: { status: true, last_event_at: true, enabled_at: true },
   }).catch(() => null);
-  if (!connection || !connection.last_event_at) return { status: 'not_installed' };
-  if (now.getTime() - new Date(connection.last_event_at).getTime() > PIXEL_MAX_SILENCE_MS) return { status: 'silent' };
+  if (!connection || !connection.last_event_at) return { status: 'not_installed', connection };
+  if (now.getTime() - new Date(connection.last_event_at).getTime() > PIXEL_MAX_SILENCE_MS) return { status: 'silent', connection };
   const since = new Date(now.getTime() - CURRENT_DAYS * DAY);
+  const previousSince = new Date(since.getTime() - CURRENT_DAYS * DAY);
+  const enabledAt = connection.enabled_at ? new Date(connection.enabled_at).getTime() : null;
+  // The step comparison needs the pixel live for the whole previous window.
+  const baselineCovered = enabledAt !== null && enabledAt <= previousSince.getTime();
   const events = await prisma.events.findMany({
-    where: { store_id: storeId, source: PIXEL_SOURCE, created_at: { gte: since }, event_type: { in: PIXEL_EVENT_TYPES_FOR_FUNNEL } },
-    select: { anonymous_id: true, event_type: true, payload: true, created_at: true },
+    where: { store_id: storeId, source: PIXEL_SOURCE, created_at: { gte: baselineCovered ? previousSince : since }, event_type: { in: PIXEL_EVENT_TYPES_FOR_FUNNEL } },
+    select: { anonymous_id: true, session_id: true, event_type: true, payload: true, created_at: true },
     orderBy: { created_at: 'asc' },
     take: PIXEL_ROW_CAP + 1,
   });
-  if (events.length > PIXEL_ROW_CAP) return { status: 'too_many_events' };
-  const enabledAt = connection.enabled_at ? new Date(connection.enabled_at).getTime() : null;
+  if (events.length > PIXEL_ROW_CAP) return { status: 'too_many_events', connection };
   const windowDays = enabledAt && enabledAt > since.getTime()
     ? Math.max(1, Math.round((now.getTime() - enabledAt) / DAY)) : CURRENT_DAYS;
+  const current = buildPixelEvidence(events, now, { from: since.getTime() });
+  const previous = baselineCovered ? buildPixelEvidence(events, now, { from: previousSince.getTime(), to: since.getTime() }) : null;
   return {
     status: 'ok',
+    connection,
     window: { currentStart: (enabledAt && enabledAt > since.getTime() ? new Date(enabledAt) : since).toISOString(), currentEnd: now.toISOString(), windowDays },
-    ...buildPixelEvidence(events, now),
+    previousWindow: previous ? { currentStart: previousSince.toISOString(), currentEnd: since.toISOString(), windowDays: CURRENT_DAYS } : null,
+    previousStepFunnel: previous ? previous.stepFunnel : null,
+    ...current,
   };
+}
+
+/** Product views, cart adds and removals (last 28 days). Own row cap so a busy catalogue never blocks the checkout detectors. */
+async function loadProductEvidence(prisma, storeId, now) {
+  if (!modelReady(prisma, 'events')) return { status: 'unavailable' };
+  const events = await prisma.events.findMany({
+    where: { store_id: storeId, source: PIXEL_SOURCE, created_at: { gte: new Date(now.getTime() - CURRENT_DAYS * DAY) }, event_type: { in: PIXEL_PRODUCT_EVENT_TYPES } },
+    select: { anonymous_id: true, session_id: true, event_type: true, payload: true, created_at: true },
+    orderBy: { created_at: 'asc' },
+    take: PRODUCT_ROW_CAP + 1,
+  });
+  if (events.length > PRODUCT_ROW_CAP) return { status: 'too_many_events' };
+  const products = buildProductEvidence(events);
+  return {
+    status: 'ok',
+    products,
+    viewEvents: events.filter((event) => event.event_type === 'PRODUCT_VIEW').length,
+    cartAdds: products.reduce((sum, item) => sum + item.adds, 0),
+  };
+}
+
+/**
+ * Distinct pixel sessions with a page view per UTC day, and how many of them
+ * carried a marketing consent state. Aggregated in SQL so no event rows load.
+ */
+async function loadPixelSessionDays(prisma, storeId, since) {
+  if (typeof prisma?.$queryRaw !== 'function') return null;
+  try {
+    const rows = await prisma.$queryRaw`SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+      COUNT(DISTINCT session_id)::int AS sessions,
+      COUNT(DISTINCT session_id) FILTER (WHERE payload->'consent'->>'marketing' = 'true')::int AS marketing_sessions,
+      COUNT(DISTINCT session_id) FILTER (WHERE (payload->'consent'->>'marketing') IS NOT NULL)::int AS consent_known_sessions
+      FROM "events"
+      WHERE "store_id" = ${storeId}::uuid AND "source" = ${PIXEL_SOURCE} AND "event_type" = 'PAGE_VIEW' AND "created_at" >= ${since}
+      GROUP BY 1 ORDER BY 1`;
+    return (rows || []).map((row) => ({ day: String(row.day), sessions: Number(row.sessions) || 0,
+      marketingSessions: Number(row.marketing_sessions) || 0, consentKnownSessions: Number(row.consent_known_sessions) || 0 }));
+  } catch {
+    return null;
+  }
+}
+
+/** ShopifyQL sessions per day (store total) from snapshot rows. */
+function shopifySessionsByDay(rows) {
+  if (!Array.isArray(rows)) return null;
+  const map = new Map();
+  for (const row of rows) {
+    if (row.dimension !== 'total') continue;
+    const day = isoDay(new Date(row.day).getTime());
+    map.set(day, (map.get(day) || 0) + (Number(row.sessions) || 0));
+  }
+  return map;
+}
+
+/** Pixel health for the status card and the pixel_tracking_gap detector. */
+async function loadPixelHealth(prisma, store, now = new Date(), { connection = undefined, snapshotRows = undefined } = {}) {
+  let row = connection;
+  if (row === undefined) {
+    row = modelReady(prisma, 'store_pixel_connections')
+      ? await prisma.store_pixel_connections.findUnique({ where: { store_id: store.id }, select: { status: true, last_event_at: true, enabled_at: true } }).catch(() => null)
+      : null;
+  }
+  if (!row || !row.last_event_at) return buildPixelHealth({ connection: row, now });
+  const since = new Date(dayMs(now) - HEALTH_DAYS * DAY);
+  const rows = snapshotRows !== undefined ? snapshotRows : await loadSnapshotRows(prisma, store.id, now).catch(() => null);
+  const pixelDays = await loadPixelSessionDays(prisma, store.id, since);
+  const shopifyDays = shopifySessionsByDay(rows);
+  if (shopifyDays) for (const day of [...shopifyDays.keys()]) if (day < isoDay(since.getTime())) shopifyDays.delete(day);
+  return buildPixelHealth({ connection: row, now, pixelDays, shopifyDays });
+}
+
+/** Status and title of the store's own discount codes (synced discount nodes), keyed by upper-cased code. */
+async function loadDiscountCodeStatus(prisma, storeId) {
+  const map = new Map();
+  if (!modelReady(prisma, 'commerce_resource_records')) return map;
+  const rows = await prisma.commerce_resource_records.findMany({
+    where: { store_id: storeId, resource_id: 'discount-nodes', active: true }, select: { payload: true }, take: 5000,
+  }).catch(() => []);
+  for (const row of rows) {
+    const discount = row?.payload?.discount;
+    const nodes = discount?.codes?.nodes;
+    if (!Array.isArray(nodes)) continue;
+    for (const node of nodes) {
+      if (typeof node?.code === 'string' && node.code) {
+        map.set(node.code.toUpperCase(), { status: typeof discount.status === 'string' ? discount.status : null, title: typeof discount.title === 'string' ? discount.title.slice(0, 120) : null });
+      }
+    }
+  }
+  return map;
 }
 
 // ---------------------------------------------------------------------------
@@ -573,12 +817,15 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
   const evidence = { aov, snapshots: null, pixel: null, trafficQuality: null, baselines: null, weeklyTrend: null };
   // Inputs for the per-detector data contracts (leakProgram/detectorContracts).
   const facts = { funnel_snapshots_ok: false, funnel_baseline_available: false, device_split_available: false, pixel_live: false,
-    stock_state_known: Boolean(outOfStockVariantIds) };
+    stock_state_known: Boolean(outOfStockVariantIds), pixel_installed: false, pixel_baseline_available: false, product_view_events_available: false };
   const samples = {};
+  const cleared = [];
+  let snapshotRows;
 
   // ShopifyQL sessions
   if (isFresh(domainByKey.get('analytics.reports'), now, SNAPSHOT_SYNC_MAX_AGE_MS)) {
     const rows = await loadSnapshotRows(prisma, store.id, now);
+    snapshotRows = rows;
     const quality = rows ? buildTrafficQualityEvidence(rows) : null;
     const snap = rows ? buildSnapshotEvidence(rows, now, { exclusions: quality?.exclusions || [], nonBuying: quality?.nonBuying || new Set() }) : { status: 'unavailable' };
     evidence.snapshots = { status: snap.status, window: snap.window || null, current: snap.current || null, baseline: snap.baseline || null,
@@ -624,14 +871,54 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
 
   // Web Pixel
   const pixel = await loadPixelEvidence(prisma, store.id, now);
-  evidence.pixel = { status: pixel.status, window: pixel.window || null, checkoutsObserved: pixel.checkoutsObserved ?? null, steps: pixel.steps || null };
+  evidence.pixel = { status: pixel.status, window: pixel.window || null, checkoutsObserved: pixel.checkoutsObserved ?? null, steps: pixel.steps || null,
+    stepFunnel: pixel.stepFunnel || null, previousStepFunnel: pixel.previousStepFunnel || null, health: null };
+  // Pixel health (Phase 5): coverage against Shopify sessions, consent, silence.
+  if (pixel.status !== 'unavailable') {
+    try {
+      // Reuses the snapshot rows when the ShopifyQL block read them; otherwise reads the day totals itself.
+      const health = await loadPixelHealth(prisma, store, now, { connection: pixel.connection, snapshotRows });
+      evidence.pixel.health = health;
+      facts.pixel_installed = !['not_installed', 'failed'].includes(health.status);
+      const gap = detectPixelTrackingGap({ scope, health, observedAt });
+      if (gap) push(gap);
+      else if (['healthy', 'healthy_coverage_unmeasured'].includes(health.status)) cleared.push(FUNNEL_TYPES.PIXEL_TRACKING_GAP);
+    } catch (error) {
+      diagnostics.push({ storeId: store.id, status: 'pixel_health_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
+    }
+  }
   if (pixel.status === 'ok') {
     facts.pixel_live = true;
+    facts.pixel_baseline_available = Boolean(pixel.previousStepFunnel);
     samples.pixel_checkouts = Number.isFinite(pixel.checkoutsObserved) ? pixel.checkoutsObserved : 0;
     samples.pixel_searches = Number.isFinite(pixel.searches?.total) ? pixel.searches.total : 0;
+    samples.pixel_checkouts_previous = pixel.previousStepFunnel ? pixel.previousStepFunnel.started : 0;
+    samples.pixel_mobile_checkouts = pixel.stepFunnelByDevice?.mobile.started ?? 0;
+    samples.pixel_desktop_checkouts = pixel.stepFunnelByDevice?.desktop.started ?? 0;
+    samples.pixel_mobile_orders_with_method = pixel.paymentMethodsByDevice?.mobile.orders ?? 0;
+    samples.pixel_desktop_orders_with_method = pixel.paymentMethodsByDevice?.desktop.orders ?? 0;
     if (pixel.shipping) push(detectShippingCostShock({ scope, ...pixel.shipping, window: pixel.window, aov, observedAt }));
     push(detectCheckoutErrors({ scope, checkouts: pixel.checkouts, topAlerts: pixel.topAlerts, topExtensionErrors: pixel.topExtensionErrors, window: pixel.window, aov, observedAt }));
     push(detectZeroResultSearches({ scope, searches: pixel.searches, visitors: pixel.visitors, topQueries: pixel.topZeroResultQueries, window: pixel.window, aov, observedAt }));
+    // Phase 5 checkout "why" detectors.
+    if (pixel.previousStepFunnel) {
+      push(detectCheckoutStepDropoff({ scope, current: pixel.stepFunnel, previous: pixel.previousStepFunnel, window: pixel.window, previousWindow: pixel.previousWindow, observedAt }));
+    }
+    push(detectCheckoutDeviceFriction({ scope, byDevice: pixel.stepFunnelByDevice, window: pixel.window, observedAt }));
+    push(detectPaymentMethodDeviceGap({ scope, methods: pixel.paymentMethodsByDevice, window: pixel.window, observedAt }));
+    push(detectRecurringCheckoutErrors({ scope, storeErrors: pixel.storeErrors, window: pixel.window, observedAt }));
+    if (pixel.discountRejections?.codes?.length) {
+      const codeStatus = await loadDiscountCodeStatus(prisma, store.id);
+      push(detectDiscountCodeRejected({ scope, rejections: pixel.discountRejections, codeStatus, window: pixel.window, observedAt }));
+    }
+    const products = await loadProductEvidence(prisma, store.id, now).catch(() => ({ status: 'failed' }));
+    if (products.status === 'ok') {
+      facts.product_view_events_available = products.viewEvents > 0;
+      samples.pixel_product_view_events = products.viewEvents;
+      samples.pixel_cart_adds = products.cartAdds;
+      push(detectProductViewToCartGap({ scope, products: products.products, window: pixel.window, observedAt }));
+      push(detectCartRemovals({ scope, products: products.products, window: pixel.window, observedAt }));
+    } else diagnostics.push({ storeId: store.id, status: `pixel_products_${products.status}` });
   } else if (['silent', 'too_many_events'].includes(pixel.status)) diagnostics.push({ storeId: store.id, status: `pixel_${pixel.status}` });
 
   // Payment attempts (Admin) plus the pixel payment step when available
@@ -652,7 +939,7 @@ async function evaluateFunnelFindings(prisma, { store, scope, now = new Date(), 
     }
   }
 
-  return { findings, diagnostics, evidence, contract: { facts, samples } };
+  return { findings, diagnostics, evidence, cleared, contract: { facts, samples } };
 }
 
 /**
@@ -697,6 +984,12 @@ module.exports = {
   buildPixelEvidence,
   concentrationFor,
   loadPixelEvidence,
+  buildProductEvidence,
+  loadProductEvidence,
+  loadPixelSessionDays,
+  loadPixelHealth,
+  loadDiscountCodeStatus,
+  shopifySessionsByDay,
   loadAverageOrderValue,
   loadPaymentEvidence,
   loadOutOfStockCheckouts,

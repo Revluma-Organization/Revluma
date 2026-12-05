@@ -1,5 +1,5 @@
 import { register } from '@shopify/web-pixels-extension';
-import { SUBSCRIBED_EVENTS, toCollectEvent, createBatcher, consentFlags, newSessionId } from './collector.js';
+import { SUBSCRIBED_EVENTS, toCollectEvent, createBatcher, consentFlags, newSessionId, checkoutTokenOf } from './collector.js';
 
 const SESSION_KEY = 'revluma_sid';
 const SESSION_TOUCH_KEY = 'revluma_sid_at';
@@ -41,9 +41,12 @@ register(({ analytics, browser, settings, init, customerPrivacy }) => {
     cancel: (id) => clearTimeout(id),
   });
 
+  // Checkout open on this page; alerts and extension errors arrive without it.
+  let checkoutToken = null;
   for (const name of SUBSCRIBED_EVENTS) {
     analytics.subscribe(name, async (event) => {
-      batcher.push(toCollectEvent(event, { sessionId: await currentSession(), consent }));
+      checkoutToken = checkoutTokenOf(event) || checkoutToken;
+      batcher.push(toCollectEvent(event, { sessionId: await currentSession(), consent, checkoutToken }));
     });
   }
 });

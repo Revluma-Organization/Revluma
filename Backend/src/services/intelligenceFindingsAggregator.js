@@ -1053,6 +1053,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       });
       storeCandidates.push(...funnel.findings);
       funnelDiagnostics.push(...funnel.diagnostics);
+      for (const type of funnel.cleared || []) markCleared(store.id, type);
       if (funnel.contract) {
         Object.assign(contractContext.facts, funnel.contract.facts);
         Object.assign(contractContext.samples, funnel.contract.samples);

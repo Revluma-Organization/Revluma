@@ -11,10 +11,34 @@
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
 const { resolveStoreId } = require('./eventController');
-const { MAX_EVENTS_PER_BATCH, normalizePixelEvent } = require('../services/pixelEventNormalizer');
+const { MAX_EVENTS_PER_BATCH, normalizePixelEvent, needsDiscountCodes, discountCodeMap } = require('../services/pixelEventNormalizer');
 
 const MAX_BODY_BYTES = 64 * 1024;
 const LAST_EVENT_TOUCH_MS = 5 * 60000;
+const DISCOUNT_CODE_TTL_MS = 10 * 60000;
+const discountCodeCache = new Map();
+
+/**
+ * The store's own discount codes, read only when a batch carries a discount
+ * alert and cached for ten minutes. A failure returns null, so the rejected
+ * code is simply not recorded.
+ */
+async function storeDiscountCodes(db, storeId, at) {
+  const cached = discountCodeCache.get(storeId);
+  if (cached && at.getTime() - cached.at < DISCOUNT_CODE_TTL_MS) return cached.codes;
+  if (!db.commerce_resource_records?.findMany) return null;
+  try {
+    const rows = await db.commerce_resource_records.findMany({
+      where: { store_id: storeId, resource_id: 'discount-nodes', active: true }, select: { payload: true }, take: 5000,
+    });
+    const codes = discountCodeMap(rows.map((row) => row.payload));
+    discountCodeCache.set(storeId, { at: at.getTime(), codes });
+    if (discountCodeCache.size > 500) discountCodeCache.delete(discountCodeCache.keys().next().value);
+    return codes;
+  } catch {
+    return null;
+  }
+}
 
 function parseBody(body) {
   if (body && typeof body === 'object' && !Buffer.isBuffer(body)) return body;
@@ -49,8 +73,9 @@ function makeCollect({ db = prisma, now = () => new Date() } = {}) {
       const at = now();
       const seen = new Set();
       const records = [];
+      const discountCodes = needsDiscountCodes(body.events) ? await storeDiscountCodes(db, store.id, at) : null;
       for (const raw of body.events) {
-        const record = normalizePixelEvent(store.id, raw, { now: at });
+        const record = normalizePixelEvent(store.id, raw, { now: at, discountCodes });
         if (!record || seen.has(record.source_event_id)) continue;
         seen.add(record.source_event_id);
         records.push(record);
@@ -74,4 +99,4 @@ function makeCollect({ db = prisma, now = () => new Date() } = {}) {
   };
 }
 
-module.exports = { makeCollect, collect: makeCollect(), parseBody, MAX_BODY_BYTES };
+module.exports = { makeCollect, collect: makeCollect(), parseBody, MAX_BODY_BYTES, storeDiscountCodes, _discountCodeCache: discountCodeCache };

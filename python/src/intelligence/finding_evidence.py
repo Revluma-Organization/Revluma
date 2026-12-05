@@ -116,12 +116,26 @@ _SCALAR_KEYS = {
     "lapsingRecordedSpend", "medianGapDays", "longestLapseDays", "latestCohortStart", "latestCohortEnd", "latestCohortBuyers",
     "latestCohortRepeaters", "priorCohortStart", "priorCohortBuyers", "priorCohortRepeaters", "latestRepeatRatePct", "priorRepeatRatePct",
     "repeatWindowDays",
+    # Phase 5 pixel checkout detectors (Backend/src/services/funnelFindingContract.js EVIDENCE_KEYS).
+    "stepFrom", "stepTo", "currentReached", "currentContinued", "previousReached", "previousContinued", "currentRatePct",
+    "productId", "productTitle", "productViewers", "productAdders", "restViewers", "restAdders", "productAddRatePct", "restAddRatePct",
+    "productAdds", "productRemovals", "restAdds", "restRemovals", "productRemovalRatePct", "restRemovalRatePct", "flaggedProductsCount",
+    "testDevice", "referenceDevice", "testCheckouts", "testCompleted", "referenceCheckouts", "referenceCompleted", "testRatePct",
+    "referenceRatePct", "widestGapStep", "paymentMethodType", "testDeviceOrders", "testDeviceWithMethod", "referenceDeviceOrders",
+    "referenceDeviceWithMethod", "testSharePct", "referenceSharePct",
+    "discountRejectedCheckouts", "rejectedCodesCount", "topRejectedCode", "topRejectedCodeCheckouts", "topRejectedCodeCompleted",
+    "topRejectedCodeStatus", "unknownCodeCheckouts",
+    "errorCheckoutsCount", "recurringErrorsCount", "topAlertType", "topAlertMessage", "topAlertCheckouts", "topAlertCompleted",
+    "trackingIssue", "enabledAt", "lastEventAt", "hoursSinceLastEvent", "coverageRatioPct", "pixelSessions", "shopifyqlSessions",
+    "coverageDays", "marketingConsentSharePct",
 }
 
 # Funnel stage drops compare session rates, not orders: attaching the period's
 # order rows as their evidence would misdescribe what was measured.
 # Wave B session-rate comparisons with a previous window are not order records either.
-_NO_ORDER_RECORD_TYPES = {"funnel_stage_rate_drop", "traffic_decline", "cart_to_checkout_drop", "store_conversion_low"}
+# Phase 5: checkout step continuation against the previous window is a checkout rate, not orders.
+_NO_ORDER_RECORD_TYPES = {"funnel_stage_rate_drop", "traffic_decline", "cart_to_checkout_drop", "store_conversion_low",
+                          "checkout_step_dropoff"}
 
 _POINT_OBSERVATION_TYPES = {
     "integration_failure",
@@ -166,6 +180,14 @@ _POINT_OBSERVATION_TYPES = {
     "one_and_done_rate",
     "repeat_buyers_lapsing",
     "cohort_repeat_decline",
+    # Phase 5 pixel detectors measured over one window (or a current state).
+    "product_view_to_cart_gap",
+    "cart_removal_concentration",
+    "checkout_device_friction",
+    "payment_method_device_gap",
+    "discount_code_rejected",
+    "checkout_error_recurring",
+    "pixel_tracking_gap",
 }
 
 
