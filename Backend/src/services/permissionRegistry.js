@@ -172,7 +172,20 @@ const CAPABILITIES = Object.freeze([
   },
   {
     id: 'metaobjects', label: 'Custom data (metaobjects)', materiality: MATERIALITY.EXTENDED,
-    availability: AVAILABILITY.REQUESTABLE, scopes: ['read_metaobjects', 'read_metaobject_definitions'],
+    // The definitions list is readable, but entries are not: Shopify's
+    // `metaobjects` connection requires a `type` argument, so it can only be
+    // paged one definition at a time. The catalog describes one query per
+    // resource, which cannot express that, so the domain failed on every store
+    // on every pass with "Field 'metaobjects' is missing required arguments:
+    // type" — a permanent red mark that no reconnect could clear.
+    //
+    // Marked unsupported rather than deleted so the ledger reports why there is
+    // no data instead of silently omitting the domain. Reading entries becomes
+    // possible once a per-definition fetch exists; that is a feature to build,
+    // not a permission to request.
+    availability: AVAILABILITY.UNSUPPORTED,
+    unavailableReason: "Shopify lists metaobject entries only per definition type, which Revluma does not page yet. Definitions are read; entries are not.",
+    scopes: ['read_metaobjects', 'read_metaobject_definitions'],
     domains: ['metaobjects', 'metaobject-definitions'],
     explanation: 'Metaobjects hold custom store data some apps and themes rely on.',
   },
