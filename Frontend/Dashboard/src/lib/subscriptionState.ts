@@ -16,7 +16,7 @@
  * already owns it, and two constants that must agree are one constant too many.
  */
 
-export type SubscriptionStatus = "active" | "trialing" | "expired" | "cancelled";
+export type SubscriptionStatus = "active" | "trialing" | "past_due" | "expired" | "cancelled";
 
 export interface SubscriptionSnapshot {
   status: SubscriptionStatus;
@@ -67,7 +67,8 @@ export function snapshotFromSubscription(raw: {
 } | null | undefined): SubscriptionSnapshot | null {
   if (!raw) return null;
   const status = String(raw.status ?? "").toLowerCase();
-  if (status !== "active" && status !== "trialing" && status !== "expired" && status !== "cancelled") {
+  const known = new Set(["active", "trialing", "past_due", "expired", "cancelled"]);
+  if (!known.has(status)) {
     return null;
   }
   const readOnly = typeof raw.read_only === "boolean" ? raw.read_only : status === "expired" || status === "cancelled";
@@ -83,6 +84,10 @@ export function snapshotFromSubscription(raw: {
 export function bannerToneFor(snapshot: SubscriptionSnapshot | null | undefined): BannerTone {
   if (!snapshot) return "none";
   if (snapshot.read_only) return "blocked";
+  // A failed payment is urgent the moment it happens, even though the workspace
+  // still works: the merchant has a few days to fix a card before losing
+  // access, and nobody reads an email about it.
+  if (snapshot.status === "past_due") return "warning";
   if (snapshot.status !== "trialing") return "none";
   const days = snapshot.days_remaining;
   if (days == null) return "none";
@@ -111,6 +116,15 @@ export function bannerCopy(snapshot: SubscriptionSnapshot): {
         title: `${days} ${plural} left in your trial`,
         detail: "Everything works until then. Pick a plan when you are ready — nothing is charged automatically.",
         action: "Choose a plan",
+      };
+    }
+    case "past_due": {
+      const days = snapshot.days_remaining ?? 0;
+      const plural = days === 1 ? "day" : "days";
+      return {
+        title: "We could not charge your card",
+        detail: `Everything still works for ${days} ${plural}. Update your payment method to keep your workspace active.`,
+        action: "Update payment",
       };
     }
     case "cancelled":

@@ -108,3 +108,39 @@ describe("snapshotFromSubscription", () => {
     expect(snapshotFromSubscription({ status: "trialing" })?.read_only).toBe(false);
   });
 });
+
+describe("past_due", () => {
+  const pastDue: SubscriptionSnapshot = {
+    status: "past_due",
+    read_only: false,
+    days_remaining: 2,
+    trial_ends_at: null,
+    plan: "starter",
+  };
+
+  it("is urgent even though the workspace still works", () => {
+    // Access is fine for a few days, but a card problem is the most
+    // time-sensitive thing on the page. Nobody reads the email.
+    expect(bannerToneFor(pastDue)).toBe("warning");
+  });
+
+  it("says what still works and what to do", () => {
+    const copy = bannerCopy(pastDue);
+    expect(copy.title).toMatch(/could not charge/i);
+    expect(copy.detail).toMatch(/still works/i);
+    expect(copy.action).toBe("Update payment");
+  });
+
+  it("uses the singular for one day of grace", () => {
+    expect(bannerCopy({ ...pastDue, days_remaining: 1 }).detail).toContain("1 day.");
+  });
+
+  it("survives a missing grace count without saying 'null days'", () => {
+    const copy = bannerCopy({ ...pastDue, days_remaining: null });
+    expect(copy.detail).not.toMatch(/null/);
+  });
+
+  it("becomes a block once read_only, not a warning", () => {
+    expect(bannerToneFor({ ...pastDue, read_only: true, days_remaining: 0 })).toBe("blocked");
+  });
+});
