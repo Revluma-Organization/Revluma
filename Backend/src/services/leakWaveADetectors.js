@@ -127,13 +127,38 @@ const productHandleOf = (path) => {
   return match ? match[1] : null;
 };
 
+// Storefront paths Shopify always serves; a redirect from them never fires.
+const SYSTEM_PATHS = ['/', '/collections', '/collections/all', '/search', '/cart', '/account'];
+
+/**
+ * Paths that resolve on the storefront today, besides active product pages:
+ * system pages, collections, published pages, blogs and published articles.
+ * Shopify applies a URL redirect only when its path does not resolve, so a
+ * redirect from (or through) one of these paths never fires.
+ */
+function liveContentPaths({ collections = [], pages = [], blogs = [] } = {}) {
+  const paths = new Set(SYSTEM_PATHS);
+  const handle = (value) => (typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : null);
+  for (const c of collections || []) if (handle(c?.handle)) paths.add(`/collections/${handle(c.handle)}`);
+  for (const p of pages || []) if (handle(p?.handle) && p.isPublished !== false) paths.add(`/pages/${handle(p.handle)}`);
+  for (const b of blogs || []) {
+    const blog = handle(b?.handle);
+    if (!blog) continue;
+    paths.add(`/blogs/${blog}`);
+    const nodes = Array.isArray(b?.articles?.nodes) ? b.articles.nodes : Array.isArray(b?.articles) ? b.articles : [];
+    for (const a of nodes) if (handle(a?.handle) && a.publishedAt) paths.add(`/blogs/${blog}/${handle(a.handle)}`);
+  }
+  return paths;
+}
+
 /**
  * Follow each URL redirect through the store's other redirects (Shopify
- * applies them one hop per request) and classify where it ends.
+ * applies them one hop per request) and classify where it ends. Hops stop at
+ * any path that resolves (active product page or `livePaths`).
  * @param {Array<{path, target}>} redirects
- * @param {{ activeHandles: Set<string>, knownHandles: Map<string,string>, storeHosts: string[] }} catalog
+ * @param {{ activeHandles: Set<string>, knownHandles: Map<string,string>, storeHosts: string[], livePaths?: Set<string> }} catalog
  */
-function analyzeRedirects(redirects, { activeHandles, knownHandles = new Map(), storeHosts = [] }) {
+function analyzeRedirects(redirects, { activeHandles, knownHandles = new Map(), storeHosts = [], livePaths = new Set(SYSTEM_PATHS) }) {
   const byPath = new Map();
   for (const redirect of redirects || []) {
     const from = normalizePath(redirect?.path, storeHosts);
@@ -146,6 +171,7 @@ function analyzeRedirects(redirects, { activeHandles, knownHandles = new Map(), 
   // Shopify applies a redirect only when its path does not resolve, so a
   // redirect from (or through) a live product page never fires.
   const live = (path) => {
+    if (livePaths.has(path)) return true;
     const handle = productHandleOf(path);
     return Boolean(handle && activeHandles.has(handle));
   };
@@ -721,7 +747,7 @@ function detectBrokenInternalLinks({ scope, evidence, observedAt }) {
   if (e.contentLinksToUnavailableCount) parts.push(`${plural(e.contentLinksToUnavailableCount, 'link', 'links')} in store pages or blog articles point to products that are not for sale`);
   const item = buildFinding(LEAK_TYPES.BROKEN_LINKS, scope, broken >= 50 ? 'medium' : 'low',
     `${plural(broken, 'redirect or link sends', 'redirects and links send')} visitors to pages that cannot sell`,
-    `Of ${fmtInt(e.redirectsCount)} URL redirects, ${parts.join('; ')}.${e.redirectChainsCount ? ` ${plural(e.redirectChainsCount, 'redirect needs', 'redirects need')} more than one hop to settle, which slows the visit.` : ''} Only redirects and store content are checked, not theme menus or other websites.`,
+    `Of ${fmtInt(e.redirectsCount)} URL redirects that can take effect (a redirect from a page that exists never does), ${parts.join('; ')}.${e.redirectChainsCount ? ` ${plural(e.redirectChainsCount, 'redirect needs', 'redirects need')} more than one hop to settle, which slows the visit.` : ''} Only redirects and store content are checked, not theme menus or other websites.`,
     base(scope, 'content.redirects', { ...e, observed_at: observedAt }),
     { label: 'Fix redirects and links', route: '/dashboard/rev-intell',
       guidance: 'In Shopify Admin (Online Store > Navigation > URL Redirects), point these redirects at products that are for sale, remove loops, and update store pages or articles that link to removed products.',
@@ -813,6 +839,7 @@ module.exports = {
   businessDaysBetween,
   normalizePath,
   productHandleOf,
+  liveContentPaths,
   analyzeRedirects,
   analyzeContentLinks,
   analyzeCheckoutRecovery,

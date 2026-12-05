@@ -222,8 +222,8 @@ const CONTRACTS = Object.freeze({
     minSample: [min('landing_days', LEAK_RULES.landing.minDaysCovered, 'reported days of landing-page sessions')],
   },
   [LEAK_TYPES.BROKEN_LINKS]: {
-    description: 'URL redirects (followed hop by hop) and store content links that end on a product not for sale, and redirect loops.',
-    resources: [res('content.redirects', 48), res('products', 48), res('content.pages', 48), res('content.blogs', 48)],
+    description: 'URL redirects (followed hop by hop, stopping at pages that resolve) and store content links that end on a product not for sale, and redirect loops.',
+    resources: [res('content.redirects', 48), res('products', 48), res('content.pages', 48), res('content.blogs', 48), res('collections', 48)],
     requires: ['sync_verified', 'redirects_read'],
     minSample: [],
   },

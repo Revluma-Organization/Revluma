@@ -1,6 +1,6 @@
 # Revenue-Leak Program: Phased Build Plan and Final Acceptance Guarantee
 
-**Status:** Plan approved for phase-by-phase execution (2026-12-04). No phase has started.
+**Status:** Plan approved for phase-by-phase execution (2026-12-04). Phases 0–3 complete (reports in `implementation/LEAK-PHASE-{0,1,2,3}-REPORT.md`).
 **Owner:** Splendor Benjamin (product); build by agent sessions, one phase at a time.
 **Baseline evidence:** deep review of 2026-12-04 against the Casa Carlini pilot (`a251e17b`), read-only.
 

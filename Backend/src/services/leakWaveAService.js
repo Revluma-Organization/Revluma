@@ -223,18 +223,20 @@ async function evaluateWaveAFindings(prisma, { store, scope, now = new Date(), d
 
   // ---------------------------------------------------------------- 6. redirects and content links
   await run('broken_links', async () => {
-    if (!allowed('content.redirects', 'products', 'content.pages', 'content.blogs')) return;
+    if (!allowed('content.redirects', 'products', 'content.pages', 'content.blogs', 'collections')) return;
     const redirectState = await loadRedirects();
     if (!redirectState) return;
     const { activeHandles, knownHandles } = await loadCatalog();
     const hosts = await storeHosts();
-    const redirectEvidence = d.analyzeRedirects(redirectState.rows, { activeHandles, knownHandles, storeHosts: hosts });
     const pages = await resourcePayloads(prisma, store.id, 'content.pages', 500) || [];
     const blogs = await resourcePayloads(prisma, store.id, 'content.blogs', 100) || [];
+    const collections = await resourcePayloads(prisma, store.id, 'collections', 5000) || [];
+    const livePaths = d.liveContentPaths({ collections, pages, blogs });
+    const redirectEvidence = d.analyzeRedirects(redirectState.rows, { activeHandles, knownHandles, storeHosts: hosts, livePaths });
     const contentEvidence = d.analyzeContentLinks(pages, blogs, { activeHandles, redirectPaths: redirectState.exactPaths, storeHosts: hosts });
     facts.redirects_read = true;
     const present = emit(d.detectBrokenInternalLinks({ scope, evidence: { ...redirectEvidence, ...contentEvidence }, observedAt }));
-    settle(LEAK_TYPES.BROKEN_LINKS, present, ['content.redirects', 'products', 'content.pages', 'content.blogs']);
+    settle(LEAK_TYPES.BROKEN_LINKS, present, ['content.redirects', 'products', 'content.pages', 'content.blogs', 'collections']);
   });
 
   // ---------------------------------------------------------------- 7. late fulfilment against the promise

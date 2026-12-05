@@ -254,6 +254,34 @@ test('redirects: chains are followed, loops counted, redirects from live product
   assert.equal(d.detectBrokenInternalLinks({ scope, evidence, observedAt }), null, 'content link count is required');
 });
 
+test('redirects: hops stop at pages that resolve (homepage, published articles, pages, collections)', () => {
+  const livePaths = d.liveContentPaths({
+    collections: [{ handle: 'Ebooks' }],
+    pages: [{ handle: 'about', isPublished: true }, { handle: 'hidden', isPublished: false }],
+    blogs: [{ handle: 'blog', articles: { nodes: [{ handle: 'live-post', publishedAt: '2026-01-01T00:00:00Z' }, { handle: 'draft-post', publishedAt: null }] } }],
+  });
+  for (const path of ['/', '/collections/ebooks', '/pages/about', '/blogs/blog', '/blogs/blog/live-post']) assert.ok(livePaths.has(path), path);
+  for (const path of ['/pages/hidden', '/blogs/blog/draft-post']) assert.ok(!livePaths.has(path), path);
+  const redirects = [
+    { path: '/old-post', target: '/blogs/blog/live-post' },           // ends on a live article: one hop, not broken
+    { path: '/blogs/blog/live-post', target: '/' },                   // never fires: the article resolves
+    { path: '/', target: '/products/draft-book' },                    // never fires: homepage
+    { path: '/old-page', target: '/pages/hidden' },                   // hidden page does not resolve: followed
+    { path: '/pages/hidden', target: '/products/draft-book' },
+    { path: '/old-collection', target: '/collections/ebooks' },
+    { path: '/collections/ebooks', target: '/products/draft-book' },  // never fires
+  ];
+  const evidence = d.analyzeRedirects(redirects, { activeHandles: new Set(), knownHandles: new Map([['draft-book', 'draft']]), storeHosts: [], livePaths });
+  assert.equal(evidence.redirectsCount, 4, 'redirects from live paths are not considered');
+  assert.equal(evidence.redirectsToUnavailableCount, 2, '/old-page (two hops) and /pages/hidden');
+  assert.equal(evidence.redirectChainsCount, 1, 'only the hop through the unpublished page is a chain');
+  assert.equal(evidence.redirectLoopsCount, 0);
+  // Without content paths the same data overstates chains and broken redirects.
+  const naive = d.analyzeRedirects(redirects, { activeHandles: new Set(), knownHandles: new Map(), storeHosts: [], livePaths: new Set() });
+  assert.ok(naive.redirectChainsCount > evidence.redirectChainsCount);
+  assert.ok(naive.redirectsToUnavailableCount > evidence.redirectsToUnavailableCount);
+});
+
 // ---------------------------------------------------------------- 7. fulfilment
 test('late fulfilment against the policy promise, in business days', () => {
   const orders = [];
