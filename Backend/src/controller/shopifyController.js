@@ -3,6 +3,7 @@ const {
   isValidShopDomain,
   generateState,
   buildInstallUrl,
+  requestedScopes,
   verifyHmac,
   getStateContext,
   isStateAccepted,
@@ -439,6 +440,34 @@ exports.shopifyCallback = async (req, res, next) => {
     const { accessToken, grantedScopes, expiresIn, refreshToken, refreshTokenExpiresIn } = await exchangeAccessToken(normalizedShop, code);
     logger.info('shopify_oauth_scopes_granted', { shop_domain: normalizedShop, granted_scope_count: grantedScopes.split(',').filter(Boolean).length });
     logStage('completed', { access_token_received: Boolean(accessToken) });
+
+    // Shopify grants the intersection of what the app version declares and what
+    // the authorize URL asked for, and it reports the result without complaint.
+    // Nothing compared the two, so a store could reconnect into a narrower grant
+    // than requested and every screen would report success: the grant was simply
+    // read-only, the pixel could never be installed, and no log said why. Compare
+    // them here, record the delta on the store, and say it out loud.
+    const grantedSet = new Set(String(grantedScopes || '').split(',').map(scope => scope.trim()).filter(Boolean));
+    const { scope: askedScope } = requestedScopes({ shop: normalizedShop, scopePlan });
+    const askedScopes = String(askedScope || '').split(',').map(scope => scope.trim()).filter(Boolean);
+    const ungrantedScopes = askedScopes.filter(scope => !grantedSet.has(scope));
+    const grantedButNotAsked = [...grantedSet].filter(scope => !askedScopes.includes(scope));
+    if (ungrantedScopes.length) {
+      logger.warn('shopify_oauth_scopes_shortfall', {
+        shop_domain: normalizedShop,
+        ungranted_scopes: ungrantedScopes,
+        // The usual causes, named so an operator does not have to guess: the app
+        // version does not declare the scope, or the running build predates the
+        // env var that asks for it.
+        hint: 'Approve the scopes on this store\'s app version and redeploy the backend that requests them.',
+      });
+    }
+    if (grantedButNotAsked.length) {
+      // A grant wider than the current request is a stale grant, not an error:
+      // the merchant approved scopes the requests no longer ask for. Record it so
+      // "why does this store have write_discounts" has an answer.
+      logger.info('shopify_oauth_scopes_stale', { shop_domain: normalizedShop, granted_but_not_asked: grantedButNotAsked });
+    }
 
 
     // Create or update connected store
