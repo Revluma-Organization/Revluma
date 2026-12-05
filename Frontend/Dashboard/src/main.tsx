@@ -8,6 +8,11 @@ import App from "./App";
 import { useThemeStore } from "./store/themeStore";
 import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { initSentry } from "./lib/monitoring/sentry";
+
+// Fire-and-forget: reporting must never delay the first paint. With no DSN
+// configured this resolves immediately and costs nothing.
+void initSentry();
 
 /**
  * Zustand is the single source of truth for the dashboard theme.

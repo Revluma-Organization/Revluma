@@ -1,6 +1,12 @@
 const dotenv = require('dotenv');
 dotenv.config();
 
+// Sentry is initialised before every other module so that a failure during
+// boot (Prisma connect, Redis, a bad require) is reported. It is inert when
+// SENTRY_DSN is unset, so local runs and CI are unaffected.
+const { initSentry, captureError } = require('./src/configs/sentry');
+initSentry();
+
 const logger = require('./src/utils/logger');
 const { connectDB, disconnectDB } = require('./src/configs/database');
 const { connectRedis, disconnectRedis } = require('./src/configs/redis');
@@ -102,10 +108,12 @@ process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
 process.on('uncaughtException', (error) => {
   logger.error('uncaught_exception', { error_type: error.code || error.name || 'uncaught_error' });
+  captureError(error, { handler: 'uncaughtException' });
   void gracefulShutdown('uncaughtException', 1);
 });
 process.on('unhandledRejection', (error) => {
   logger.error('unhandled_rejection', { error_type: error?.code || error?.name || 'unhandled_rejection' });
+  captureError(error, { handler: 'unhandledRejection' });
   void gracefulShutdown('unhandledRejection', 1);
 });
 

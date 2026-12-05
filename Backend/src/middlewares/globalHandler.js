@@ -1,5 +1,6 @@
 const logger = require('../utils/logger');
 const { isProductionLikeEnvironment } = require('../utils/cookieOptions');
+const { captureError } = require('../configs/sentry');
 
 module.exports = (err, req, res, next) => {
   // Render and Vercel count as production even when NODE_ENV is unset: a
@@ -11,6 +12,20 @@ module.exports = (err, req, res, next) => {
   });
   // Detail exposure is a local debugging switch only; it is ignored in production.
   const exposeErrorDetails = !isProd && process.env.EXPOSE_ERROR_DETAILS === 'true';
+
+  // Send the real error to Sentry before it is flattened into a status code
+  // below. The report carries the same request_id the client received, so an
+  // incident in Sentry can be joined to the exact response that produced it.
+  // Expected user mistakes (validation, auth) are not incidents, so only
+  // genuine server faults are reported.
+  if (!err.status || err.status >= 500) {
+    captureError(err, {
+      request_id: req.requestId,
+      method: req.method,
+      path: req.route?.path ? `${req.baseUrl}${req.route.path}` : req.path,
+      user_id: req.user?.id,
+    });
+  }
 
   // Keep provider payloads, connection strings, and other exception details out
   // of production logs while retaining stable diagnostic context.

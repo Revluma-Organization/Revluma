@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { captureBoundaryError } from "@/lib/monitoring/sentry";
 
 interface Props {
   children: ReactNode;
@@ -27,8 +28,12 @@ interface State {
  *
  * The stack stays visible on purpose. This boundary is the honest last resort
  * for an authenticated merchant: a styled apology with no detail would hide a
- * defect the merchant needs us to fix. A server-side error reporter can replace
- * the on-screen text once one exists; until then, the screen is the report.
+ * defect the merchant needs us to fix.
+ *
+ * It no longer relies on the merchant to report it. `componentDidCatch` sends
+ * the error, the component stack and the route to Sentry, so the three overview
+ * outages of December 2025 would have arrived as tickets with a component name
+ * attached instead of a customer saying the page went blank.
  */
 export class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
@@ -58,12 +63,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    this.setState({
-      detail: {
-        componentStack: errorInfo.componentStack?.trim() || "(no component stack)",
-        path: window.location.pathname + window.location.search,
-      },
-    });
+    const componentStack = errorInfo.componentStack?.trim() || "(no component stack)";
+    const path = window.location.pathname + window.location.search;
+    this.setState({ detail: { componentStack, path } });
+    // Never awaited: reporting must not hold up the recovery UI. The helper
+    // resolves to nothing when no DSN is configured.
+    void captureBoundaryError(error, componentStack, window.location.pathname);
   }
 
   render() {
