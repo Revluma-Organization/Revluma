@@ -52,7 +52,12 @@ function storeSyncEligibility(now = Date.now(), intervalMs = 15 * 60 * 1000) {
         // store has not already burned through its retry budget.
         status: 'syncing',
         updated_at: { lte: new Date(now - STALE_SYNC_MS) },
-        OR: [{ sync_attempt_count: null }, { sync_attempt_count: { lt: MAX_CONSECUTIVE_SYNC_ATTEMPTS } }],
+        // `sync_attempt_count` is `Int @default(0)` — required, never null. A
+        // `{ sync_attempt_count: null }` branch is not merely redundant: Prisma
+        // rejects `null` against a required column with
+        // PrismaClientValidationError, which invalidated the *whole* findMany
+        // and failed every store-sync pass. Never add one back.
+        sync_attempt_count: { lt: MAX_CONSECUTIVE_SYNC_ATTEMPTS },
       },
     ],
   };
