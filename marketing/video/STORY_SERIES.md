@@ -81,3 +81,34 @@ Only real events. Anything marked **[Splendor]** needs his facts first.
 3. Animatic: `python3 story.py videos/<file>.py` renders with placeholder cards where art is missing. Check the timing.
 4. Art: `--prompts` writes `out/<id>/prompts.md`. Generate each shot as `assets/<id>/img/<name>.png`.
 5. Render again: same command. `--sheet` makes a one-frame-per-second contact sheet for review.
+
+## Part 2 onward: cinematic renderer (`cine.py`)
+
+Episode 2, "I Built an AI That Investigates Why Customers Don't Buy" (`videos/s02_investigate.py`),
+uses a full-frame anime-documentary format instead of the Part 1 band layout. It has:
+- a moving camera with punch-ins;
+- transitions: flash, whip, glitch, fade, black;
+- animated titles synced to voice words, HUD tags, journey timeline and pulse rings;
+- short captions with a soft band behind them;
+- generated sound effects (no music, by Splendor's call), loudness normalised to -14 LUFS.
+
+Rules:
+- Product footage must be **real**. Screenshots go in `assets/s02/screens/<name>.png`:
+  `command_center`, `store_performance`, `evidence`, `rev_intelligence`, `next_steps`.
+  A missing one renders as a yellow "REAL SCREENSHOT NEEDED" card, never as invented UI.
+- Patterns are shown as *possible*, never as proven causes.
+
+Toolchain (all offline, nothing is persisted outside the repo):
+- **4K art:** `upscale.py` (Real-ESRGAN anime 4x, numpy) turns `img/*.png` into `img4k/` at about 30 s per picture.
+  The model fetch command is in its docstring.
+- **Word timing:** the Vosk small English model, stored as plain files (not LFS) in `wu-jeffery/BetterVue`:
+  1. List the files with `gh api "repos/wu-jeffery/BetterVue/git/trees/main?recursive=1"`.
+  2. Download every file under `server/models/vosk-model-small-en-us-0.15/` with
+     `gh api -H "Accept: application/vnd.github.raw" repos/wu-jeffery/BetterVue/contents/<path>`.
+  3. Save them to `/tmp/asr/vosk`, then run `pip install vosk`.
+  4. Write `assets/<ID>/words_asr.json` as `{wav: [[word, start, end], ...]}`.
+  The episode file holds the corrected words; the recogniser only supplies the timing.
+- **Render:**
+  - `cine.py <ep> --sheet` gives a contact sheet; `--preview t...` gives single frames.
+  - `--res 1080` makes a draft (about 6 min).
+  - `--res 2160` makes the 4K master plus a 1080p copy.
