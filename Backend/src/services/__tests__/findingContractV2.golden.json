@@ -3519,6 +3519,110 @@
    "expected": [
     "certainty_class_mismatch"
    ]
+  },
+  {
+   "name": "valid_wave_b_catalog_state",
+   "type": "price_anomaly",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "catalog_state",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 7,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [],
+    "verification_plan": {
+     "metric": "out_of_stock_tracked_variants",
+     "success_condition": "The condition is gone on the next check.",
+     "recheck": "every_sync",
+     "window_days": 30,
+     "measurement": null
+    }
+   },
+   "expected": []
+  },
+  {
+   "name": "wave_b_statistical_type_with_recorded_certainty",
+   "type": "traffic_decline",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "metric_change",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 7,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [],
+    "verification_plan": {
+     "metric": "out_of_stock_tracked_variants",
+     "success_condition": "The condition is gone on the next check.",
+     "recheck": "every_sync",
+     "window_days": 30,
+     "measurement": null
+    }
+   },
+   "expected": [
+    "certainty_class_mismatch"
+   ]
   }
  ],
  "money_at_risk": [

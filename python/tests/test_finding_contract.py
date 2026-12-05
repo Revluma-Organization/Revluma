@@ -97,8 +97,8 @@ def test_statistics_match_known_values():
 def test_every_node_detector_contract_validates_in_python(samples):
     assert samples["contract_version"] == fc.CONTRACT_VERSION
     types = {s["type"] for s in samples["samples"]}
-    assert types == set(fc.TYPE_CERTAINTY), "all 36 detector types are covered"
-    assert len(fc.TYPE_CERTAINTY) == 36
+    assert types == set(fc.TYPE_CERTAINTY), "all 48 detector types are covered"
+    assert len(fc.TYPE_CERTAINTY) == 48
     for sample in samples["samples"]:
         contract = sample["contract"]
         assert fc.validate_contract(contract, sample["type"]) == [], sample["name"]

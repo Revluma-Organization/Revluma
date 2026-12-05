@@ -96,11 +96,32 @@ _SCALAR_KEYS = {
     "variantsWithSalesCount", "unitsSold", "salesValue", "topVariantName", "topVariantUnits",
     "themeChangedAt", "themeName", "beforeStart", "afterEnd", "afterDays", "beforeDays",
     "beforeSessions", "beforeCompleted", "afterSessions", "afterCompleted", "beforeRatePct", "afterRatePct",
+    # Detector wave B (Backend/src/services/leakWaveBContract.js EVIDENCE_KEYS).
+    "daysCovered", "sessionBasis", "significant", "reviewLinePct", "rateLowPct", "rateHighPct",
+    "totalSessions", "nonBuyingSessions", "nonBuyingSharePct", "nonBuyingSegmentsCount", "nonBuyingSegments", "topSegment",
+    "topSegmentSessions", "topSegmentBounceRatePct", "botSuspected", "qualifiedSessions", "currentSessions", "previousSessions",
+    "currentDays", "previousDays", "currentDailySessions", "previousDailySessions", "dailyChangePct", "declineLowPct",
+    "declineHighPct", "rawCurrentSessions", "rawPreviousSessions", "currentCartSessions", "previousCartSessions", "topDecliningSource",
+    "topDecliningSourceCurrent", "topDecliningSourcePrevious", "topDecliningSourceSharePct", "segmentCartSessions", "segmentOrders", "restSessions",
+    "restCartSessions", "segmentCartRatePct", "restCartRatePct", "rateGapLowPct", "rateGapHighPct", "mobileCartSessions",
+    "mobileOrders", "desktopCartSessions", "desktopOrders", "mobileCartRatePct", "desktopCartRatePct", "cartSessions",
+    "checkoutSessions", "cartToCheckoutRatePct", "previousRatePct", "previousDenominator", "previousSuccesses", "completedSessions",
+    "conversionRatePct", "rawSessions", "contentSessions", "contentCartSessions", "contentOrders", "contentPathsCount",
+    "contentSharePct", "articlesWithTrafficCount", "articlesWithoutProductLinkCount", "sessionsWithoutProductLink", "topArticlePath", "topArticleSessions",
+    "topArticleLinksProduct", "thinDescriptionCount", "emptyDescriptionCount", "noMediaCount", "mediaKnown", "thinSharePct",
+    "thinPageLandingSessions", "productLandingSessions", "topThinProduct", "topThinProductSessions", "minDescriptionChars", "variantsCheckedCount",
+    "compareAtBelowPriceCount", "compareAtBelowPriceProductsCount", "priceOutliersCount", "topAnomalyProduct", "topAnomalyVariant", "topAnomalyPrice",
+    "topAnomalyCompareAt", "topAnomalyKind", "outlierRatio", "maturedBuyersCount", "oneOrderBuyersCount", "oneAndDoneRatePct",
+    "matureDays", "cohortStart", "cohortEnd", "repeatBuyersCount", "lapsingBuyersCount", "lapsingSharePct",
+    "lapsingRecordedSpend", "medianGapDays", "longestLapseDays", "latestCohortStart", "latestCohortEnd", "latestCohortBuyers",
+    "latestCohortRepeaters", "priorCohortStart", "priorCohortBuyers", "priorCohortRepeaters", "latestRepeatRatePct", "priorRepeatRatePct",
+    "repeatWindowDays",
 }
 
 # Funnel stage drops compare session rates, not orders: attaching the period's
 # order rows as their evidence would misdescribe what was measured.
-_NO_ORDER_RECORD_TYPES = {"funnel_stage_rate_drop"}
+# Wave B session-rate comparisons with a previous window are not order records either.
+_NO_ORDER_RECORD_TYPES = {"funnel_stage_rate_drop", "traffic_decline", "cart_to_checkout_drop", "store_conversion_low"}
 
 _POINT_OBSERVATION_TYPES = {
     "integration_failure",
@@ -135,6 +156,16 @@ _POINT_OBSERVATION_TYPES = {
     "refunds_concentrated_by_product",
     "demand_weighted_stockouts",
     "theme_change_conversion_drop",
+    # Detector wave B: windows, catalogue state and matured cohorts without a comparison period.
+    "non_buying_traffic",
+    "dead_end_traffic_source",
+    "device_conversion_gap",
+    "content_to_commerce_gap",
+    "product_page_content_gap",
+    "price_anomaly",
+    "one_and_done_rate",
+    "repeat_buyers_lapsing",
+    "cohort_repeat_decline",
 }
 
 

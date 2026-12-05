@@ -20,7 +20,7 @@
 
 const { TYPES } = require('../intelligenceFindingsEngine');
 const { FUNNEL_TYPES } = require('../funnelFindingContract');
-const { LEAK_TYPES, UNASSESSABLE_TYPES, RULES: LEAK_RULES } = require('../leakDetectorContract');
+const { LEAK_TYPES, UNASSESSABLE_TYPES, RULES: LEAK_RULES, WAVE_B_TYPES: B, WAVE_B_RULES: BR } = require('../leakDetectorContract');
 
 const STATES = Object.freeze({ DETECTED: 'detected', NOT_DETECTED: 'not_detected', CANNOT_ASSESS: 'cannot_assess' });
 const HOUR = 3600000;
@@ -257,6 +257,89 @@ const CONTRACTS = Object.freeze({
     requires: ['sync_verified', 'theme_comparison_possible'],
     minSample: [],
   },
+  // ---- Phase 4 detector wave B (leakWaveBDetectors) -----------------------
+  [B.NON_BUYING_TRAFFIC]: {
+    description: 'Sessions over 28 reported days from countries that never added to cart over 8 weeks, as a share of all sessions.',
+    resources: [res('analytics.reports', 48)],
+    requires: ['sync_verified', 'funnel_window_current', 'traffic_classified'],
+    minSample: [min('funnel_days_28d', BR.window.minDaysCovered, 'reported days of sessions in the last 28')],
+  },
+  [B.TRAFFIC_DECLINE]: {
+    description: 'Average daily qualified sessions, last 28 reported days against the 28 before, with the referrer source that fell most.',
+    resources: [res('analytics.reports', 48)],
+    requires: ['sync_verified', 'funnel_window_current'],
+    minSample: [min('previous_sessions_28d', BR.decline.minPreviousSessions, 'qualified sessions in the previous 28 days'),
+      min('decline_days_min', BR.decline.minDays, 'reported days in each 28-day window')],
+  },
+  [B.DEAD_END_SOURCE]: {
+    description: 'Referrer sources and non-content landing pages with at least 500 sessions whose add-to-cart rate is under a quarter of the rest of the store.',
+    resources: [res('analytics.reports', 48)],
+    requires: ['sync_verified', 'funnel_window_current'],
+    minSample: [min('funnel_days_28d', BR.window.minDaysCovered, 'reported days of sessions in the last 28')],
+  },
+  [B.DEVICE_GAP]: {
+    description: 'Mobile against desktop add-to-cart rate over 28 reported days.',
+    resources: [res('analytics.reports', 48)],
+    requires: ['sync_verified', 'funnel_window_current', 'device_split_consistent'],
+    minSample: [min('mobile_sessions_28d_b', BR.device.minMobileSessions, 'mobile sessions in 28 days'),
+      min('desktop_carts_28d', BR.device.minDesktopCarts, 'desktop cart sessions in 28 days')],
+  },
+  [B.CART_TO_CHECKOUT]: {
+    description: 'Share of cart sessions that reached checkout over 28 reported days on qualified sessions, against a 30% review line.',
+    resources: [res('analytics.reports', 48)],
+    requires: ['sync_verified', 'funnel_window_current'],
+    minSample: [min('cart_sessions_28d', BR.cartToCheckout.minCarts, 'cart sessions in 28 days'),
+      min('funnel_days_28d', BR.window.minDaysCovered, 'reported days of sessions in the last 28')],
+  },
+  [B.STORE_CONVERSION_LOW]: {
+    description: 'Share of qualified sessions that became orders over 28 reported days, against a 0.5% review line.',
+    resources: [res('analytics.reports', 48)],
+    requires: ['sync_verified', 'funnel_window_current'],
+    minSample: [min('qualified_sessions_28d_b', BR.storeConversion.minSessions, 'qualified sessions in 28 days'),
+      min('funnel_days_28d', BR.window.minDaysCovered, 'reported days of sessions in the last 28')],
+  },
+  [B.CONTENT_GAP]: {
+    description: 'Sessions landing on blog articles over 28 reported days, their add-to-cart rate, and whether the visited articles link a product for sale.',
+    resources: [res('analytics.reports', 48), res('content.blogs', 48), res('products', 48)],
+    requires: ['sync_verified', 'content_links_read'],
+    minSample: [min('landing_days_28d', BR.window.minDaysCovered, 'reported days of landing-page sessions')],
+  },
+  [B.PRODUCT_CONTENT_GAP]: {
+    description: 'Active products with under 80 characters of description or no images, weighted by landing sessions on their pages.',
+    resources: [res('products', 48), res('product.media', 48)],
+    requires: ['sync_verified', 'product_descriptions_read'],
+    minSample: [min('active_products', BR.productContent.minProducts, 'active products')],
+  },
+  [B.PRICE_ANOMALY]: {
+    description: 'Active variants with a compare-at price below the price, or a price 10 times off the median of their product type.',
+    resources: [res('products', 48), res('variants', 48)],
+    requires: ['sync_verified', 'variant_prices_read'],
+    minSample: [min('priced_variants', 1, 'priced variants on active products')],
+  },
+  [B.ONE_AND_DONE]: {
+    description: 'Share of buyers whose first order was 90 days to 12 months ago who never ordered again.',
+    resources: [res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'customer_order_history_read'],
+    minSample: [min('matured_buyers', BR.oneAndDone.minBuyers, 'buyers whose first order was 90 days to 12 months ago')],
+  },
+  [B.LAPSING_BUYERS]: {
+    description: 'Repeat buyers whose time since their last order is more than twice their usual gap and at least 90 days.',
+    resources: [res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'customer_order_history_read'],
+    minSample: [min('repeat_buyers', BR.lapsing.minLapsing, 'customers with two or more orders')],
+  },
+  [B.COHORT_DECLINE]: {
+    description: '90-day repeat rate of the latest matured first-order cohort against the two before it.',
+    resources: [res('orders', 48)],
+    requires: ['sync_verified', 'order_coverage_certified', 'customer_order_history_read'],
+    minSample: [min('cohort_buyers_min', BR.cohort.minBuyers, 'first-time buyers in each cohort')],
+  },
+  [UNASSESSABLE_TYPES.PRODUCT_VIEW_TO_CART_GAP]: {
+    description: 'Product page views against add-to-cart per product. ShopifyQL has no product-level views; this waits for the Revluma Web Pixel (Phase 5).',
+    resources: [],
+    requires: ['sync_verified', 'pixel_live', 'product_view_events_available'],
+    minSample: [],
+  },
   // Wave A detectors without the data to run today: always cannot_assess.
   [UNASSESSABLE_TYPES.SHIPPING_ZONE_GAP]: {
     description: 'Countries with sessions or carts but no shipping zone. Revluma reads only the number of zone countries per delivery profile, not the country list.',
@@ -306,6 +389,14 @@ const FACT_LABELS = Object.freeze({
   shipping_zone_countries_available: 'the list of countries in each shipping zone (not synchronized)',
   dispute_records_available: 'dispute and chargeback records (not synchronized)',
   checkout_shipping_amounts_available: 'shipping amounts on abandoned checkouts (not in the synchronized data)',
+  funnel_window_current: 'ShopifyQL session snapshots reported within the last 5 days',
+  traffic_classified: 'traffic segments classified over 8 weeks of sessions',
+  device_split_consistent: 'a device split that adds up to the store total',
+  content_links_read: 'blog articles and their product links read from Shopify',
+  product_descriptions_read: 'product descriptions and media read from Shopify',
+  variant_prices_read: 'variant prices and compare-at prices read from Shopify',
+  customer_order_history_read: 'customer order history read for the last 16 months',
+  product_view_events_available: 'product page view and add-to-cart events from the Web Pixel (Phase 5)',
 });
 
 function domainState(row, maxAgeHours, now) {

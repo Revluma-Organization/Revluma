@@ -185,6 +185,9 @@ def build():
         ("wave_a_method_basis_mismatch", "abandoned_checkout_recovery_gap",
          recorded_money_contract(642.3, "recorded_unrecovered_checkout_value_v1", "recorded_order_value")),
         ("wave_a_statistical_type_with_recorded_certainty", "theme_change_conversion_drop", non_money_contract("metric_change")),
+        # Phase 4 detector wave B: non-money types; statistical ones must say so.
+        ("valid_wave_b_catalog_state", "price_anomaly", non_money_contract("catalog_state")),
+        ("wave_b_statistical_type_with_recorded_certainty", "traffic_decline", non_money_contract("metric_change")),
     ]
 
     aggregate_cases = [

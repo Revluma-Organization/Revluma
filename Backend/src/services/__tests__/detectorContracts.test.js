@@ -125,7 +125,7 @@ test('detector wave A: every type has a contract; unassessable detectors stay ca
   for (const type of [...LEAK_FINDING_TYPES, ...Object.values(UNASSESSABLE_TYPES)]) assert.ok(contracts.CONTRACTS[type], type);
   const ctx = fullContext();
   // The evaluator never reports these availability facts as true today.
-  for (const fact of ['shipping_zone_countries_available', 'dispute_records_available', 'checkout_shipping_amounts_available']) delete ctx.facts[fact];
+  for (const fact of ['shipping_zone_countries_available', 'dispute_records_available', 'checkout_shipping_amounts_available', 'product_view_events_available']) delete ctx.facts[fact];
   const assessed = contracts.assessDetectors([...LEAK_FINDING_TYPES, ...Object.values(UNASSESSABLE_TYPES)], ctx);
   for (const item of assessed) {
     if (Object.values(UNASSESSABLE_TYPES).includes(item.type)) {

@@ -72,7 +72,11 @@ const STORE_SIGNAL_TYPES = new Set([
 
 const STATISTICAL_FUNNEL = new Set([
   ...funnelContract.FUNNEL_FINDING_TYPES.filter(type => type !== funnelContract.FUNNEL_TYPES.OUT_OF_STOCK_ITEMS),
-  leakContract.LEAK_TYPES.THEME_CHANGE_DROP,
+  ...leakContract.LEAK_STATISTICAL_TYPES,
+]);
+// Wave B rates read against a fixed review line rather than a comparison group.
+const REVIEW_LINE_TYPES = new Set([
+  leakContract.WAVE_B_TYPES.CART_TO_CHECKOUT, leakContract.WAVE_B_TYPES.STORE_CONVERSION_LOW, leakContract.WAVE_B_TYPES.ONE_AND_DONE,
 ]);
 
 const SIGNAL_CATEGORY_FOR_TYPE = {
@@ -197,8 +201,18 @@ function assessFinding(finding, { now = new Date(), resource = null } = {}) {
     confidenceReasons.push('The source evidence or comparable-period contract is not certified complete.');
   } else if (currentValidity === 'current_evidence_verified' && STATISTICAL_FUNNEL.has(finding.type)) {
     // Statistical comparisons: a clear difference, never a proven cause.
-    confidence = freshness.state === 'fresh' && Number(evidence.zScore) >= 4 ? 'high' : 'moderate';
-    confidenceReasons.push('Statistically clear difference on verified aggregates: the 95% interval of the gap excludes zero and the minimum sample was met.');
+    const reviewLine = REVIEW_LINE_TYPES.has(finding.type);
+    if (evidence.significant === false) {
+      confidence = 'low';
+      confidenceReasons.push(reviewLine
+        ? 'The minimum sample was met, but the 95% interval of the rate still reaches the review line.'
+        : 'The minimum sample was met, but the 95% interval still includes no change.');
+    } else {
+      confidence = freshness.state === 'fresh' && Number(evidence.zScore) >= 4 ? 'high' : 'moderate';
+      confidenceReasons.push(reviewLine
+        ? 'Statistically clear on verified aggregates: the whole 95% interval of the rate is past the review line and the minimum sample was met.'
+        : 'Statistically clear difference on verified aggregates: the 95% interval of the gap excludes zero and the minimum sample was met.');
+    }
     confidenceReasons.push('This is an association; it does not establish the cause.');
     confidenceReasons.push(`Evidence freshness is ${freshness.state}.`);
   } else if (currentValidity === 'current_evidence_verified') {

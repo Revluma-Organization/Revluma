@@ -30,7 +30,8 @@ function assertCertified(item, type) {
 }
 
 test('wave A types are registered in the finding contract and are not engine or funnel types', () => {
-  assert.equal(LEAK_FINDING_TYPES.length, 13);
+  // 13 wave A + 12 wave B (Phase 4) types share the leak contract.
+  assert.equal(LEAK_FINDING_TYPES.length, 25);
   for (const type of LEAK_FINDING_TYPES) assert.ok(v2.CONTRACT_TYPES.includes(type), type);
   for (const type of Object.values(UNASSESSABLE_TYPES)) assert.ok(!v2.CONTRACT_TYPES.includes(type), type);
   for (const type of LEAK_FINDING_TYPES) {

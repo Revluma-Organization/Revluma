@@ -100,6 +100,19 @@ TYPE_CERTAINTY = {
     "refunds_concentrated_by_product": DETERMINISTIC,
     "demand_weighted_stockouts": DETERMINISTIC,
     "theme_change_conversion_drop": STATISTICAL,
+    # Phase 4 detector wave B (Backend/src/services/leakWaveBContract.js).
+    "non_buying_traffic": DETERMINISTIC,
+    "traffic_decline": STATISTICAL,
+    "dead_end_traffic_source": STATISTICAL,
+    "device_conversion_gap": STATISTICAL,
+    "cart_to_checkout_drop": STATISTICAL,
+    "store_conversion_low": STATISTICAL,
+    "content_to_commerce_gap": DETERMINISTIC,
+    "product_page_content_gap": DETERMINISTIC,
+    "price_anomaly": DETERMINISTIC,
+    "one_and_done_rate": STATISTICAL,
+    "repeat_buyers_lapsing": DETERMINISTIC,
+    "cohort_repeat_decline": STATISTICAL,
 }
 
 _ACTIVE_STATUSES = {"open", "acknowledged"}
