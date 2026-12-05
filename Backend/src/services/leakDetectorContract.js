@@ -21,8 +21,15 @@ const LEAK_TYPES = Object.freeze({
   DEMAND_STOCKOUTS: 'demand_weighted_stockouts',
   THEME_CHANGE_DROP: 'theme_change_conversion_drop',
 });
-const LEAK_FINDING_TYPES = Object.freeze(Object.values(LEAK_TYPES));
+const waveB = require('./leakWaveBContract');
+
+// Wave A (Phase 3) and wave B (Phase 4, leakWaveBContract.js) share this
+// contract surface, so every consumer sees both waves.
+const WAVE_A_FINDING_TYPES = Object.freeze(Object.values(LEAK_TYPES));
+const LEAK_FINDING_TYPES = Object.freeze([...WAVE_A_FINDING_TYPES, ...waveB.WAVE_B_FINDING_TYPES]);
 const LEAK_TYPE_SET = new Set(LEAK_FINDING_TYPES);
+// Statistical leak types: a 95% interval and a minimum sample, never a cause.
+const LEAK_STATISTICAL_TYPES = Object.freeze(['theme_change_conversion_drop', ...waveB.WAVE_B_STATISTICAL_TYPES]);
 
 // Wave A detectors that cannot run on the data Revluma reads today. They are
 // reported as cannot_assess by the detector data contracts (never as "nothing
@@ -31,6 +38,8 @@ const UNASSESSABLE_TYPES = Object.freeze({
   SHIPPING_ZONE_GAP: 'shipping_zone_gap',
   PAYMENT_DISPUTES: 'payment_disputes',
   RECORDED_SHIPPING_COST_SHOCK: 'recorded_shipping_cost_shock',
+  // Wave B: needs product-level views and cart adds (Web Pixel, Phase 5).
+  ...waveB.WAVE_B_PIXEL_TYPES,
 });
 
 // Thresholds. The ground-truth probes (leakProgram/groundTruthProbes.js) use
@@ -156,6 +165,7 @@ const EVIDENCE_KEYS = Object.freeze([
   'variantsWithSalesCount', 'unitsSold', 'salesValue', 'topVariantName', 'topVariantUnits',
   'themeChangedAt', 'themeName', 'beforeStart', 'afterEnd', 'afterDays', 'beforeDays',
   'beforeSessions', 'beforeCompleted', 'afterSessions', 'afterCompleted', 'beforeRatePct', 'afterRatePct', 'relativeDropPct', 'zScore',
+  ...waveB.EVIDENCE_KEYS,
 ]);
 
 const validDate = (value) => typeof value === 'string' && Number.isFinite(Date.parse(value));
@@ -171,6 +181,7 @@ function certifiedLeakFinding(finding) {
   if (e.verified !== true || e.complete !== true || e.storeId !== finding.store_id) return false;
   if (!validDate(e.observed_at) || !(SOURCES[finding.type] || []).includes(e.source)) return false;
   const windowed = () => validDate(e.currentStart) && validDate(e.currentEnd) && int(e.windowDays, 1);
+  if (waveB.WAVE_B_TYPE_SET.has(finding.type)) return waveB.certifyWaveB(finding);
   const r = RULES;
   switch (finding.type) {
     case LEAK_TYPES.CHECKOUT_RECOVERY_GAP:
@@ -285,6 +296,7 @@ const RECOMMENDATIONS = {
 };
 
 function leakObservations(finding, { count, money: moneyObs, statusObs }) {
+  if (waveB.WAVE_B_TYPE_SET.has(finding.type)) return waveB.waveBObservations(finding, { count, money: moneyObs, statusObs });
   const e = finding.evidence || {};
   const items = [];
   const pctObs = (value, label, period = 'current') => ({ label, value: finite(value) ? value : null, unit: 'percent', currency: null, period, availability: finite(value) ? 'available' : 'unknown' });
@@ -350,12 +362,25 @@ function leakLimitations(finding) {
   return [...(LIMITATIONS[finding.type] || [])];
 }
 
+Object.assign(SOURCES, waveB.SOURCES);
+Object.assign(CATEGORY, waveB.CATEGORY);
+Object.assign(URGENCY, waveB.URGENCY);
+Object.assign(RESOURCE, waveB.RESOURCE);
+Object.assign(SYNC_DOMAIN, waveB.SYNC_DOMAIN);
+Object.assign(LIMITATIONS, waveB.LIMITATIONS);
+Object.assign(RECOMMENDATIONS, waveB.RECOMMENDATIONS);
+
 module.exports = {
   LEAK_TYPES,
+  WAVE_B_TYPES: waveB.WAVE_B_TYPES,
+  WAVE_A_FINDING_TYPES,
+  WAVE_B_FINDING_TYPES: waveB.WAVE_B_FINDING_TYPES,
   LEAK_FINDING_TYPES,
   LEAK_TYPE_SET,
+  LEAK_STATISTICAL_TYPES,
   UNASSESSABLE_TYPES,
   RULES,
+  WAVE_B_RULES: waveB.RULES,
   DIGITAL_POLICY_WORDS,
   SOURCES: Object.freeze(SOURCES),
   CATEGORY: Object.freeze(CATEGORY),

@@ -11,6 +11,8 @@
 const engine = require('../intelligenceFindingsEngine');
 const funnel = require('../funnelLeakDetectors');
 const waveA = require('../leakWaveADetectors');
+const waveB = require('../leakWaveBDetectors');
+const { classifyTrafficSegments } = require('../leakProgram/trafficQuality');
 const { compareProportions } = require('../funnelStats');
 
 const STORE_A = '22222222-2222-4222-8222-222222222222';
@@ -133,7 +135,86 @@ function sampleFindings() {
     afterEnd: '2026-11-25T00:00:00.000Z', afterDays: 14, beforeDays: 14, beforeSessions: 4000, beforeCompleted: 80, afterSessions: 4200, afterCompleted: 42 };
   add('theme_change_conversion_drop', waveA.detectThemeChangeDrop({ scope: scopeA, observedAt, evidence: themeEvidence,
     comparison: compareProportions(80, 4000, 42, 4200) }));
+  // ---- Phase 4 detector wave B: real analysis on fixed synthetic rows ------
+  const rows = waveBFunnelRows();
+  const classification = classifyTrafficSegments(rows);
+  const exclusions = new Set(classification.exclusions);
+  add('non_buying_traffic', waveB.detectNonBuyingTraffic({ scope: scopeA, observedAt, evidence: waveB.analyzeNonBuyingTraffic(rows, classification) }));
+  add('traffic_decline', waveB.detectTrafficDecline({ scope: scopeA, observedAt, evidence: waveB.analyzeTrafficDecline(rows, { exclusions }) }));
+  add('dead_end_traffic_source', waveB.detectDeadEndSources({ scope: scopeA, observedAt, analysis: waveB.analyzeDeadEndSources(rows) })[0]);
+  add('device_conversion_gap', waveB.detectDeviceGap({ scope: scopeA, observedAt, analysis: waveB.analyzeDeviceGap(rows) }));
+  const waveBStages = waveB.analyzeStageRates(rows, { exclusions });
+  add('cart_to_checkout_drop', waveB.detectCartToCheckoutDrop({ scope: scopeA, observedAt, analysis: waveBStages }));
+  add('store_conversion_low', waveB.detectStoreConversionLow({ scope: scopeA, observedAt, analysis: waveBStages }));
+  const blogs = [{ handle: 'blog', articles: { nodes: [{ handle: 'reading-list', productLinks: [] }] } }];
+  add('content_to_commerce_gap', waveB.detectContentCommerceGap({ scope: scopeA, observedAt,
+    evidence: waveB.analyzeContentCommerce(rows, blogs, { activeHandles: new Set(['book-1']) }) }));
+  const products = Array.from({ length: 60 }, (_, i) => ({ external_id: String(1000 + i), slug: `book-${i}`, status: 'ACTIVE', name: `Book ${i}`,
+    type: 'Books', parent_external_id: null, description: i < 20 ? '' : 'A clothbound edition with notes and an introduction. '.repeat(3) }));
+  add('product_page_content_gap', waveB.detectProductContentGap({ scope: scopeA, observedAt, evidence: waveB.analyzeProductContent(products, [], []) }));
+  const variants = products.map((p, i) => ({ product_external_id: p.external_id, title: 'Hardcover', price: 16.99, compare_at_price: i < 2 ? 9.99 : null }));
+  add('price_anomaly', waveB.detectPriceAnomalies({ scope: scopeA, observedAt, evidence: waveB.analyzePrices(variants, products), currency: 'USD' }));
+  const now = new Date(observedAt);
+  const { loyal, cohorts } = waveBOrders(now);
+  add('one_and_done_rate', waveB.detectOneAndDone({ scope: scopeA, observedAt, evidence: waveB.analyzeOneAndDone(loyal, { now }) }));
+  add('repeat_buyers_lapsing', waveB.detectLapsingBuyers({ scope: scopeA, observedAt, evidence: waveB.analyzeLapsingBuyers(loyal, { now }) }));
+  add('cohort_repeat_decline', waveB.detectCohortRepeatDecline({ scope: scopeA, observedAt, analysis: waveB.analyzeCohortRepeat(cohorts, { now }) }));
   return out;
 }
 
-module.exports = { STORE_A, STORE_B, ORG, scopeA, scopeB, observedAt, sampleFindings };
+const DAY = 86400000;
+// 56 reported days to 2026-12-03 shaped like the pilot store: a non-buying
+// country, falling search and mobile traffic, carts that rarely reach checkout
+// and a blog article that draws visits but no carts.
+function waveBFunnelRows() {
+  const end = Date.UTC(2026, 11, 3);
+  const rows = [];
+  const push = (day, dimension, value, sessions, carts, checkouts, orders, bounces) => rows.push({ day: new Date(day), dimension, dimension_value: value,
+    sessions, cart_sessions: carts, checkout_sessions: checkouts, completed_sessions: orders, bounces: bounces ?? Math.round(sessions * 0.6), avg_session_seconds: 30 });
+  for (let i = 0; i < 56; i += 1) {
+    const day = end - i * DAY;
+    const cur = i < 28;
+    const country = cur ? 56 + (i % 5) : 12 + (i % 3);
+    const other = cur ? 120 + (i % 11) : 240 + (i % 13);
+    const carts = cur ? (i % 4 === 0 ? 3 : 4) : (i % 3 === 0 ? 3 : 2);
+    const checkouts = cur ? [2, 1, 0, 0][i % 4] : 1;
+    const orders = cur && i % 6 === 0 ? 1 : 0;
+    const total = country + other;
+    push(day, 'total', 'all', total, carts, checkouts, orders);
+    push(day, 'session_country', 'China', country, 0, 0, 0, country - 1);
+    push(day, 'session_country', 'United States', other, carts, checkouts, orders);
+    const search = cur ? 59 : 100;
+    const searchCart = i % 14 === 0 ? 1 : 0;
+    push(day, 'referrer_source', 'search', search, searchCart, 0, 0);
+    push(day, 'referrer_source', 'direct', total - search, carts - searchCart, checkouts, orders);
+    const mobile = cur ? 54 : 139;
+    const mobileCart = i % 2 === 0 ? 1 : 0;
+    push(day, 'session_device_type', 'mobile', mobile, mobileCart, 0, 0);
+    push(day, 'session_device_type', 'desktop', total - mobile, carts - mobileCart, checkouts, orders);
+    push(day, 'landing_page_path', '/blogs/blog/reading-list', 80, 0, 0, 0);
+    push(day, 'landing_page_path', '/', total - 80, carts, checkouts, orders);
+  }
+  return rows;
+}
+
+function waveBOrders(now) {
+  const at = (days) => new Date(now.getTime() - days * DAY);
+  const loyal = [];
+  for (let c = 0; c < 200; c += 1) {
+    const first = 100 + (c % 300);
+    loyal.push({ customer_id: `c${c}`, ordered_at: at(first), total: 20, currency: 'USD' });
+    if (c % 10 === 0) loyal.push({ customer_id: `c${c}`, ordered_at: at(first - 30), total: 20, currency: 'USD' });
+  }
+  // Latest matured cohort (first order 90-180 days ago): 4 of 80 returned
+  // within 90 days; the two cohorts before it: 48 of 160.
+  const cohorts = [];
+  for (let c = 0; c < 240; c += 1) {
+    const latest = c < 80;
+    const first = latest ? 95 + (c % 80) : 185 + (c % 170);
+    cohorts.push({ customer_id: `k${c}`, ordered_at: at(first), total: 30, currency: 'USD' });
+    if (latest ? c < 4 : c % 10 < 3) cohorts.push({ customer_id: `k${c}`, ordered_at: at(first - 40), total: 30, currency: 'USD' });
+  }
+  return { loyal, cohorts };
+}
+
+module.exports = { STORE_A, STORE_B, ORG, scopeA, scopeB, observedAt, sampleFindings, waveBFunnelRows, waveBOrders };

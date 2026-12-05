@@ -33,7 +33,7 @@
  */
 
 // 2: Phase 3 detector wave A matchers (measurement SQL unchanged).
-const PROBE_SET_VERSION = 2;
+const PROBE_SET_VERSION = 3;
 
 const KINDS = Object.freeze({ LEAK: 'leak', DATA_INTEGRITY: 'data_integrity' });
 const CERTAINTY = Object.freeze({ DETERMINISTIC: 'deterministic', STATISTICAL: 'statistical' });
@@ -176,7 +176,7 @@ FROM c`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 4,
     plannedFindingType: 'cart_to_checkout_drop',
-    matches: [partial('funnel_stage_rate_drop', (evidence) => evidence.stage === 'reach_checkout')],
+    matches: [full('cart_to_checkout_drop'), partial('funnel_stage_rate_drop', (evidence) => evidence.stage === 'reach_checkout')],
     limitations: 'Fewer than 30% of cart sessions reaching checkout over 28 days with at least 50 cart sessions. The 30% line is a review threshold, not a benchmark claim.',
     sql: String.raw`WITH ${FUNNEL_WINDOW}
 SELECT coalesce(tot.days >= 21 AND tot.carts >= 50 AND tot.checkouts::float8 / nullif(tot.carts, 0) < 0.30, false) AS present,
@@ -200,6 +200,7 @@ FROM tot, w`,
     plannedPhase: 4,
     plannedFindingType: 'store_conversion_low',
     matches: [
+      full('store_conversion_low'),
       partial('traffic_without_orders'),
       partial('funnel_stage_rate_drop'),
     ],
@@ -224,7 +225,7 @@ FROM tot, w`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 1,
     plannedFindingType: 'non_buying_traffic',
-    matches: [partial('funnel_segment_conversion_gap', segment('session_country', (value, m) => (m.segments || []).some((s) => s.value === value)))],
+    matches: [full('non_buying_traffic'), partial('funnel_segment_conversion_gap', segment('session_country', (value, m) => (m.segments || []).some((s) => s.value === value)))],
     limitations: 'A country with at least 300 sessions and at least 10% of all sessions over 28 days with no cart and no order. It may be bot or out-of-market traffic; either way it inflates the session count.',
     sql: String.raw`WITH ${FUNNEL_WINDOW}, seg AS (
   SELECT f.dimension_value AS value, sum(f.sessions)::int AS sessions, sum(f.cart_sessions)::int AS carts,
@@ -262,7 +263,8 @@ FROM tot, w`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 4,
     plannedFindingType: 'dead_end_traffic_source',
-    matches: [partial('funnel_segment_conversion_gap', segment('referrer_source', (value) => value.toLowerCase() === 'search'))],
+    matches: [full('dead_end_traffic_source', segment('referrer_source', (value) => value.toLowerCase() === 'search')),
+      partial('funnel_segment_conversion_gap', segment('referrer_source', (value) => value.toLowerCase() === 'search'))],
     limitations: 'Search-referred sessions (at least 500 over 28 days) add to cart at under a quarter of the rate of all other sessions, with at least 20 cart sessions in the comparison group.',
     sql: String.raw`WITH ${FUNNEL_WINDOW}, ref AS (
   SELECT lower(f.dimension_value) AS v, sum(f.sessions)::int AS s, sum(f.cart_sessions)::int AS c, sum(f.completed_sessions)::int AS o
@@ -297,6 +299,7 @@ FROM tot, w, s, r`,
     plannedPhase: 4,
     plannedFindingType: 'device_conversion_gap',
     matches: [
+      full('device_conversion_gap'),
       partial('mobile_engagement_gap'),
       partial('funnel_segment_conversion_gap', segment('session_device_type', (value) => value.toLowerCase() === 'mobile')),
     ],
@@ -340,7 +343,7 @@ FROM tot, w, m, dk, z`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 4,
     plannedFindingType: 'traffic_decline',
-    matches: [],
+    matches: [full('traffic_decline')],
     limitations: 'Average daily human sessions over the last 28 reported days at most 75% of the previous 28 days, both windows at least 21 reported days and the earlier one at least 1,000 sessions. Averaging per reported day keeps partial periods from looking like drops. Bot traffic in either window can create or hide a decline.',
     sql: String.raw`WITH bounds AS (
   SELECT max(day) + 1 AS end_day FROM funnel_daily_snapshots
@@ -377,7 +380,7 @@ FROM c, w2`,
     fidelity: FIDELITY.POINT_IN_TIME,
     plannedPhase: 4,
     plannedFindingType: 'content_to_commerce_gap',
-    matches: [partial('funnel_segment_conversion_gap', segment('landing_page_path', (value) => value.startsWith('/blogs/')))],
+    matches: [full('content_to_commerce_gap'), partial('funnel_segment_conversion_gap', segment('landing_page_path', (value) => value.startsWith('/blogs/')))],
     limitations: 'Sessions landing on /blogs/ pages: at least 300 over 28 days with a cart rate under 0.5%. Landing-page data must cover at least 21 of the 28 days.',
     sql: String.raw`WITH ${FUNNEL_WINDOW}, blog AS (
   SELECT f.dimension_value AS path, sum(f.sessions)::int AS sessions, sum(f.cart_sessions)::int AS carts,
@@ -466,7 +469,7 @@ FROM w, lp_days`,
     fidelity: FIDELITY.CURRENT_STATE,
     plannedPhase: 4,
     plannedFindingType: 'product_page_content_gap',
-    matches: [],
+    matches: [full('product_page_content_gap', (evidence) => Number(evidence.thinDescriptionCount) >= 20)],
     limitations: 'Active top-level products whose description has under 80 characters of text after removing HTML: at least 20 products and 20% of the catalogue. Landing traffic on those pages is reported as weight, not as a condition.',
     sql: String.raw`WITH ${FUNNEL_WINDOW}, p AS (
   SELECT lower(slug) AS handle,

@@ -47,6 +47,7 @@ const { assessDetectors, summarizeAssessments } = require('./leakProgram/detecto
 const { FUNNEL_FINDING_TYPES } = require('./funnelFindingContract');
 const { LEAK_FINDING_TYPES, UNASSESSABLE_TYPES } = require('./leakDetectorContract');
 const { evaluateWaveAFindings } = require('./leakWaveAService');
+const { evaluateWaveBFindings } = require('./leakWaveBService');
 const { attachContracts } = require('./findingContractV2');
 
 const { TRUSTED_SOURCE } = require('./intelligenceOrderCoverage');
@@ -1089,6 +1090,22 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
       Object.assign(contractContext.samples, waveA.contract.samples);
     } catch (error) {
       diagnostics.push({ storeId: store.id, status: 'wave_a_evaluation_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
+    }
+
+    // ------------------------------------------------------------------
+    // I. Detector wave B (revenue-leak program Phase 4): non-buying traffic,
+    //    traffic decline, dead-end sources, device gap, stage rates on
+    //    qualified sessions, content and product pages, prices, retention.
+    // ------------------------------------------------------------------
+    try {
+      const waveB = await evaluateWaveBFindings(prisma, { store, scope, now, domainByKey, storeProfile, orderHistoryCertified });
+      storeCandidates.push(...waveB.findings);
+      diagnostics.push(...waveB.diagnostics);
+      for (const type of waveB.cleared) markCleared(store.id, type);
+      Object.assign(contractContext.facts, waveB.contract.facts);
+      Object.assign(contractContext.samples, waveB.contract.samples);
+    } catch (error) {
+      diagnostics.push({ storeId: store.id, status: 'wave_b_evaluation_failed', error_code: String(error?.code || error?.name || 'error').slice(0, 60) });
     }
 
     // ------------------------------------------------------------------

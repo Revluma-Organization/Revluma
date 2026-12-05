@@ -119,11 +119,12 @@ test('fullTypes and partialTypes split matchers by coverage without duplicates',
   assert.deepEqual(fullTypes(getProbe('inventory_stockouts')), ['inventory_stockouts']);
   assert.deepEqual(partialTypes(getProbe('inventory_stockouts')), []);
   assert.deepEqual(partialTypes(getProbe('store_conversion_critically_low')).sort(), ['funnel_stage_rate_drop', 'traffic_without_orders']);
-  assert.deepEqual(fullTypes(getProbe('traffic_decline')), []);
+  assert.deepEqual(fullTypes(getProbe('traffic_decline')), ['traffic_decline']);
+  assert.deepEqual(fullTypes(getProbe('store_conversion_critically_low')), ['store_conversion_low']);
 });
 
 test('segment matchers accept only the segment the probe found', () => {
-  const country = getProbe('non_buying_traffic_segment').matches[0];
+  const country = getProbe('non_buying_traffic_segment').matches.find((m) => m.coverage === 'partial');
   const metrics = { segments: [{ value: 'China', sessions: 1572 }] };
   assert.equal(country.where({ dimension: 'session_country', dimensionValue: 'China' }, metrics), true);
   assert.equal(country.where({ dimension: 'session_country', dimensionValue: 'Germany' }, metrics), false);
@@ -131,7 +132,7 @@ test('segment matchers accept only the segment the probe found', () => {
   const search = getProbe('search_referral_dead_end').matches[0];
   assert.equal(search.where({ dimension: 'referrer_source', dimensionValue: 'Search' }, {}), true);
   assert.equal(search.where({ dimension: 'referrer_source', dimensionValue: 'Social' }, {}), false);
-  const blog = getProbe('content_traffic_without_commerce').matches[0];
+  const blog = getProbe('content_traffic_without_commerce').matches.find((m) => m.coverage === 'partial');
   assert.equal(blog.where({ dimension: 'landing_page_path', dimensionValue: '/blogs/news/a-post' }, {}), true);
   assert.equal(blog.where({ dimension: 'landing_page_path', dimensionValue: '/products/a' }, {}), false);
   const mobile = getProbe('mobile_cart_rate_gap').matches.find((m) => m.where);

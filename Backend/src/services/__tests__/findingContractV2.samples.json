@@ -2946,6 +2946,809 @@
      "measurement": "Compare the session-to-order rate over the next 14 days with the 14 days before the change."
     }
    }
+  },
+  {
+   "name": "non_buying_traffic",
+   "type": "non_buying_traffic",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 5106,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "store_conversion_low",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "traffic_without_orders",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "non_buying_session_share",
+     "success_condition": "Sessions from countries that never add to cart are below 10% of all sessions over the next 28 days.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the non-buying share of sessions over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "traffic_decline",
+   "type": "traffic_decline",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "metric_change",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "average_daily_session_fall",
+      "low": 0.488,
+      "point": 0.4935,
+      "high": 0.4991,
+      "level": 0.95,
+      "method": "log_ratio_of_daily_means_delta"
+     },
+     "sample_size": {
+      "n": 6881,
+      "minimum": 1000,
+      "per_arm_minimum": 21
+     },
+     "test": {
+      "name": "log_ratio_of_daily_means_z",
+      "statistic": -121.64,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "store_own_prior_window",
+      "description": "The store's own previous 28 reported days, per reported day."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "order_volume_change",
+      "relation": "possible_effect",
+      "observed": null
+     },
+     {
+      "type": "revenue_change",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "average_daily_qualified_sessions",
+     "success_condition": "Over the next 28 days the interval of the fall in average daily sessions against the same previous window includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare average daily sessions over the next 28 days with the same previous window."
+    }
+   }
+  },
+  {
+   "name": "dead_end_traffic_source",
+   "type": "dead_end_traffic_source",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "add_to_cart_rate_rest_minus_source",
+      "low": 0.02253254454711766,
+      "point": 0.028609844220337584,
+      "high": 0.03488728039968309,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 5106,
+      "minimum": 500,
+      "per_arm_minimum": 500
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 6.739055,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_segments",
+      "description": "All other sessions of the same store in the same window."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "content_to_commerce_gap",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "store_conversion_low",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "source_add_to_cart_rate",
+     "success_condition": "Over the next 28 days the source's add-to-cart rate is at least a quarter of the rest of the store, or the gap interval includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare this source's add-to-cart rate with the rest of the store over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "device_conversion_gap",
+   "type": "device_conversion_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "add_to_cart_rate_desktop_minus_mobile",
+      "low": 0.008291474908277956,
+      "point": 0.016060718481419652,
+      "high": 0.022846587130823402,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 5106,
+      "minimum": 500,
+      "per_arm_minimum": 500
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 3.691877,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_segments",
+      "description": "Desktop sessions of the same store in the same window."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "mobile_engagement_gap",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "store_conversion_low",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "mobile_vs_desktop_add_to_cart_rate",
+     "success_condition": "Over the next 28 days the mobile add-to-cart rate is at least half the desktop rate, or the gap interval includes 0.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the mobile and desktop add-to-cart rates over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "cart_to_checkout_drop",
+   "type": "cart_to_checkout_drop",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "moderate",
+     "interval": {
+      "of": "cart_to_checkout_rate",
+      "low": 0.13469907470085601,
+      "point": 0.2,
+      "high": 0.2864773717788933,
+      "level": 0.95,
+      "method": "wilson_score",
+      "review_line": 0.3
+     },
+     "sample_size": {
+      "n": 105,
+      "minimum": 50,
+      "per_arm_minimum": null
+     },
+     "test": {
+      "name": "one_proportion_against_review_line",
+      "statistic": 2.236068,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Fixed 30% review line (not an industry benchmark); the store's previous 28 days are shown for context."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "funnel_stage_rate_drop",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "store_conversion_low",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "cart_to_checkout_rate",
+     "success_condition": "Over the next 28 days at least 30% of cart sessions reach checkout.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the share of cart sessions that reach checkout over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "store_conversion_low",
+   "type": "store_conversion_low",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "unquantified_rate_gap",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "moderate",
+     "interval": {
+      "of": "qualified_session_to_order_rate",
+      "low": 0.0006129775538046404,
+      "point": 0.0014347202295552368,
+      "high": 0.0033543735122808587,
+      "level": 0.95,
+      "method": "wilson_score",
+      "review_line": 0.005
+     },
+     "sample_size": {
+      "n": 3485,
+      "minimum": 1000,
+      "per_arm_minimum": null
+     },
+     "test": {
+      "name": "one_proportion_against_review_line",
+      "statistic": 2.983998,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Fixed 0.5% review line (not an industry benchmark); the store's previous 28 days are shown for context."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "non_buying_traffic",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "dead_end_traffic_source",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "cart_to_checkout_drop",
+      "relation": "possible_cause",
+      "observed": null
+     },
+     {
+      "type": "traffic_without_orders",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "qualified_session_to_order_rate",
+     "success_condition": "Over the next 28 days at least 0.5% of qualified sessions become orders.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the session-to-order rate on qualified sessions over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "content_to_commerce_gap",
+   "type": "content_to_commerce_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 2240,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "dead_end_traffic_source",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "store_conversion_low",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "article_landing_add_to_cart_rate",
+     "success_condition": "Over the next 28 days at least 0.5% of sessions that land on articles add to cart.",
+     "recheck": "next_window",
+     "window_days": 28,
+     "measurement": "Compare the add-to-cart rate of sessions that land on articles over the next 28 days."
+    }
+   }
+  },
+  {
+   "name": "product_page_content_gap",
+   "type": "product_page_content_gap",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "catalog_state",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 60,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "store_conversion_low",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "thin_active_product_pages",
+     "success_condition": "Fewer than 20% of active products (or fewer than 20) have under 80 characters of description or no images after the next catalogue sync.",
+     "recheck": "every_sync",
+     "window_days": null,
+     "measurement": "Confirm the number of thin product pages falls after the next catalogue sync."
+    }
+   }
+  },
+  {
+   "name": "price_anomaly",
+   "type": "price_anomaly",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "catalog_state",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 60,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "active_products_zero_price",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "variant_price_anomalies",
+     "success_condition": "No active variant has a compare-at price below its price or a price 10 times off its product type median after the next catalogue sync.",
+     "recheck": "every_sync",
+     "window_days": null,
+     "measurement": "Confirm no active variant has a compare-at price below its price after the next catalogue sync."
+    }
+   }
+  },
+  {
+   "name": "one_and_done_rate",
+   "type": "one_and_done_rate",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "metric_change",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "moderate",
+     "interval": {
+      "of": "one_order_buyer_share",
+      "low": 0.8505941871160769,
+      "point": 0.9,
+      "high": 0.9343295515487526,
+      "level": 0.95,
+      "method": "wilson_score",
+      "review_line": 0.85
+     },
+     "sample_size": {
+      "n": 200,
+      "minimum": 50,
+      "per_arm_minimum": null
+     },
+     "test": {
+      "name": "one_proportion_against_review_line",
+      "statistic": 1.980295,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Fixed 85% review line (not an industry benchmark) on the store's own matured buyers."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "returning_customer_change",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "cohort_repeat_decline",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "one_order_buyer_share",
+     "success_condition": "Fewer than 85% of buyers in the next matured 12-month cohort ordered only once.",
+     "recheck": "next_window",
+     "window_days": 90,
+     "measurement": "Compare the share of buyers with a second order over the next cohort."
+    }
+   }
+  },
+  {
+   "name": "repeat_buyers_lapsing",
+   "type": "repeat_buyers_lapsing",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "outcome_observation",
+    "certainty_class": "deterministic",
+    "money": null,
+    "confidence": {
+     "level": "recorded",
+     "interval": null,
+     "sample_size": {
+      "n": 20,
+      "minimum": null
+     },
+     "test": {
+      "name": "recorded_fact",
+      "statistic": null,
+      "threshold": null
+     },
+     "baseline": {
+      "kind": "none_recorded_state",
+      "description": "Recorded records; no statistical inference."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "returning_customer_change",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "order_volume_change",
+      "relation": "possible_effect",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "lapsing_repeat_buyers",
+     "success_condition": "Fewer than 20% of repeat buyers (or fewer than 10) are past twice their usual gap over the next 90 days.",
+     "recheck": "next_window",
+     "window_days": 90,
+     "measurement": "Count repeat buyers past twice their usual gap over the next 90 days."
+    }
+   }
+  },
+  {
+   "name": "cohort_repeat_decline",
+   "type": "cohort_repeat_decline",
+   "store_id": "22222222-2222-4222-8222-222222222222",
+   "contract": {
+    "version": "finding-contract-v2",
+    "finding_kind": "non_money",
+    "non_money_type": "metric_change",
+    "certainty_class": "statistical",
+    "money": null,
+    "confidence": {
+     "level": "high",
+     "interval": {
+      "of": "repeat_rate_prior_minus_latest_cohort",
+      "low": 0.15285087734736275,
+      "point": 0.25,
+      "high": 0.3309355433230309,
+      "level": 0.95,
+      "method": "newcombe_hybrid_score"
+     },
+     "sample_size": {
+      "n": 240,
+      "minimum": 50,
+      "per_arm_minimum": 50
+     },
+     "test": {
+      "name": "two_proportion_z",
+      "statistic": 4.431697,
+      "threshold": 2.58
+     },
+     "baseline": {
+      "kind": "store_own_history",
+      "description": "The store's own first-time buyers in the two earlier 90-day cohorts."
+     },
+     "benchmark": null
+    },
+    "recurrence": {
+     "seen": 1,
+     "windows": 1,
+     "window": "utc_day",
+     "basis": "detector_history",
+     "lookback": 28,
+     "first_seen": "2026-12-04",
+     "last_seen": "2026-12-04",
+     "seen_days": [
+      "2026-12-04"
+     ]
+    },
+    "overlap_group": null,
+    "cause_links": [
+     {
+      "type": "one_and_done_rate",
+      "relation": "related_symptom",
+      "observed": null
+     },
+     {
+      "type": "returning_customer_change",
+      "relation": "related_symptom",
+      "observed": null
+     }
+    ],
+    "verification_plan": {
+     "metric": "cohort_90_day_repeat_rate",
+     "success_condition": "The next matured cohort's 90-day repeat-rate gap against the earlier cohorts includes 0.",
+     "recheck": "next_window",
+     "window_days": 90,
+     "measurement": "Compare the 90-day repeat rate of the next cohort with the earlier cohorts."
+    }
+   }
   }
  ],
  "money_at_risk": {
@@ -2956,7 +3759,7 @@
    {
     "store_id": "22222222-2222-4222-8222-222222222222",
     "money_findings": 17,
-    "non_money_findings": 20,
+    "non_money_findings": 32,
     "currencies": [
      {
       "currency": "USD",

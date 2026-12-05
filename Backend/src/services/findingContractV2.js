@@ -110,6 +110,14 @@ const MIN_SAMPLE = Object.freeze({
   abandonment_payment_failures: 15,
   search_zero_results: 15,
   theme_change_conversion_drop: 300,
+  // Phase 4 (detector wave B). Same numbers as leakWaveBContract RULES.
+  traffic_decline: 1000,
+  dead_end_traffic_source: 500,
+  device_conversion_gap: 500,
+  cart_to_checkout_drop: 50,
+  store_conversion_low: 1000,
+  one_and_done_rate: 50,
+  cohort_repeat_decline: 50,
 });
 
 const TYPE_PROFILES = Object.freeze({
@@ -150,6 +158,20 @@ const TYPE_PROFILES = Object.freeze({
   refunds_concentrated_by_product: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.REFUND_EXCESS },
   demand_weighted_stockouts: { kind: KIND.MONEY, certainty: CERTAINTY.DETERMINISTIC, group: OVERLAP_GROUPS.CONVERSION_LOSS },
   theme_change_conversion_drop: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
+  // Phase 4 (detector wave B). No money: ShopifyQL has no per-segment order
+  // value and wave B states rates and counts, never an estimated loss.
+  non_buying_traffic: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  traffic_decline: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
+  dead_end_traffic_source: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  device_conversion_gap: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  cart_to_checkout_drop: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  store_conversion_low: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.UNQUANTIFIED_RATE_GAP, certainty: CERTAINTY.STATISTICAL },
+  content_to_commerce_gap: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  product_page_content_gap: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.CATALOG_STATE, certainty: CERTAINTY.DETERMINISTIC },
+  price_anomaly: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.CATALOG_STATE, certainty: CERTAINTY.DETERMINISTIC },
+  one_and_done_rate: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
+  repeat_buyers_lapsing: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.OUTCOME_OBSERVATION, certainty: CERTAINTY.DETERMINISTIC },
+  cohort_repeat_decline: { kind: KIND.NON_MONEY, nonMoney: NON_MONEY_TYPES.METRIC_CHANGE, certainty: CERTAINTY.STATISTICAL },
 });
 const CONTRACT_TYPES = Object.freeze(Object.keys(TYPE_PROFILES));
 
@@ -193,6 +215,19 @@ const CAUSE_LINKS = Object.freeze({
   refunds_concentrated_by_product: [link('refund_increase', RELATIONS.RELATED_SYMPTOM), link('policy_catalogue_mismatch', RELATIONS.POSSIBLE_CAUSE)],
   demand_weighted_stockouts: [link('inventory_stockouts', RELATIONS.RELATED_SYMPTOM), link('abandonment_out_of_stock_items', RELATIONS.RELATED_SYMPTOM), link('order_volume_change', RELATIONS.POSSIBLE_EFFECT)],
   theme_change_conversion_drop: [link('funnel_stage_rate_drop', RELATIONS.RELATED_SYMPTOM), link('order_volume_change', RELATIONS.POSSIBLE_EFFECT)],
+  non_buying_traffic: [link('store_conversion_low', RELATIONS.POSSIBLE_EFFECT), link('traffic_without_orders', RELATIONS.RELATED_SYMPTOM)],
+  traffic_decline: [link('order_volume_change', RELATIONS.POSSIBLE_EFFECT), link('revenue_change', RELATIONS.POSSIBLE_EFFECT)],
+  dead_end_traffic_source: [link('content_to_commerce_gap', RELATIONS.RELATED_SYMPTOM), link('store_conversion_low', RELATIONS.POSSIBLE_EFFECT)],
+  device_conversion_gap: [link('mobile_engagement_gap', RELATIONS.RELATED_SYMPTOM), link('store_conversion_low', RELATIONS.POSSIBLE_EFFECT)],
+  cart_to_checkout_drop: [link('funnel_stage_rate_drop', RELATIONS.RELATED_SYMPTOM), link('store_conversion_low', RELATIONS.POSSIBLE_EFFECT)],
+  store_conversion_low: [link('non_buying_traffic', RELATIONS.POSSIBLE_CAUSE), link('dead_end_traffic_source', RELATIONS.POSSIBLE_CAUSE),
+    link('cart_to_checkout_drop', RELATIONS.POSSIBLE_CAUSE), link('traffic_without_orders', RELATIONS.RELATED_SYMPTOM)],
+  content_to_commerce_gap: [link('dead_end_traffic_source', RELATIONS.RELATED_SYMPTOM), link('store_conversion_low', RELATIONS.POSSIBLE_EFFECT)],
+  product_page_content_gap: [link('store_conversion_low', RELATIONS.POSSIBLE_EFFECT)],
+  price_anomaly: [link('active_products_zero_price', RELATIONS.RELATED_SYMPTOM)],
+  one_and_done_rate: [link('returning_customer_change', RELATIONS.RELATED_SYMPTOM), link('cohort_repeat_decline', RELATIONS.RELATED_SYMPTOM)],
+  repeat_buyers_lapsing: [link('returning_customer_change', RELATIONS.RELATED_SYMPTOM), link('order_volume_change', RELATIONS.POSSIBLE_EFFECT)],
+  cohort_repeat_decline: [link('one_and_done_rate', RELATIONS.RELATED_SYMPTOM), link('returning_customer_change', RELATIONS.RELATED_SYMPTOM)],
 });
 
 // How Revluma itself confirms the fix. recheck: every_sync (current-state
@@ -236,6 +271,18 @@ const VERIFICATION = Object.freeze({
   refunds_concentrated_by_product: plan('product_refund_rate', 'No product has at least 3 refunded units and a refund rate of 20% or more over the next 90 days.', 'next_window', 90),
   demand_weighted_stockouts: plan('out_of_stock_variants_with_recent_sales', 'No variant that sold at least 2 units in the last 60 days is out of stock after the next inventory sync.', 'every_sync'),
   theme_change_conversion_drop: plan('checkout_completion_rate_after_theme_change', 'Over the next 14 days the session-to-order rate interval against the 14 days before the change includes 0.', 'next_window', 14),
+  non_buying_traffic: plan('non_buying_session_share', 'Sessions from countries that never add to cart are below 10% of all sessions over the next 28 days.', 'next_window', 28),
+  traffic_decline: plan('average_daily_qualified_sessions', 'Over the next 28 days the interval of the fall in average daily sessions against the same previous window includes 0.', 'next_window', 28),
+  dead_end_traffic_source: plan('source_add_to_cart_rate', 'Over the next 28 days the source\'s add-to-cart rate is at least a quarter of the rest of the store, or the gap interval includes 0.', 'next_window', 28),
+  device_conversion_gap: plan('mobile_vs_desktop_add_to_cart_rate', 'Over the next 28 days the mobile add-to-cart rate is at least half the desktop rate, or the gap interval includes 0.', 'next_window', 28),
+  cart_to_checkout_drop: plan('cart_to_checkout_rate', 'Over the next 28 days at least 30% of cart sessions reach checkout.', 'next_window', 28),
+  store_conversion_low: plan('qualified_session_to_order_rate', 'Over the next 28 days at least 0.5% of qualified sessions become orders.', 'next_window', 28),
+  content_to_commerce_gap: plan('article_landing_add_to_cart_rate', 'Over the next 28 days at least 0.5% of sessions that land on articles add to cart.', 'next_window', 28),
+  product_page_content_gap: plan('thin_active_product_pages', 'Fewer than 20% of active products (or fewer than 20) have under 80 characters of description or no images after the next catalogue sync.', 'every_sync'),
+  price_anomaly: plan('variant_price_anomalies', 'No active variant has a compare-at price below its price or a price 10 times off its product type median after the next catalogue sync.', 'every_sync'),
+  one_and_done_rate: plan('one_order_buyer_share', 'Fewer than 85% of buyers in the next matured 12-month cohort ordered only once.', 'next_window', 90),
+  repeat_buyers_lapsing: plan('lapsing_repeat_buyers', 'Fewer than 20% of repeat buyers (or fewer than 10) are past twice their usual gap over the next 90 days.', 'next_window', 90),
+  cohort_repeat_decline: plan('cohort_90_day_repeat_rate', 'The next matured cohort\'s 90-day repeat-rate gap against the earlier cohorts includes 0.', 'next_window', 90),
 });
 
 const RECURRENCE_LOOKBACK_DAYS = 28;
@@ -539,6 +586,69 @@ function engineContractParts(type, e) {
         test: 'two_proportion_z', statistic: cmp ? cmp.z : null, threshold: 2.58,
         baseline: BASELINES.STORE_OWN_HISTORY, baselineDescription: 'The store\'s own 14 days before the live theme changed.' }) };
     }
+    // ---- Phase 4 detector wave B ------------------------------------------
+    case 'traffic_decline': {
+      // Ratio of average daily qualified sessions, delta-method interval on the
+      // log ratio (day-to-day spread), recorded as the fall: 1 - ratio.
+      const low = finite(e.declineLowPct) ? e.declineLowPct / 100 : null;
+      const high = finite(e.declineHighPct) ? e.declineHighPct / 100 : null;
+      const point = finite(e.dailyChangePct) ? -e.dailyChangePct / 100 : null;
+      return { money: null, confidence: statisticalConfidence({ type,
+        interval: low !== null && high !== null ? { of: 'average_daily_session_fall', low, point, high, level: 0.95, method: 'log_ratio_of_daily_means_delta' } : null,
+        n: intOrNull(e.previousSessions), armSizes: [e.currentDays, e.previousDays], perArmMinimum: 21,
+        test: 'log_ratio_of_daily_means_z', statistic: finite(e.zScore) ? e.zScore : null, threshold: null,
+        significant: e.significant === true && low !== null && low > 0,
+        baseline: BASELINES.STORE_OWN_PRIOR_WINDOW, baselineDescription: 'The store\'s own previous 28 reported days, per reported day.' }) };
+    }
+    case 'dead_end_traffic_source':
+    case 'device_conversion_gap': {
+      const dead = type === 'dead_end_traffic_source';
+      const ref = dead ? [e.restCartSessions, e.restSessions] : [e.desktopCartSessions, e.desktopSessions];
+      const test = dead ? [e.segmentCartSessions, e.segmentSessions] : [e.mobileCartSessions, e.mobileSessions];
+      const cmp = newcombeDifference(ref[0], ref[1], test[0], test[1]);
+      return { money: null, confidence: statisticalConfidence({ type,
+        interval: cmp ? { of: dead ? 'add_to_cart_rate_rest_minus_source' : 'add_to_cart_rate_desktop_minus_mobile', low: cmp.low, point: cmp.point, high: cmp.high, level: 0.95, method: 'newcombe_hybrid_score' } : null,
+        n: int(ref[1]) && int(test[1]) ? ref[1] + test[1] : null, armSizes: [test[1]], perArmMinimum: MIN_SAMPLE[type],
+        test: 'two_proportion_z', statistic: cmp ? cmp.z : null, threshold: 2.58,
+        baseline: BASELINES.STORE_OWN_SEGMENTS,
+        baselineDescription: dead ? 'All other sessions of the same store in the same window.' : 'Desktop sessions of the same store in the same window.' }) };
+    }
+    case 'cart_to_checkout_drop':
+    case 'store_conversion_low':
+    case 'one_and_done_rate': {
+      const spec = {
+        cart_to_checkout_drop: [e.checkoutSessions, e.cartSessions, 0.3, 'below', 'cart_to_checkout_rate', 'Fixed 30% review line (not an industry benchmark); the store\'s previous 28 days are shown for context.'],
+        store_conversion_low: [e.completedSessions, e.qualifiedSessions, 0.005, 'below', 'qualified_session_to_order_rate', 'Fixed 0.5% review line (not an industry benchmark); the store\'s previous 28 days are shown for context.'],
+        one_and_done_rate: [e.oneOrderBuyersCount, e.maturedBuyersCount, 0.85, 'above', 'one_order_buyer_share', 'Fixed 85% review line (not an industry benchmark) on the store\'s own matured buyers.'],
+      }[type];
+      const [k, n, line, side, of, description] = spec;
+      const w = wilsonInterval(k, n);
+      const significant = Boolean(w && (side === 'below' ? w.high < line : w.low > line));
+      const statistic = w && int(n, 1) ? (side === 'below' ? line - w.point : w.point - line) / Math.sqrt((line * (1 - line)) / n) : null;
+      return { money: null, confidence: statisticalConfidence({ type,
+        interval: w ? { of, low: w.low, point: w.point, high: w.high, level: 0.95, method: 'wilson_score', review_line: line } : null,
+        n: intOrNull(n), test: 'one_proportion_against_review_line', statistic, threshold: null, significant,
+        baseline: BASELINES.NONE_RECORDED_STATE, baselineDescription: description }) };
+    }
+    case 'cohort_repeat_decline': {
+      const cmp = newcombeDifference(e.priorCohortRepeaters, e.priorCohortBuyers, e.latestCohortRepeaters, e.latestCohortBuyers);
+      return { money: null, confidence: statisticalConfidence({ type,
+        interval: cmp ? { of: 'repeat_rate_prior_minus_latest_cohort', low: cmp.low, point: cmp.point, high: cmp.high, level: 0.95, method: 'newcombe_hybrid_score' } : null,
+        n: int(e.priorCohortBuyers) && int(e.latestCohortBuyers) ? e.priorCohortBuyers + e.latestCohortBuyers : null,
+        armSizes: [e.priorCohortBuyers, e.latestCohortBuyers], perArmMinimum: MIN_SAMPLE[type],
+        test: 'two_proportion_z', statistic: cmp ? cmp.z : null, threshold: 2.58,
+        baseline: BASELINES.STORE_OWN_HISTORY, baselineDescription: 'The store\'s own first-time buyers in the two earlier 90-day cohorts.' }) };
+    }
+    case 'non_buying_traffic':
+      return { money: null, confidence: recordedConfidence(e.totalSessions) };
+    case 'content_to_commerce_gap':
+      return { money: null, confidence: recordedConfidence(e.contentSessions) };
+    case 'product_page_content_gap':
+      return { money: null, confidence: recordedConfidence(e.activeProductsCount) };
+    case 'price_anomaly':
+      return { money: null, confidence: recordedConfidence(e.variantsCheckedCount) };
+    case 'repeat_buyers_lapsing':
+      return { money: null, confidence: recordedConfidence(e.repeatBuyersCount) };
     case 'payment_decline_pattern':
       return { money: null, confidence: recordedConfidence(e.paymentAttemptsCount) };
     case 'policy_catalogue_mismatch':
