@@ -111,6 +111,11 @@ async function main() {
       assert.equal(byId.integrity_refund_transactions_unread.metrics.readable_by_detector, 1);
       assert.equal(byId.refund_rate_elevated.metrics.refunded, 40);
       assert.equal(byId.non_buying_traffic_segment.metrics.segments[0].value, 'China');
+      // Phase 5 pixel probes: one refused store code in 3 checkouts (one counted by session), one delivery error in 3.
+      assert.equal(byId.pixel_discount_code_refused.metrics.pixel_checkouts, 3);
+      assert.equal(byId.pixel_discount_code_refused.metrics.top_code_checkouts, 3);
+      assert.equal(byId.pixel_checkout_error_recurring.metrics.top_error_type, 'DELIVERY_ERROR');
+      assert.equal(byId.pixel_checkout_error_recurring.metrics.top_error_checkouts, 3);
     });
 
     await record('recorded mode scores stored findings and persists the precision ledger', async () => {
