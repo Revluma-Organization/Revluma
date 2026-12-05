@@ -44,17 +44,61 @@ app:
    - **Allowed redirection URLs:**
      - `https://api.getrevluma.com/api/v1/shopify/callback`
      - `https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback`
-   - **Access scopes:** paste exactly this list (read scopes only; leave
-     out `write_discounts`, the backend never requests write scopes for
-     pilot stores):
+   - **Access scopes:** paste exactly this list (read scopes plus
+     `write_pixels`; leave out `write_discounts`, the backend never requests
+     commerce write scopes for pilot stores):
 
      ```
-     read_analytics,read_assigned_fulfillment_orders,read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_fulfillments,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_payment_terms,read_price_rules,read_products,read_reports,read_returns,read_shipping,read_shopify_payments_accounts,read_shopify_payments_disputes,read_shopify_payments_payouts,read_themes
+     read_analytics,read_assigned_fulfillment_orders,read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_fulfillments,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_payment_terms,read_price_rules,read_products,read_reports,read_returns,read_shipping,read_shopify_payments_accounts,read_shopify_payments_disputes,read_shopify_payments_payouts,read_themes,write_pixels
      ```
 
      This is the main app's read scopes plus `read_legal_policies` (store
      policies) and `read_online_store_navigation` (menus), which the backend
      always asks for. Add those two to the main app as well.
+
+     > **`write_pixels` is not optional.** It is the only write scope
+     > Revluma requests, and it only lets Revluma add its own analytics Web
+     > Pixel (`webPixelCreate`). Without it the merchant's consent screen
+     > cannot offer the pixel, `webPixelCreate` refuses with
+     > `missing_scope`, and every pixel-fed detector and every checkout-step
+     > reason stays `unavailable` on that store.
+     >
+     > **The app version must declare a scope before any install can grant
+     > it.** Shopify grants the *intersection* of the app's declared scopes
+     > and the scopes the OAuth request asks for. Declaring `write_pixels`
+     > in the Dev Dashboard is permission, not grant. Both halves are
+     > required:
+     >
+     > 1. `write_pixels` in this app's Access scopes, then **release the
+     >    version**.
+     > 2. `write_pixels` in the backend's `SHOPIFY_SCOPES` environment
+     >    variable, so `buildInstallUrl` actually asks for it.
+     > 3. A fresh connect from Integrations, so the merchant is shown the
+     >    new consent screen.
+     >
+     > Skipping (2) is silent: the app looks correctly configured, the
+     > merchant reconnects, and the grant still arrives without
+     > `write_pixels`. Verify with the query in §Verifying the grant below,
+     > never by looking at the Dev Dashboard alone.
+
+     <a id="verifying-the-grant"></a>
+     **Verifying the grant.** After the reconnect, check the store's real
+     grant rather than the app's declaration:
+
+     ```sql
+     select shop_domain,
+            granted_scopes like '%write_pixels%' as has_write_pixels,
+            access_token_expires_at
+     from stores order by shop_domain;
+     ```
+
+     `has_write_pixels` must be `true` before the pixel can be installed.
+     Then install it from Integrations, which calls
+     `POST /api/v1/funnel/pixel/connect`, and confirm the first row appears:
+
+     ```sql
+     select store_id, status, installed_at from store_pixel_connections;
+     ```
    - **Compliance webhooks:**
      - Customer data request: `https://api.getrevluma.com/api/v1/webhooks/shopify/customers/data_request`
      - Customer data erasure: `https://api.getrevluma.com/api/v1/webhooks/shopify/customers/redact`

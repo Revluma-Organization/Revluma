@@ -80,7 +80,10 @@ function permissionsCheck(live) {
   }
   const pixelMissing = PIXEL_SCOPES.filter(scope => !live.scopes.has(scope));
   return { id: 'permissions', status: 'ok', title: 'Permissions',
-    message: `${live.scopes.size} read-only permissions verified with Shopify.${pixelMissing.length ? ' The optional storefront pixel permission is not granted yet.' : ''}`,
+    // "Not granted yet" read as a defect, and it was the only place a merchant
+    // ever saw the pixel mentioned. State it as a choice with a consequence,
+    // because the pixel is the only way to see where shoppers abandon.
+    message: `${live.scopes.size} read-only permissions verified with Shopify.${pixelMissing.length ? ' Storefront insight is off, so checkout drop-off and cart reasons cannot be measured until it is turned on.' : ' Storefront insight is on.'}`,
     granted_count: live.scopes.size, missing: [], optional_missing: pixelMissing };
 }
 

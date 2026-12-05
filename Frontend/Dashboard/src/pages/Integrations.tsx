@@ -833,6 +833,20 @@ export default function Integrations() {
                               onRetrySync={() => void handleRetryStoreSetup(store.id)}
                             />
                           )}
+                          {/*
+                            Storefront insight is a first-class part of setup, not a
+                            diagnostic. It lived inside the "Shopify setup" modal until
+                            now, which is why the pixel was installed on zero stores:
+                            the only control that enables checkout-step evidence was
+                            three disclosures deep. Placement is pinned by a test.
+                          */}
+                          {store.connection_status === "connected" && (
+                            <StorePixelCard
+                              storeId={store.id}
+                              onReconnect={() => void handleReconnect(store)}
+                              className="mt-5"
+                            />
+                          )}
                         </div>
                         {webhookDetailsStoreId === store.id && createPortal(
                           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Shopify setup details">
@@ -901,9 +915,6 @@ export default function Integrations() {
                               ))}
                             </ul>
                           </section>
-                          {store.connection_status === "connected" && (
-                            <StorePixelCard storeId={store.id} onReconnect={() => void handleReconnect(store)} />
-                          )}
                           {retryFeedback?.storeId === store.id && (
                             <p role={retryFeedback.state === "failed" ? "alert" : "status"} className={cn("mt-4 rounded-lg border p-3 text-xs leading-relaxed", retryFeedback.state === "success" ? "border-emerald-500/25 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300" : retryFeedback.state === "failed" ? "border-red-500/25 bg-red-500/5 text-red-700 dark:text-red-300" : "border-slate-200 bg-white text-slate-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300")}>{retryFeedback.message}</p>
                           )}
