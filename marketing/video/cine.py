@@ -598,9 +598,14 @@ class Episode:
     # ------------------------------------------------ captions: short phrases, broken at punctuation
     def _caption_chunks(self):
         out = []
+        fnt = R.font("body", 60, 700)  # measured in layout px, same at every resolution
+        max_w = BW * 0.86
         for sc in self.scenes:
             cur = []
             for i, (t0, t1, w) in enumerate(sc.words):
+                if cur and fnt.getlength(" ".join(x[2] for x in cur + [(t0, t1, w)])) > max_w:
+                    out.append(cur)
+                    cur = []
                 cur.append((t0, t1, w))
                 end_here = re.search(r"[.,?!;:]$", w) or len(cur) >= 4 or i == len(sc.words) - 1
                 if end_here and not (len(cur) == 1 and len(re.sub(r"\W", "", w)) <= 3 and i < len(sc.words) - 1

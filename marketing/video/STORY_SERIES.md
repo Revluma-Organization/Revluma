@@ -112,3 +112,15 @@ Toolchain (all offline, nothing is persisted outside the repo):
   - `cine.py <ep> --sheet` gives a contact sheet; `--preview t...` gives single frames.
   - `--res 1080` makes a draft (about 6 min).
   - `--res 2160` makes the 4K master plus a 1080p copy.
+
+### Part 2 product screens (real dashboard components)
+These come from the dashboard's own DEV preview routes, which use sample data built into the repo,
+captured in dark theme at 2x with `tools/dashboard_shots.cjs`. Crops are in CSS px:
+- `command_center`: `/dashboard/__preview/brief-document`, box (338, 62, 1262, 550), the Operational Brief executive briefing.
+- `store_performance`: `/dashboard/__preview/performance`, box (197, 90, 1042, 662).
+- `evidence`: brief-document, box (338, 1192, 1262, 1636), Intelligence findings (verified evidence vs unconfirmed factors).
+- `rev_intelligence`: performance, box (1044, 194, 1372, 714), "Worth your attention" with "Investigate with Rev".
+- `next_steps`: brief-document, box (338, 884, 1262, 1168), Recommended priorities + Critical developments.
+
+The sample data is in USD. For a store-specific episode, capture the live dashboard of that store,
+so money shows in the store's own currency.
