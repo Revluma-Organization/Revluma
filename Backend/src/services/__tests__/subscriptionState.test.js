@@ -6,11 +6,21 @@ const { resolveSubscriptionState, isWritable, STATE, TRIAL_DAYS } = require('../
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date('2026-12-06T12:00:00Z');
 
-/** Minimal Prisma double: only the two reads this module performs. */
+/**
+ * Minimal Prisma double: only the two reads this module performs.
+ *
+ * It honours `select`, and that matters. The first version of the past_due fix
+ * did not select `updated_at`, so the grace window anchored to `now` on every
+ * call and could never expire. A double that returned the whole object hid
+ * that completely — the test passed while the feature was broken. Anything not
+ * selected comes back undefined, exactly as Prisma would.
+ */
 function fakePrisma({ subscription = null, organization = null } = {}) {
+  const project = (row, select) =>
+    row && select ? Object.fromEntries(Object.keys(select).filter((k) => k in row).map((k) => [k, row[k]])) : row;
   return {
-    subscriptions: { findUnique: async () => subscription },
-    organizations: { findUnique: async () => organization },
+    subscriptions: { findUnique: async ({ select }) => project(subscription, select) },
+    organizations: { findUnique: async ({ select }) => project(organization, select) },
   };
 }
 
@@ -130,4 +140,85 @@ test('reads stay open for an expired workspace — only writes are gated', async
   // Nothing in the state object is a signal to deny GETs; that is the caller's
   // choice of where to mount the gate.
   assert.equal(state.state, STATE.EXPIRED);
+});
+
+// ─── past_due grace ──────────────────────────────────────────────────────────
+//
+// `invoice.payment_failed` writes `past_due`. Before this handling existed, that
+// status fell through to the trial branch, so a merchant whose card expired was
+// demoted to "trialing" and then expired seven days after their *organization
+// was created* — sometimes instantly. These pin the recovery window.
+
+const { PAST_DUE_GRACE_DAYS } = require('../subscriptionState');
+
+test('a failed payment keeps the workspace writable during grace', async () => {
+  const state = await resolveSubscriptionState(
+    fakePrisma({
+      subscription: {
+        status: 'past_due',
+        plan: 'starter',
+        updated_at: new Date(NOW.getTime() - DAY), // failed yesterday
+      },
+      organization: orgCreated(400), // a long-standing customer
+    }),
+    'org_1',
+    NOW,
+  );
+  assert.equal(state.state, STATE.PAST_DUE);
+  assert.equal(state.writable, true);
+  assert.equal(state.days_remaining, PAST_DUE_GRACE_DAYS - 1);
+});
+
+test('past_due does NOT fall through to the trial window', async () => {
+  // The regression: an org created 400 days ago would have been "expired"
+  // immediately under the trial branch, locking out a paying customer.
+  const state = await resolveSubscriptionState(
+    fakePrisma({
+      subscription: { status: 'past_due', updated_at: new Date(NOW.getTime() - 60_000) },
+      organization: orgCreated(400),
+    }),
+    'org_1',
+    NOW,
+  );
+  assert.notEqual(state.state, STATE.EXPIRED);
+  assert.equal(state.writable, true);
+  assert.equal(state.source, 'subscriptions.status');
+});
+
+test('grace exhausted becomes read-only but stays distinguishable from a dead trial', async () => {
+  const state = await resolveSubscriptionState(
+    fakePrisma({
+      subscription: {
+        status: 'past_due',
+        updated_at: new Date(NOW.getTime() - (PAST_DUE_GRACE_DAYS + 1) * DAY),
+      },
+      organization: orgCreated(400),
+    }),
+    'org_1',
+    NOW,
+  );
+  assert.equal(state.state, STATE.EXPIRED);
+  assert.equal(state.writable, false);
+  assert.equal(state.source, 'past_due_grace_exhausted');
+});
+
+test('a missing updated_at grants the full grace window, not zero', async () => {
+  // The failure was just recorded; the merchant is owed the benefit of the
+  // doubt rather than an instant lockout on a data gap.
+  const state = await resolveSubscriptionState(
+    fakePrisma({
+      subscription: { status: 'past_due' },
+      organization: orgCreated(400),
+    }),
+    'org_1',
+    NOW,
+  );
+  assert.equal(state.state, STATE.PAST_DUE);
+  assert.equal(state.writable, true);
+  assert.equal(state.days_remaining, PAST_DUE_GRACE_DAYS);
+});
+
+test('the grace window is configurable', () => {
+  assert.ok(Number.isInteger(PAST_DUE_GRACE_DAYS));
+  assert.ok(PAST_DUE_GRACE_DAYS >= 1, 'a zero-day grace window would be a lockout');
 });

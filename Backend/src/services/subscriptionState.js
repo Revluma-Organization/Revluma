@@ -37,12 +37,29 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const STATE = Object.freeze({
   ACTIVE: 'active',       // paid and current
   TRIALING: 'trialing',   // inside the free window
-  EXPIRED: 'expired',     // trial over, never paid
+  PAST_DUE: 'past_due',   // payment failed; inside the grace window
+  EXPIRED: 'expired',     // trial over, never paid, or grace exhausted
   CANCELLED: 'cancelled', // paid before, stopped
 });
 
+/**
+ * How long a failed renewal keeps working.
+ *
+ * A card expiring is not a cancellation: banks decline for a dozen transient
+ * reasons, and cutting a paying merchant off the hour their renewal bounces
+ * turns a recoverable billing hiccup into a churn event. Three days is long
+ * enough for Paystack's retry schedule and for the merchant to see the email,
+ * and short enough that it is not a free month.
+ *
+ * Overridable so the window can be tuned without a deploy.
+ */
+const PAST_DUE_GRACE_DAYS = Math.max(
+  1,
+  Number.parseInt(process.env.SUBSCRIPTION_PAST_DUE_GRACE_DAYS || '', 10) || 3,
+);
+
 /** States that permit creating new work. */
-const WRITABLE_STATES = new Set([STATE.ACTIVE, STATE.TRIALING]);
+const WRITABLE_STATES = new Set([STATE.ACTIVE, STATE.TRIALING, STATE.PAST_DUE]);
 
 function isWritable(state) {
   return WRITABLE_STATES.has(state);
@@ -68,7 +85,11 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
   const [subscription, organization] = await Promise.all([
     prisma.subscriptions.findUnique({
       where: { organization_id: organizationId },
-      select: { status: true, trial_ends_at: true, plan: true, current_period_end: true },
+      // `updated_at` is the anchor for the past_due grace window. Without it
+      // in this select Prisma never returns the column, the window silently
+      // reset to `now` on every request, and a failed payment stayed writable
+      // forever.
+      select: { status: true, trial_ends_at: true, plan: true, current_period_end: true, updated_at: true },
     }),
     prisma.organizations.findUnique({
       where: { id: organizationId },
@@ -114,6 +135,54 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
     return { state: STATE.CANCELLED, writable: false, days_remaining: 0, source: 'subscriptions.status' };
   }
 
+  /**
+   * `past_due` is written by the `invoice.payment_failed` webhook. Without this
+   * branch it fell through to the trial logic below, so a merchant whose card
+   * merely expired was demoted to "trialing" and then expired seven days after
+   * their *organization was created* — sometimes instantly. That turned a
+   * recoverable declined payment into a lockout, and it was the one state the
+   * gate got wrong.
+   *
+   * The grace window is anchored to `updated_at` (when the failure was
+   * recorded), not to `created_at`. Falling back to now on a missing timestamp
+   * grants the full window rather than zero: the failure just happened, so the
+   * merchant is owed the benefit of the doubt.
+   */
+  if (storedStatus === 'past_due') {
+    // Belt and braces: if `updated_at` is missing the column was not selected
+    // or the row predates the default. Grant the window but say so, because a
+    // silently-resetting grace period is a lockout that never arrives.
+    const failedAt = subscription?.updated_at ? new Date(subscription.updated_at) : now;
+    if (!subscription?.updated_at) {
+      // eslint-disable-next-line no-console
+      console.warn('[subscription] past_due row without updated_at; grace anchored to now');
+    }
+    const graceEndsAt = new Date(failedAt.getTime() + PAST_DUE_GRACE_DAYS * DAY_MS);
+    const remaining = daysRemaining(graceEndsAt, now);
+
+    if (graceEndsAt.getTime() > now.getTime()) {
+      return {
+        state: STATE.PAST_DUE,
+        writable: true,
+        days_remaining: remaining,
+        grace_ends_at: graceEndsAt.toISOString(),
+        plan: subscription?.plan || null,
+        source: 'subscriptions.status',
+      };
+    }
+
+    // Grace exhausted. Read-only, but still distinct from a trial that never
+    // converted — this merchant paid at least once and may still fix the card.
+    return {
+      state: STATE.EXPIRED,
+      writable: false,
+      days_remaining: 0,
+      grace_ends_at: graceEndsAt.toISOString(),
+      plan: subscription?.plan || null,
+      source: 'past_due_grace_exhausted',
+    };
+  }
+
   // Trial end: the row's own date wins when present. Without a row, the trial
   // window starts at the organization's creation, so signup-and-use merchants
   // are treated exactly like those who visited the billing page.
@@ -152,6 +221,7 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
 module.exports = {
   STATE,
   TRIAL_DAYS,
+  PAST_DUE_GRACE_DAYS,
   resolveSubscriptionState,
   isWritable,
   daysRemaining,
