@@ -4,6 +4,7 @@ const { body } = require('express-validator');
 
 const adminKeyController = require('../controller/adminKeyController');
 const adminShopifyDiagnosticsController = require('../controller/adminShopifyDiagnosticsController');
+const adminScopeDeltaController = require('../controller/adminScopeDeltaController');
 const adminSyncCoverageController = require('../controller/adminSyncCoverageController');
 const adminUniversalCoverageController = require('../controller/adminUniversalCoverageController');
 const adminSchemaDriftController = require('../controller/adminSchemaDriftController');
@@ -85,6 +86,12 @@ router.delete('/keys/:id', adminKeyController.revokeKey);
 // Read-only live diagnostic of a Shopify installation (admin-only, no-store).
 // Never returns tokens or customer data; see shopifyAccessDiagnostic notes.
 router.get('/shopify/stores/:storeId/access', adminShopifyDiagnosticsController.getShopifyStoreAccess);
+
+// Read-only scope delta: why a capability is missing and who must fix it
+// (admin-only, no customer data). ?declared=<scopes> names the app version's
+// declared set; without it the cause is reported as unknown, never as the
+// merchant's fault.
+router.get('/shopify/stores/:storeId/scope-delta', adminScopeDeltaController.getShopifyStoreScopeDelta);
 
 // Read-only per-domain sync coverage (admin-only, no customer data).
 router.get('/shopify/stores/:storeId/sync-coverage', adminSyncCoverageController.getShopifyStoreSyncCoverage);
