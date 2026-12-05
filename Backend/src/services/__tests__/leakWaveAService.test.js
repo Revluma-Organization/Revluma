@@ -17,7 +17,7 @@ const store = { id: 'store-1', shop_domain: 'shop.example' };
 const scope = { organizationId: '11111111-1111-4111-8111-111111111111', storeId: 'store-1' };
 
 const DOMAINS = ['abandoned_checkouts', 'orders', 'transactions', 'shop.policies', 'products', 'analytics.reports', 'content.redirects',
-  'content.pages', 'content.blogs', 'fulfillments', 'order.risk', 'refunds', 'inventory', 'themes'];
+  'content.pages', 'content.blogs', 'collections', 'fulfillments', 'order.risk', 'refunds', 'inventory', 'themes'];
 const freshDomains = () => new Map(DOMAINS.map((domain) => [domain, { domain, status: 'ok', last_succeeded_at: daysAgo(0.1) }]));
 
 function fakeDb(overrides = {}) {
