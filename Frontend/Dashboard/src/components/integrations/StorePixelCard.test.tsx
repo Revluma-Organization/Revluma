@@ -16,9 +16,9 @@ describe("StorePixelCard", () => {
     vi.spyOn(api, "get").mockResolvedValue(pixel() as never);
     const post = vi.spyOn(api, "post").mockResolvedValue(pixel({ state: "awaiting_events" }) as never);
     render(<StorePixelCard storeId="store-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add the Revluma pixel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on storefront insight" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/funnel/pixel/connect", { store_id: "store-1" }));
-    expect(await screen.findByText(/Waiting for the first storefront visit/)).toBeInTheDocument();
+    expect(await screen.findByText(/waiting for the first visit/i)).toBeInTheDocument();
     expect(screen.getByText(/changes nothing in your store/)).toBeInTheDocument();
   });
 
@@ -26,7 +26,7 @@ describe("StorePixelCard", () => {
     vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "missing_scope", can_connect: false, missing_scopes: ["write_pixels"] }) as never);
     const onReconnect = vi.fn();
     render(<StorePixelCard storeId="store-1" onReconnect={onReconnect} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Reconnect Shopify to allow the pixel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect Shopify to approve pixel access" }));
     expect(onReconnect).toHaveBeenCalled();
   });
 
@@ -34,8 +34,42 @@ describe("StorePixelCard", () => {
     vi.spyOn(api, "get").mockResolvedValue(pixel() as never);
     vi.spyOn(api, "post").mockRejectedValue(new ApiError(409, "conflict", { error: { code: "PIXEL_SCOPE_REQUIRED" } }));
     render(<StorePixelCard storeId="store-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add the Revluma pixel" }));
-    expect(await screen.findByText("Reconnect Shopify first to grant pixel access.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Turn on storefront insight" }));
+    expect(await screen.findByText(/Reconnect the store to approve it/i)).toBeInTheDocument();
+  });
+});
+
+describe("StorePixelCard honesty", () => {
+  it("states the consequence of the pixel being off, not just its state", async () => {
+    // The old copy said "Not added yet", which describes the mechanism and hides
+    // the cost. A merchant needs to know what Revluma cannot answer without it.
+    vi.spyOn(api, "get").mockResolvedValue(pixel() as never);
+    render(<StorePixelCard storeId="store-1" />);
+    expect(await screen.findByText(/Off — storefront insight is not being collected/)).toBeInTheDocument();
+    expect(screen.getByText(/which checkout step shoppers abandon at/i)).toBeInTheDocument();
+  });
+
+  it("renders a readable state instead of nothing when the read fails", async () => {
+    // Previously a failed /funnel/pixel left the component returning null, which
+    // silently tells the merchant "no pixel" when the truth is "we could not
+    // tell". Those are different claims and must not collapse into one.
+    vi.spyOn(api, "get").mockRejectedValue(new Error("offline"));
+    render(<StorePixelCard storeId="store-1" />);
+    expect(await screen.findByText(/State could not be read/)).toBeInTheDocument();
+    expect(screen.getByText(/not a store problem/i)).toBeInTheDocument();
+  });
+
+  it("shows a loading state before the first read resolves", () => {
+    vi.spyOn(api, "get").mockReturnValue(new Promise(() => {}) as never);
+    render(<StorePixelCard storeId="store-1" />);
+    expect(screen.getByText(/Checking storefront insight/)).toBeInTheDocument();
+  });
+
+  it("warns that a silent pixel may have been removed or that nobody visited", async () => {
+    vi.spyOn(api, "get").mockResolvedValue(pixel({ state: "silent" }) as never);
+    render(<StorePixelCard storeId="store-1" />);
+    expect(await screen.findByText(/nothing has arrived for 3 days/i)).toBeInTheDocument();
+    expect(screen.getByText(/removed from your theme, or the storefront has had no visitors/i)).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { api } from '@/lib/api';
 import Integrations from './Integrations';
@@ -35,6 +35,12 @@ const connectedStore = {
 // independent sources (the UI joins them).
 function mockApi({ stores = [], states = [] }: { stores?: unknown[]; states?: unknown[] } = {}) {
   return vi.spyOn(api, 'get').mockImplementation((url: string) => {
+    if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
     if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
     if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse(states));
     return Promise.resolve(storesResponse(stores));
@@ -103,7 +109,13 @@ describe('Task 213 — canonical integration state on the integrations page', ()
 
   it('fail-closed: a failed states endpoint with store records renders Status unknown', async () => {
     vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
     if (String(url).includes('/integration-states')) return Promise.reject(new Error('offline'));
       return Promise.resolve(storesResponse([connectedStore]));
     });
@@ -114,7 +126,13 @@ describe('Task 213 — canonical integration state on the integrations page', ()
 
   it('per-store badge falls back to the store list additive block when polling has no state', async () => {
     vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
     if (String(url).includes('/integration-states')) return Promise.reject(new Error('offline'));
       return Promise.resolve(storesResponse([{ ...connectedStore, integration_state: canonicalState('synchronizing') }]));
     });
@@ -127,7 +145,13 @@ describe('Task 213 — canonical integration state on the integrations page', ()
 
   it('a store that has never completed a sync reads Synchronizing, not Refreshing', async () => {
     vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
       if (String(url).includes('/integration-states')) return Promise.reject(new Error('offline'));
       return Promise.resolve(storesResponse([{ ...connectedStore, last_synced_at: null, integration_state: canonicalState('synchronizing') }]));
     });
@@ -151,7 +175,13 @@ describe('Shopify integrations store list (failure + retry)', () => {
     let complete: (value: ReturnType<typeof storesResponse>) => void;
     let storesCalls = 0;
     vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
     if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse([]));
       storesCalls += 1;
       // First store-list call fails; the Retry call hangs until resolved.
@@ -169,7 +199,13 @@ describe('Shopify integrations store list (failure + retry)', () => {
 
   it('reports a repeated retry failure', async () => {
     const get = vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
     if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse([]));
       return Promise.reject(new Error('offline'));
     });
@@ -367,7 +403,13 @@ describe('Integrations page stays responsive while a store is being set up', () 
     let resolveSlow: ((value: unknown) => void) | null = null;
     const slowSignals: (AbortSignal | undefined)[] = [];
     vi.spyOn(api, 'get').mockImplementation((url: string, _params?: unknown, options?: { signal?: AbortSignal }) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
       if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse([canonicalState('synchronizing')]));
       storeCalls += 1;
       if (!slow) return Promise.resolve(storesResponse([settingUpStore]));
@@ -401,7 +443,13 @@ describe('Integrations page stays responsive while a store is being set up', () 
     let failing = false;
     let storeCalls = 0;
     vi.spyOn(api, 'get').mockImplementation((url: string) => {
-      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/funnel/pixel')) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+      });
+    }
+    if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
       if (String(url).includes('/integration-states')) return Promise.resolve(statesResponse([canonicalState('synchronizing')]));
       storeCalls += 1;
       return failing ? Promise.reject(new Error('timeout')) : Promise.resolve(storesResponse([settingUpStore]));
@@ -427,5 +475,41 @@ describe('Integrations page stays responsive while a store is being set up', () 
     await vi.advanceTimersByTimeAsync(12_000);
     expect(spy.mock.calls.filter(([url]) => url === '/stores').length).toBe(before);
     vi.useRealTimers();
+  });
+
+});
+
+describe('Storefront insight placement', () => {
+  beforeEach(() => { vi.restoreAllMocks(); });
+
+  it('shows the pixel control without opening diagnostics', async () => {
+    // The pixel is the only way to measure checkout drop-off, and it was
+    // installed on zero stores because the control lived inside the "Shopify
+    // setup" modal (opened by "View diagnostics"). That is three disclosures
+    // deep, so no merchant ever found it. This test pins the placement: the
+    // control must be reachable on the page itself.
+    mockApi({ stores: [connectedStore], states: [canonicalState('connected')] });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+
+    // No dialog is open.
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // The card is on the page, inside the store card, and offers the action.
+    const card = await screen.findByRole('region', { name: 'Storefront insight' });
+    expect(card).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Turn on storefront insight' })).toBeEnabled();
+
+    // It must not be inside any modal that a diagnostics click would open.
+    expect(card.closest('[role="dialog"]')).toBeNull();
+  });
+
+  it('does not show the pixel control for a disconnected store', async () => {
+    mockApi({
+      stores: [{ ...connectedStore, connection_status: 'disconnected' }],
+      states: [canonicalState('disconnected')],
+    });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    await screen.findByText(/Connect Your Store/i);
+    expect(screen.queryByRole('region', { name: 'Storefront insight' })).toBeNull();
   });
 });

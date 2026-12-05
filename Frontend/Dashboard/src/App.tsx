@@ -11,6 +11,7 @@ import { DashboardLayout } from './components/layout/DashboardLayout';
 import Overview from './pages/Overview';
 import { InvestigationPreview } from "@/components/rev/InvestigationPreview";
 import { StoreReadinessPreview } from "@/components/command-center/StoreReadinessPreview";
+import { StorePixelPreview } from "@/components/integrations/StorePixelPreview";
 import { BriefPreview } from "@/components/command-center/BriefPreview";
 import { BriefDocumentPreview } from "@/components/command-center/BriefDocumentPreview";
 import { PerformancePreview } from "@/components/command-center/PerformancePreview";
@@ -147,6 +148,13 @@ function App() {
                 <Route
                   path="/dashboard/__preview/performance"
                   element={<PerformancePreview />}
+                />
+              )}
+              {/* Harness for the Storefront insight card's states. */}
+              {import.meta.env.DEV && (
+                <Route
+                  path="/dashboard/__preview/store-pixel"
+                  element={<StorePixelPreview />}
                 />
               )}
               {/* Harness for the rebuilt Store Readiness & Performance screen. */}

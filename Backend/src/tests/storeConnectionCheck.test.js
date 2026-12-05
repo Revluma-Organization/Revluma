@@ -69,6 +69,26 @@ test('missing required permissions are an error; the optional pixel permission i
   const fullPermissions = full.checks.find(c => c.id === 'permissions');
   assert.equal(fullPermissions.status, 'ok');
   assert.deepEqual(fullPermissions.optional_missing, ['write_pixels', 'read_customer_events']);
+  // A missing optional scope must read as a consequence, not as a defect and
+  // not as a bare statement of fact: the pixel is the only way to measure
+  // checkout drop-off, so "off" has to say what the merchant cannot see.
+  assert.match(fullPermissions.message, /Storefront insight is off/);
+  assert.doesNotMatch(fullPermissions.message, /not granted yet/);
+});
+
+test('granted pixel access says storefront insight is on', async () => {
+  const withPixel = async () => ({
+    shop: { name: 'Demo' },
+    currentAppInstallation: { accessScopes: [
+      { handle: 'read_orders' }, { handle: 'read_products' }, { handle: 'read_inventory' },
+      { handle: 'read_checkouts' }, { handle: 'write_pixels' }, { handle: 'read_customer_events' },
+    ] },
+  });
+  const result = await checkStoreConnection({ db: db(), store: STORE, now: NOW, graphql: withPixel });
+  const permissions = result.checks.find(c => c.id === 'permissions');
+  assert.equal(permissions.status, 'ok');
+  assert.deepEqual(permissions.optional_missing, []);
+  assert.match(permissions.message, /Storefront insight is on/);
 });
 
 test('a refresh is reported as running only with a live sync lease', async () => {
