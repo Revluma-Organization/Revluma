@@ -77,8 +77,8 @@ export function resolveVelocityWindow(
   }
 
   for (const finding of data.findings) {
-    const start = parseDate(finding.reporting_period.current_start);
-    const end = parseDate(finding.reporting_period.current_end);
+    const start = parseDate(finding.reporting_period?.current_start);
+    const end = parseDate(finding.reporting_period?.current_end);
     if (start && end && end > start) {
       return {
         start: startOfUtcDay(start),

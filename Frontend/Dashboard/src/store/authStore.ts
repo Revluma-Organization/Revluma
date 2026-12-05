@@ -215,7 +215,14 @@ export const useAuthStore = create<AuthStore>()(
           }
 
           // --- PHASE 1: STANDARD LOGIN (If 2FA is OFF) ---
-          const { access_token, refresh_token, user } = res.data.data;
+          // A 2xx without a token payload is a contract violation, not a
+          // signed-in session: fail loudly here instead of destructuring
+          // `undefined` and dying with "Cannot read properties of undefined".
+          const session = res.data.data;
+          if (!session?.access_token || !session.user) {
+            throw new ApiError(0, 'Login response carried no session');
+          }
+          const { access_token, refresh_token, user } = session;
 
           invalidateSession();
           generation = currentSessionGeneration();
@@ -261,7 +268,11 @@ export const useAuthStore = create<AuthStore>()(
           if (generation !== currentSessionGeneration()) return;
 
           // Once verified, grab the real tokens and finally log the user in!
-          const { access_token, refresh_token, user } = res.data.data;
+          const verifiedSession = res.data.data;
+          if (!verifiedSession?.access_token || !verifiedSession.user) {
+            throw new ApiError(0, '2FA verification returned no session');
+          }
+          const { access_token, refresh_token, user } = verifiedSession;
 
           invalidateSession();
           generation = currentSessionGeneration();

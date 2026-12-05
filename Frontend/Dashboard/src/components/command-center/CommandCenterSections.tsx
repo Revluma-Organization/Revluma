@@ -100,7 +100,7 @@ function MetricValue({ metric }: { metric: BusinessMetric }) {
   return metric.value!.toLocaleString();
 }
 
-type HealthItem = { id: string; label: string; value: React.ReactNode; availability: string; detail: string; freshness: string; icon: React.ElementType };
+type HealthItem = { id: string; label: string; value: React.ReactNode; availability: string; detail: React.ReactNode; freshness: string; icon: React.ElementType };
 function resourceFor(data: CommandCenterData, id: string) { return data.evidence.resources.find(item => item.resource === id) || null; }
 
 const canonicalIcons = { revenue: CircleDollarSign, orders: ShoppingBag, checkouts: ShoppingCart, product_availability: PackageCheck, integration: PlugZap };

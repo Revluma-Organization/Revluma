@@ -63,7 +63,7 @@ import { normaliseRevAnswer, coveredBy, legacyResponseToPayload, recordList, str
 import RevMarkdown from "@/components/rev/RevMarkdown";
 import {
   streamRevAnswer, RevStreamError,
-  type RevAnswerPayload, type InvestigationStep,
+  type RevAnswerPayload, type InvestigationStep, type SelectedFindingContext,
 } from "@/lib/revStream";
 import { classifyRevFailure, classifyRevResponseError, isAssertiveRevFailure } from "@/lib/revError";
 
@@ -1578,7 +1578,7 @@ export default function RevIntell() {
         // left behind (topic change); older echoes must not resurrect it and
         // re-attach finding_id on the next send. Payloads that predate the
         // echo carry no key and are skipped for backward compatibility.
-        let persistedFinding = null;
+        let persistedFinding: SelectedFindingContext | null = null;
         for (const message of [...parsed].reverse()) {
           const payload = message.payload;
           if (!payload || typeof payload !== 'object') continue;
@@ -1777,19 +1777,30 @@ export default function RevIntell() {
   // payload so verified facts, hypotheses and unknowns are never dropped.
   function normaliseTurn(data: RevTurnPayload): { content: string | RevResponse; payload?: RevAnswerPayload } {
     const responseType = (data?.response_type || "analysis") as ResponseType;
+    // Legacy `RevResponse` models only the persisted numeric `{ score, basis }`
+    // confidence. The wire type is a union with the newer evidence-derived
+    // contract, which `normaliseRevAnswer` handles and `RevInvestigationView`
+    // renders; taking it here would show the badge the newer path hides.
+    const legacyConfidence = data?.response?.confidence;
+    const numericConfidence =
+      legacyConfidence && "score" in legacyConfidence ? legacyConfidence : undefined;
     const revResponse: RevResponse = {
       response_type: responseType,
-      text: data?.text ?? data?.response?.text,
+      text: data?.text,
       situation: data?.response?.situation ?? data?.situation,
       insight: data?.response?.insight ?? data?.insight,
       implication: data?.response?.implication ?? data?.implication,
       recommendation: data?.response?.recommendation ?? data?.recommendation,
-      confidence: data?.response?.confidence ?? (
+      confidence: numericConfidence ?? (
         data?.confidence_score !== undefined
           ? { score: data.confidence_score, basis: data.confidence_basis || "" }
           : undefined
       ),
-      actions: data?.response?.actions || data?.actions || [],
+      actions: (data?.response?.actions || data?.actions || []).map((action) => ({
+        label: action.label,
+        tool: action.tool ?? null,
+        params: action.params ?? {},
+      })),
       agents_used: data?.meta?.agents_used || data?.agents_used || [],
       warnings: data?.response?.warnings || data?.warnings || [],
     };
@@ -1928,11 +1939,11 @@ export default function RevIntell() {
           const failure = classifyRevResponseError(failCode);
           patch(message => ({
             ...message, isStreaming: false, hasError: true,
-            errorCode: data?.error?.code,
+            errorCode: failCode ?? undefined,
             retryable: failure.retryable,
             retryAfterSeconds: failure.retryAfterSeconds,
-            persistence: persisted ? "persisted" : FINDING_ERRORS.includes(data?.error?.code) ? "not-persisted" : "unknown",
-            content: cleanError(failCode),
+            persistence: persisted ? "persisted" : failCode && FINDING_ERRORS.includes(failCode) ? "not-persisted" : "unknown",
+            content: cleanError(failCode ?? undefined),
           }));
         } else {
           acceptDraft();

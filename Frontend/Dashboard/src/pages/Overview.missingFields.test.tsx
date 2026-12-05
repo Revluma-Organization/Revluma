@@ -15,10 +15,16 @@ import { ccFixture, ccFinding } from "@/test/commandCenterFixtures";
  *   evidence.source             -> findingDisplay.categoryLabelFor
  *   category                    -> operationalBriefModel.categoryLabel
  *
- * They are typed as strings in `Finding`, which is exactly why the compiler
- * never objected and the fixtures never exercised them: the declared type was
- * treated as a guarantee about the wire. It is not. A finding stored before a
- * field existed, or one built by a producer that omits it, arrives without it.
+ * They *used* to be typed as required strings in `Finding`, which is exactly
+ * why the compiler never objected and the fixtures never exercised them: the
+ * declared type was treated as a guarantee about the wire. It is not. A finding
+ * stored before a field existed, or one built by a producer that omits it,
+ * arrives without it.
+ *
+ * `Finding` now marks those fields optional and `tsconfig.app.json` enables
+ * `strictNullChecks`, so the compiler rejects an unguarded read at build time
+ * (see `findingTypeContract.test.ts`). This test stays as the runtime half of
+ * the pair: it proves the guards are actually in place, not merely type-safe.
  *
  * This renders the real page with a mocked hook and asserts it renders at all.
  */

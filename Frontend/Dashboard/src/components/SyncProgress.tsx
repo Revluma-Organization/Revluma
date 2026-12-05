@@ -181,7 +181,7 @@ export function SyncProgressCard({
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={showPercent ? overall.percent : undefined}
+          aria-valuenow={showPercent ? overall.percent ?? undefined : undefined}
           aria-label={`Synchronization progress: ${line}`}
           aria-busy={inFlight || undefined}
         >

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { OperationalBriefingSection } from "@/components/command-center/OperationalBriefingSection";
 import { ccFixture, ccFinding, ccMetric } from "@/test/commandCenterFixtures";
 import { businessHealthFixture } from "@/test/businessHealthFixtures";
-import type { CommandCenterData } from "@/components/command-center/types";
+import type { CommandCenterData, Finding } from "@/components/command-center/types";
 
 /**
  * DEV-only harness for "Today's brief".
@@ -78,17 +78,20 @@ function build(
   scenario: "rich" | "quiet" | "unreadable" | "no-metrics" | "priority" | "stale",
 ): CommandCenterData {
   const base = ccFixture();
+  // Dev-preview scenarios mutate the fixture into shapes the real contract
+  // does not require (a metric without a definition, a finding without a
+  // category). Cast once here instead of widening the production types.
   const data: CommandCenterData = {
     ...base,
     context: {
       ...base.context,
-      store: { ...base.context.store, iana_timezone: "America/New_York" },
+      store: { ...base.context.store, iana_timezone: "America/New_York" } as CommandCenterData["context"]["store"],
     },
     metrics: [
       ccMetric({ id: "net_sales_today", value: 2140, unit: "money", currency: "USD" }),
       ccMetric({ id: "orders_today", label: "Orders today", value: 18, unit: "count" }),
       ccMetric({ id: "units_sold_today", label: "Units sold today", value: 26, unit: "count" }),
-    ],
+    ] as unknown as CommandCenterData["metrics"],
     business_state: { ...base.business_state, presentation_status: "current" },
     business_health: businessHealthFixture({
       reporting_period: {
@@ -190,7 +193,7 @@ function build(
   }
 
   if (scenario === "priority") {
-    const finding = ccFinding({
+    const finding: Finding = ccFinding({
       id: "11111111-2222-3333-4444-555555555555",
       title: "Checkout completion fell",
       description:
@@ -207,7 +210,7 @@ function build(
         read_only: true,
         executed: false,
       },
-    } as never);
+    }) as unknown as Finding;
     return {
       ...data,
       priority_finding: finding,

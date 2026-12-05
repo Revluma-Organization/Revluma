@@ -67,6 +67,7 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
+  if (!user) return null;
   if (!user.tenant_id) return <WorkspaceSelection />;
   // A workspace switch is a hard client-data boundary. Remount the complete
   // protected subtree so local pages, streams and non-React-query caches from
