@@ -64,5 +64,37 @@
     if (blur > 0.05) el.style.filter = `blur(${blur.toFixed(2)}px)`; else if (!el.dataset.mb) el.style.filter = '';
   }
 
-  window.M = { clamp, lerp, E, prog, vel, win, rng, letters, mblur, set };
+  /** keyframes: kf(t, [[t0, v0], [t1, v1, ease?], ...]) -> value; v may be a number or an array of numbers */
+  function kf(t, keys) {
+    if (t <= keys[0][0]) return keys[0][1];
+    for (let i = 1; i < keys.length; i++) {
+      const [t1, v1, ease = E.inOutCubic] = keys[i], [t0, v0] = keys[i - 1];
+      if (t <= t1) {
+        const p = ease(clamp((t - t0) / (t1 - t0)));
+        return Array.isArray(v0) ? v0.map((a, k) => lerp(a, v1[k], p)) : lerp(v0, v1, p);
+      }
+    }
+    return keys[keys.length - 1][1];
+  }
+  /** smooth closed blob path through points generated in polar coordinates (Catmull-Rom -> cubic Bezier) */
+  function blobPath(cx, cy, R, t, seed = 1, n = 9, amp = 0.12) {
+    const r = rng(seed), ph = Array.from({ length: 4 }, () => [r() * 6.28, 0.4 + r() * 0.9]);
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      let k = 1;
+      ph.forEach(([p, w], j) => { k += (amp / (j + 1)) * Math.sin((j + 2) * a + p + w * t); });
+      pts.push([cx + Math.cos(a) * R * k, cy + Math.sin(a) * R * k]);
+    }
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+      const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+      const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+      d += ` C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+    }
+    return d + 'Z';
+  }
+
+  window.M = { clamp, lerp, E, prog, vel, win, rng, letters, mblur, set, kf, blobPath };
 })();

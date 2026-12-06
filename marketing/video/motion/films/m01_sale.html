@@ -1,0 +1,676 @@
+<!doctype html>
+<!--
+  Revluma motion film 01: "The sale didn't just disappear. Something happened along the way."
+  45 s, 9:16. Render: node ../render.cjs films/m01_sale.html out.mp4 [--scale 2]
+  Assets: ../examples/assets (fonts, logo; motion/setup.sh) and ../../assets/m01 (products, real screens, orb frames).
+  Orb frames (git-ignored, regenerate from the repo's product video):
+    ffmpeg -i ../../Frontend/assets/videos/rev-intell-orb-1080.mp4 -vf "fps=30,scale=800:800" -q:v 2 assets/m01/orb/%03d.jpg
+  Real screens: assets/m01/screens/*.png are crops of the Part 2 real-dashboard 4K render (62-75 s). No invented UI.
+  Audio: python3 motion/films/m01_audio.py -> out/m01/m01_mix.wav; delivery: bash tools/sharp.sh <4k master> <mix> <prefix> --motion
+  Every layer is a pure function of t (window.__seek). Times are absolute seconds and follow the VO word timings
+  (assets/m01/words_asr.json + VO offsets in films/m01_audio.py).
+-->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Schibsted'; src: url('../examples/assets/schibsted-grotesk-latin-wght-normal.woff2') format('woff2'); font-weight: 400 900; }
+@font-face { font-family: 'Instrument'; src: url('../examples/assets/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; }
+:root { --ink: #0b0f1a; --lime: #b8f34a; --lime2: #8fd400; --blue: #2563eb; --elec: #3b9bff; --cyan: #7dd3fc; --red: #ff4d4f; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #fff; font-family: Instrument, sans-serif; color: var(--ink); }
+* { box-sizing: border-box; }
+.abs { position: absolute; }
+.layer { position: absolute; inset: 0; overflow: hidden; }
+.hidden { display: none; }
+.headline { position: absolute; left: 60px; right: 60px; text-align: center; font: 800 88px/1.02 Schibsted; letter-spacing: -2.5px; text-transform: uppercase; }
+.headline .w { display: inline-block; white-space: pre; }
+.kicker { font: 600 24px Instrument; letter-spacing: 5px; text-transform: uppercase; }
+
+/* ---------- product cards ---------- */
+.card { position: absolute; background: #fff; border-radius: 28px; overflow: hidden;
+  box-shadow: 0 40px 80px -20px rgba(15,23,42,.22), 0 12px 24px -8px rgba(15,23,42,.10), inset 0 0 0 1px rgba(15,23,42,.05); }
+.card .img { background: #f2f3f5; display: block; width: 100%; aspect-ratio: 1/1; object-fit: cover; }
+.card .meta { padding: 16px 20px 20px; }
+.card .nm { font: 600 24px Instrument; color: var(--ink); }
+.card .sub { font: 500 18px Instrument; color: #6b7280; margin-top: 4px; }
+.stars { font-size: 16px; letter-spacing: 2px; color: #111827; margin-top: 8px; }
+.tag { position: absolute; top: 16px; left: 16px; background: var(--lime); color: #1a2e05; font: 700 15px Instrument; letter-spacing: 1px; padding: 6px 12px; border-radius: 99px; text-transform: uppercase; }
+
+/* ---------- phone ---------- */
+#phoneStage { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; perspective: 1700px; perspective-origin: 50% 45%; }
+#phone { position: absolute; left: 325px; top: 520px; width: 430px; height: 880px; transform-style: preserve-3d; }
+.slab { position: absolute; inset: 0; border-radius: 74px; }
+.pframe { position: absolute; inset: 0; border-radius: 74px; padding: 11px;
+  background: linear-gradient(140deg, #eef0f3 0%, #9aa1ab 18%, #f7f8fa 34%, #7b828c 52%, #dfe2e6 70%, #8d949d 86%, #f1f3f5 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.7), inset 0 0 0 3px rgba(60,66,75,.35); }
+.bezel { position: absolute; inset: 11px; border-radius: 64px; background: #050608; padding: 12px; }
+.screen { position: absolute; inset: 12px; border-radius: 53px; overflow: hidden; background: #fbfbfa; }
+.island { position: absolute; left: 50%; top: 14px; width: 118px; height: 34px; margin-left: -59px; background: #000; border-radius: 20px; z-index: 5; }
+.glare { position: absolute; inset: 0; border-radius: 74px; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,0) 30%, rgba(255,255,255,.28) 44%, rgba(255,255,255,.06) 52%, rgba(255,255,255,0) 60%); background-size: 260% 100%; mix-blend-mode: screen; }
+.btn-side { position: absolute; width: 6px; border-radius: 3px; background: linear-gradient(90deg,#7d838c,#c9cdd3); }
+#phoneShadow { position: absolute; left: 290px; top: 1430px; width: 500px; height: 90px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(15,23,42,.30), rgba(15,23,42,.10) 55%, rgba(15,23,42,0)); }
+/* storefront inside the phone */
+.sf { position: absolute; left: 0; right: 0; top: 0; padding: 62px 22px 0; }
+.sf-status { position: absolute; top: 18px; left: 34px; right: 30px; display: flex; justify-content: space-between; font: 600 17px Instrument; }
+.sf-head { display: flex; justify-content: space-between; align-items: center; margin: 6px 4px 16px; }
+.sf-logo { font: 800 26px Schibsted; letter-spacing: 6px; }
+.sf-search { background: #f0f1f3; border-radius: 16px; padding: 12px 16px; font: 500 16px Instrument; color: #9ca3af; margin-bottom: 16px; }
+.sf-hero { position: relative; background: linear-gradient(160deg,#eef6dc,#f4f5f2); border-radius: 26px; height: 360px; overflow: hidden; }
+.sf-hero img { position: absolute; right: -20px; top: 40px; width: 330px; }
+.sf-hero .t1 { position: absolute; left: 22px; top: 22px; font: 700 15px Instrument; letter-spacing: 2px; color: #4d7c0f; }
+.sf-hero .t2 { position: absolute; left: 22px; bottom: 26px; font: 800 30px/1.05 Schibsted; letter-spacing: -1px; }
+.sf-row { display: flex; gap: 12px; margin-top: 16px; }
+.sf-tile { flex: 1; background: #f2f3f5; border-radius: 20px; height: 170px; overflow: hidden; position: relative; }
+.sf-tile img { width: 100%; height: 100%; object-fit: cover; }
+.sf-title { font: 700 19px Instrument; margin: 18px 4px 0; }
+.tap { position: absolute; width: 80px; height: 80px; margin: -40px 0 0 -40px; border-radius: 50%; border: 3px solid rgba(37,99,235,.55); }
+
+/* ---------- journey ---------- */
+.node { position: absolute; }
+.node .lbl { position: absolute; left: 0; top: -46px; font: 700 21px Instrument; letter-spacing: 4px; color: #9aa0aa; white-space: nowrap; }
+.node .lbl b { color: var(--lime2); margin-right: 10px; }
+.panel { background: #fff; border-radius: 28px; padding: 24px;
+  box-shadow: 0 40px 80px -24px rgba(15,23,42,.24), 0 10px 24px -10px rgba(15,23,42,.12), inset 0 0 0 1px rgba(15,23,42,.06); }
+.pbtn { border-radius: 16px; padding: 16px; text-align: center; font: 700 20px Instrument; }
+.chip { display: inline-block; background: #f1f2f4; border-radius: 99px; padding: 7px 14px; font: 600 16px Instrument; color: #4b5563; }
+.step { display: flex; align-items: center; gap: 14px; font: 600 21px Instrument; padding: 13px 0; border-bottom: 1px solid #eef0f2; }
+.dot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; color: #fff; }
+#cursor { position: absolute; left: 0; top: 0; width: 46px; height: 46px; z-index: 50; filter: drop-shadow(0 6px 10px rgba(0,0,0,.25)); }
+.ripple { position: absolute; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; border: 3px solid var(--lime2); }
+
+/* ---------- dark data space ---------- */
+.glass { position: absolute; border-radius: 26px; padding: 22px 24px; color: #e6ecff;
+  background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.035));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.14), inset 0 1px 0 rgba(255,255,255,.22), 0 30px 60px -20px rgba(0,0,0,.6); }
+.glass .k { font: 600 21px Instrument; letter-spacing: 2.5px; color: #8fa3c7; text-transform: uppercase; }
+.glass .v { font: 700 66px Schibsted; letter-spacing: -1.5px; margin-top: 6px; color: #fff; }
+.glass .d { font: 600 21px Instrument; margin-top: 4px; }
+.screenWrap { position: absolute; border-radius: 26px; overflow: hidden; background: #fff;
+  box-shadow: 0 0 0 1.5px rgba(125,211,252,.55), 0 0 60px rgba(59,155,255,.35), 0 50px 100px -30px rgba(0,0,0,.8); }
+.screenWrap.vp { left: 40px; top: 620px; width: 1000px; height: 760px; }
+.vp .inner { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.vp .inner img { display: block; width: auto; max-width: none; }
+.vp .hl { opacity: 0; }
+.hl { position: absolute; border-radius: 14px; box-shadow: 0 0 0 3px rgba(59,155,255,.95), 0 0 34px rgba(59,155,255,.55); }
+.grain { position: absolute; inset: 0; opacity: .045; mix-blend-mode: overlay; pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+</style></head>
+<body>
+
+<!-- ===================== BACKGROUNDS ===================== -->
+<div class="layer" id="bgWhite" style="background: radial-gradient(ellipse 90% 70% at 50% 42%, #ffffff 0%, #f6f7f9 55%, #e9ecf0 100%)"></div>
+<div class="layer" id="bgDark" style="background: radial-gradient(ellipse 100% 75% at 50% 45%, #141a28 0%, #0a0e17 60%, #05070c 100%); opacity:0"></div>
+<div class="layer" id="bgNavy" style="background: radial-gradient(ellipse 95% 70% at 50% 40%, #0c2257 0%, #061233 45%, #020614 100%); opacity:0"></div>
+
+<!-- ===================== SCENE 1: THE ARRIVAL ===================== -->
+<div class="layer" id="s1">
+  <div class="layer" id="cam1">
+    <svg class="abs" id="blobSvg" width="1080" height="1920" viewBox="0 0 1080 1920" style="left:0;top:0;overflow:visible">
+      <defs>
+        <radialGradient id="limeG" cx="38%" cy="32%" r="75%">
+          <stop offset="0%" stop-color="#e4ff8a"/><stop offset="45%" stop-color="#b8f34a"/><stop offset="100%" stop-color="#79b800"/>
+        </radialGradient>
+        <radialGradient id="limeShade" cx="65%" cy="75%" r="60%">
+          <stop offset="0%" stop-color="#5f9400" stop-opacity=".45"/><stop offset="100%" stop-color="#5f9400" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="blobShadowG"><stop offset="0%" stop-color="#0f172a" stop-opacity=".18"/><stop offset="100%" stop-color="#0f172a" stop-opacity="0"/></radialGradient>
+      </defs>
+      <ellipse id="blobShadow" cx="540" cy="1460" rx="380" ry="60" fill="url(#blobShadowG)"/>
+      <path id="blobBack" fill="#a5e23a" opacity=".45"/>
+      <path id="blob" fill="url(#limeG)"/>
+      <path id="blobShade" fill="url(#limeShade)"/>
+    </svg>
+    <div id="cards1"></div>
+    <div id="phoneShadow"></div>
+    <div id="phoneStage">
+      <div id="phone">
+        <div id="slabs"></div>
+        <div class="btn-side" style="left:-5px;top:190px;height:40px;transform:translateZ(-4px)"></div>
+        <div class="btn-side" style="left:-5px;top:260px;height:74px;transform:translateZ(-4px)"></div>
+        <div class="btn-side" style="right:-5px;top:250px;height:110px;transform:translateZ(-4px)"></div>
+        <div class="pframe"></div>
+        <div class="bezel"><div class="screen" id="screen">
+          <div class="island"></div>
+          <div class="sf-status"><span>9:41</span><span>●●● ▮</span></div>
+          <div class="sf" id="sf">
+            <div class="sf-head"><span style="font-size:24px">☰</span><span class="sf-logo">HALDEN</span><span style="font-size:22px">◯</span></div>
+            <div class="sf-search">Search the store</div>
+            <div class="sf-hero"><span class="t1">NEW SEASON</span><img src="../../assets/m01/prod_sneaker.png"><span class="t2">The Everyday<br>Runner</span></div>
+            <div class="sf-title">Trending now</div>
+            <div class="sf-row"><div class="sf-tile"><img src="../../assets/m01/prod_headphones.png"></div><div class="sf-tile"><img src="../../assets/m01/prod_watch.png"></div></div>
+            <div class="sf-row"><div class="sf-tile"><img src="../../assets/m01/prod_serum.png"></div><div class="sf-tile" style="background:#eef6dc"></div></div>
+          </div>
+          <div class="tap" id="tap1" style="opacity:0"></div>
+        </div></div>
+        <div class="glare" id="glare"></div>
+      </div>
+    </div>
+  </div>
+  <div class="headline" id="h1" style="top:300px">A customer arrives.</div>
+</div>
+
+<!-- ===================== SCENES 2-3: THE JOURNEY / THE INTERRUPTION ===================== -->
+<div class="layer hidden" id="s2">
+  <div class="abs" id="jWorld" style="left:0;top:0;width:1080px;height:1920px;transform-origin:0 0">
+    <svg class="abs" width="1080" height="1920" style="left:0;top:0;overflow:visible">
+      <defs>
+        <filter id="glowF" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+        <radialGradient id="redG"><stop offset="0%" stop-color="#ff4d4f" stop-opacity=".9"/><stop offset="100%" stop-color="#ff4d4f" stop-opacity="0"/></radialGradient>
+      </defs>
+      <path id="L1" d="M 470 560 C 600 560, 600 640, 640 700" fill="none" stroke="#c4cad3" stroke-width="3"/>
+      <path id="L2" d="M 640 1180 C 600 1240, 520 1200, 500 1260" fill="none" stroke="#c4cad3" stroke-width="3"/>
+      <path id="L3a" d="M 520 1440 C 560 1500, 600 1500, 640 1520" fill="none" stroke="#c4cad3" stroke-width="3"/>
+      <path id="L3b" d="M 640 1520 C 680 1540, 690 1560, 700 1590" fill="none" stroke="#c4cad3" stroke-width="3"/>
+      <circle id="flowDot" r="9" fill="#9be000"/>
+      <circle id="flowGlow" r="22" fill="#b8f34a" opacity=".35" filter="url(#glowF)"/>
+      <circle id="breakGlow" cx="640" cy="1520" r="110" fill="url(#redG)" opacity="0"/>
+      <g id="spark" opacity="0"></g>
+    </svg>
+    <!-- 01 discover -->
+    <div class="node" id="nDiscover" style="left:110px;top:440px;width:360px">
+      <div class="lbl"><b>01</b>DISCOVER</div>
+      <div class="panel" style="padding:20px;display:flex;gap:16px;align-items:center">
+        <div style="width:84px;height:84px;border-radius:22px;background:#0b0f1a;display:grid;place-items:center;color:#fff;font:800 22px Schibsted;letter-spacing:2px">H</div>
+        <div><div style="font:700 24px Instrument">halden.store</div><div style="font:500 18px Instrument;color:#6b7280;margin-top:4px">New visitor · from search</div>
+        <div class="chip" style="margin-top:10px;background:#f0f9e0;color:#3f6212">● Browsing</div></div>
+      </div>
+    </div>
+    <!-- 02 explore -->
+    <div class="node" id="nExplore" style="left:560px;top:700px;width:400px">
+      <div class="lbl"><b>02</b>EXPLORE</div>
+      <div class="panel" id="pExplore" style="padding:0;overflow:hidden">
+        <img src="../../assets/m01/prod_sneaker.png" style="width:100%;display:block;background:#f2f3f5">
+        <div style="padding:20px 24px 24px">
+          <div style="font:700 27px Instrument">The Everyday Runner</div>
+          <div style="display:flex;gap:10px;margin:12px 0 16px"><span style="width:28px;height:28px;border-radius:50%;background:#f4f4f2;box-shadow:inset 0 0 0 2px #0b0f1a"></span><span style="width:28px;height:28px;border-radius:50%;background:#1f2937"></span><span style="width:28px;height:28px;border-radius:50%;background:#b8f34a"></span><span class="stars" style="margin:4px 0 0 auto">★★★★★</span></div>
+          <div class="pbtn" id="atcBtn" style="background:#0b0f1a;color:#fff">Add to cart</div>
+        </div>
+      </div>
+    </div>
+    <!-- 03 add to cart -->
+    <div class="node" id="nCart" style="left:110px;top:1260px;width:410px">
+      <div class="lbl"><b>03</b>ADD TO CART</div>
+      <div class="panel" style="padding:22px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+          <div style="font:700 25px Instrument">Your cart</div>
+          <div style="position:relative;width:48px;height:48px;border-radius:14px;background:#f1f2f4;display:grid;place-items:center;"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0b0f1a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg><span id="badge" style="position:absolute;top:-8px;right:-8px;width:26px;height:26px;border-radius:50%;background:#9be000;color:#1a2e05;font:800 15px Instrument;display:grid;place-items:center">1</span></div>
+        </div>
+        <div style="display:flex;gap:14px;align-items:center">
+          <div style="width:86px;height:86px;border-radius:18px;background:#f2f3f5;overflow:hidden"><img id="cartThumb" src="../../assets/m01/prod_sneaker.png" style="width:100%;height:100%;object-fit:cover"></div>
+          <div><div style="font:700 21px Instrument">Everyday Runner</div><div style="font:500 17px Instrument;color:#6b7280;margin-top:4px">Size 42 · Chalk · Qty 1</div></div>
+        </div>
+      </div>
+    </div>
+    <!-- 04 checkout -->
+    <div class="node" id="nCheckout" style="left:600px;top:1590px;width:380px">
+      <div class="lbl"><b>04</b>CHECKOUT</div>
+      <div class="panel" style="padding:22px 24px">
+        <div style="font:700 25px Instrument;margin-bottom:6px">Checkout</div>
+        <div class="step"><span class="dot" style="background:#9be000">✓</span>Contact</div>
+        <div class="step"><span class="dot" style="background:#9be000">✓</span>Delivery</div>
+        <div class="step" style="border:0"><span class="dot" id="payDot" style="background:#fff;box-shadow:inset 0 0 0 2.5px #d1d5db"></span>Payment</div>
+        <div class="pbtn" style="background:#0b0f1a;color:#fff;margin-top:12px">Pay now</div>
+      </div>
+    </div>
+    <img id="flyThumb" class="abs" src="../../assets/m01/prod_sneaker.png" style="width:150px;height:150px;border-radius:24px;background:#f2f3f5;object-fit:cover;box-shadow:0 20px 40px rgba(15,23,42,.25);opacity:0">
+    <svg id="cursor" viewBox="0 0 24 24"><path d="M4 2 L4 19 L8.5 15 L11.5 21.5 L14 20.4 L11.1 14 L17 14 Z" fill="#0b0f1a" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    <div class="ripple" id="ripple" style="opacity:0"></div>
+  </div>
+  <canvas id="dust" class="abs" style="left:0;top:0;width:1080px;height:1920px"></canvas>
+  <div class="headline" id="h3" style="top:290px;color:#fff;font-size:92px">Not every visit<br>becomes a sale<span id="h3dot">.</span></div>
+</div>
+
+<!-- ===================== SCENE 4: THE QUESTION ===================== -->
+<div class="layer hidden" id="s4">
+  <svg class="abs" id="netSvg" width="1080" height="1920" style="left:0;top:0"></svg>
+  <div id="glassWrap"></div>
+  <div class="abs" id="why" style="left:0;right:0;top:0;text-align:center;font:900 330px/1 Schibsted;letter-spacing:-14px;
+    color:#fff">WHY?</div>
+  <div class="headline" id="h4" style="top:1150px;color:#fff;font-size:70px;line-height:1.08">Seeing the numbers<br>isn't the same as<br><span style="color:#5fb4ff">understanding them.</span></div>
+</div>
+
+<!-- ===================== SCENE 5: THE REVLUMA REVEAL ===================== -->
+<div class="layer hidden" id="s5">
+  <canvas id="net" class="abs" style="left:0;top:0;width:1080px;height:1920px"></canvas>
+  <div class="abs" id="orbWrap" style="left:140px;top:500px;width:800px;height:800px;mix-blend-mode:screen"><img id="orb" style="width:100%;height:100%"></div>
+  <div class="abs" id="orbFlash" style="left:240px;top:600px;width:600px;height:600px;border-radius:50%;background:radial-gradient(closest-side,rgba(190,230,255,.95),rgba(59,155,255,.4) 45%,rgba(59,155,255,0));opacity:0;mix-blend-mode:screen"></div>
+  <div id="brand" class="abs" style="left:0;right:0;top:1300px;text-align:center">
+    <img id="brandLogo" src="../examples/assets/Revluma-logo.png" style="width:150px;height:150px;filter:drop-shadow(0 0 18px rgba(125,211,252,.6))"><br>
+    <span id="brandWord" style="display:inline-block;font:800 124px Schibsted;letter-spacing:-3px;color:#fff;text-shadow:0 0 42px rgba(59,155,255,.6)">Revluma</span>
+    <div id="brandSub" style="font:500 44px Instrument;color:#c7dcff;margin-top:14px">AI-powered operational intelligence<br><span style="color:#fff;font-weight:700">for Shopify</span></div>
+  </div>
+  <div id="prodStage" class="abs" style="left:0;top:0;width:1080px;height:1920px;perspective:1800px">
+    <div class="kicker abs" id="pk" style="left:0;right:0;top:520px;text-align:center;color:#d6e8ff;font:700 40px Instrument;letter-spacing:8px"></div>
+    <div class="screenWrap vp" id="sw1"><div class="inner"><img src="../../assets/m01/screens/command_center.png"><div class="hl"></div><div class="hl"></div></div></div>
+    <div class="screenWrap vp" id="sw2"><div class="inner"><img src="../../assets/m01/screens/priorities.png"><div class="hl"></div></div></div>
+    <div class="screenWrap vp" id="sw3"><div class="inner"><img src="../../assets/m01/screens/brief.png"><div class="hl"></div></div></div>
+  </div>
+  <div id="endCard" class="abs" style="left:0;right:0;top:0;height:1920px;text-align:center">
+    <img id="endLogo" src="../examples/assets/Revluma-logo.png" style="position:absolute;left:470px;top:470px;width:140px;height:140px;filter:drop-shadow(0 0 20px rgba(125,211,252,.6))">
+    <div id="endWord" style="position:absolute;left:0;right:0;top:640px;font:800 150px Schibsted;letter-spacing:14px;color:#fff;text-shadow:0 0 50px rgba(59,155,255,.55)">REVLUMA</div>
+    <div id="endL1" style="position:absolute;left:0;right:0;top:880px;font:600 62px Schibsted;color:#fff;letter-spacing:-1px">Know what matters.</div>
+    <div id="endL2" style="position:absolute;left:0;right:0;top:964px;font:600 62px Schibsted;color:#7cc4ff;letter-spacing:-1px">Understand why.</div>
+    <div id="endL3" style="position:absolute;left:0;right:0;top:1048px;font:600 62px Schibsted;color:#fff;letter-spacing:-1px">Take action.</div>
+    <div id="endCta" style="position:absolute;left:50%;top:1230px;transform:translateX(-50%);white-space:nowrap;background:var(--lime);color:#14240a;font:700 36px Instrument;padding:22px 40px;border-radius:99px;box-shadow:0 0 50px rgba(184,243,74,.35)">Now welcoming founding merchants</div>
+    <div id="endUrl" style="position:absolute;left:0;right:0;top:1360px;font:600 32px Instrument;color:#9fb6dd;letter-spacing:3px">getrevluma.com</div>
+  </div>
+</div>
+
+<div class="grain"></div>
+
+<script src="../lib.js"></script>
+<script>
+const { prog, vel, win, E, lerp, clamp, set, mblur, letters, rng, kf, blobPath } = M;
+const $ = (id) => document.getElementById(id);
+const show = (id, on) => { $(id).style.display = on ? 'block' : 'none'; };
+const DPR = window.devicePixelRatio || 1;
+window.__duration = 45.0;
+
+// ---------------------------------------------------------------- word timings (absolute seconds)
+const W = {
+  every: 0.67, purchase1: 1.57, starts: 2.11, somewhere1: 2.53,
+  customer: 3.87, discovers: 4.41, store: 5.22, explores: 6.00, product: 6.72, considers: 7.53, buying: 8.19,
+  moves: 9.15, towards: 9.54, checkout: 9.90,
+  but: 12.17, not: 12.41, journey: 13.28, purchase2: 14.24,
+  somewhere2: 16.19, way: 17.21, something: 17.75, wrong: 18.62,
+  seeing: 20.48, sales: 21.23, why1: 22.70, understand1: 24.51, signals: 25.35, numbers: 26.46,
+  thats: 29.77, why2: 30.13, revluma: 30.46, exists: 31.39,
+  ai: 32.80, intelligence: 34.45, shopify: 35.26, helping: 36.16, happening: 37.54, why3: 38.47, whatnext: 39.82, next: 40.21,
+};
+
+// ---------------------------------------------------------------- assets
+const orbFrames = [];
+window.__ready = Promise.all(Array.from({ length: 360 }, (_, i) => new Promise((res) => {
+  const im = new Image(); im.onload = res; im.onerror = res; im.src = `../../assets/m01/orb/${String(i + 1).padStart(3, '0')}.jpg`; orbFrames.push(im);
+})));
+
+// ---------------------------------------------------------------- scene 1 setup
+// phone thickness: stacked slabs give a real edge when it rotates
+for (let i = 1; i <= 9; i++) {
+  const s = document.createElement('div'); s.className = 'slab';
+  const c = 120 + Math.round(60 * Math.sin(i / 9 * Math.PI));
+  s.style.background = `rgb(${c},${c + 5},${c + 12})`; s.style.transform = `translateZ(${-i * 1.6}px)`;
+  $('slabs').appendChild(s);
+}
+const CARDS1 = [
+  { img: 'prod_headphones', nm: 'Studio Headphones', sub: 'Sand · Wireless', x: 60, y: 560, z: -0.25, rot: -8, t: 3.95 },
+  { img: 'prod_watch', nm: 'Field Watch', sub: 'Steel · 38 mm', x: 790, y: 640, z: 0.15, rot: 7, t: 4.20 },
+  { img: 'prod_serum', nm: 'Daily Serum', sub: 'Amber · 30 ml', x: 40, y: 1130, z: 0.20, rot: 6, t: 4.45, tag: 'New' },
+  { img: 'prod_sneaker', nm: 'Everyday Runner', sub: 'Chalk · Leather', x: 800, y: 1190, z: -0.15, rot: -6, t: 4.70 },
+];
+CARDS1.forEach((c) => {
+  const el = document.createElement('div'); el.className = 'card'; el.style.width = '250px';
+  el.style.left = c.x + 'px'; el.style.top = c.y + 'px';
+  el.innerHTML = `<img class="img" src="../../assets/m01/${c.img}.png">${c.tag ? `<span class="tag">${c.tag}</span>` : ''}<div class="meta"><div class="nm">${c.nm}</div><div class="sub">${c.sub}</div><div class="stars">★★★★★</div></div>`;
+  $('cards1').appendChild(el); c.el = el;
+});
+// headlines: split into words so they can rise in one by one
+function words(el) {
+  const out = [];
+  [...el.childNodes].forEach((n) => {
+    if (n.nodeType === 3) {
+      const frag = document.createDocumentFragment();
+      n.textContent.split(/(\s+)/).forEach((w) => { if (!w) return; if (/^\s+$/.test(w)) { frag.appendChild(document.createTextNode(' ')); return; } const s = document.createElement('span'); s.className = 'w'; s.textContent = w; frag.appendChild(s); out.push(s); });
+      el.replaceChild(frag, n);
+    } else if (n.nodeName !== 'BR') { if (n.id === 'h3dot') { n.classList.add('w'); out.push(n); } else { out.push(...words(n)); } }
+  });
+  return out;
+}
+const H1 = words($('h1')), H3 = words($('h3')), H4 = words($('h4'));
+function riseWords(ws, t, t0, step, dur = 0.5, dy = 60) {
+  ws.forEach((w, i) => {
+    const p = prog(t, t0 + i * step, t0 + i * step + dur);
+    w.style.opacity = p; w.style.transform = `translateY(${lerp(dy, 0, p)}px)`;
+    w.style.filter = p < 1 ? `blur(${lerp(14, 0, p).toFixed(1)}px)` : '';
+  });
+}
+function exitBlock(el, t, t0, dur = 0.45) {
+  const p = prog(t, t0, t0 + dur, E.inCubic);
+  el.style.opacity = 1 - p; el.style.transform = `translateY(${-70 * p}px)`; el.style.filter = p > 0 ? `blur(${(14 * p).toFixed(1)}px)` : '';
+}
+
+// ---------------------------------------------------------------- scene 2 helpers
+const L1 = $('L1'), L2 = $('L2'), L3a = $('L3a'), L3b = $('L3b');
+const lens = [L1, L2, L3a, L3b].map((p) => p.getTotalLength());
+[L1, L2, L3a, L3b].forEach((p, i) => { p.style.strokeDasharray = `${lens[i]} ${lens[i]}`; });
+function draw(path, i, p) { path.style.strokeDashoffset = lens[i] * (1 - p); }
+// whole journey as one path for the travelling dot
+const FLOW = [L1, L2, L3a, L3b];
+function flowPoint(u) { // u in [0, 4)
+  const k = Math.min(3, Math.floor(u)), f = u - k; const P = FLOW[k].getPointAtLength(lens[k] * f); return [P.x, P.y];
+}
+const NODES = { discover: [290, 520], explore: [760, 1000], cart: [315, 1360], checkout: [790, 1720] };
+
+// dust particles (scene 3)
+const dust = $('dust'); dust.width = 1080 * DPR; dust.height = 1920 * DPR; const dctx = dust.getContext('2d');
+const DR = rng(11); const DUST = Array.from({ length: 70 }, () => ({ x: DR() * 1080, y: DR() * 1920, r: 1 + DR() * 2.6, v: 8 + DR() * 22, ph: DR() * 6.28, a: 0.15 + DR() * 0.35 }));
+
+// ---------------------------------------------------------------- scene 4 setup
+const GL = [
+  { k: 'Sessions', v: 18420, fmt: (n) => Math.round(n).toLocaleString('en-US'), d: '▲ 6% vs last week', dc: '#7ee2a8', x: 70, y: 330, w: 400, z: 0.9, t: 20.25, spark: [3, 4, 3.6, 4.4, 4.2, 5, 5.4] },
+  { k: 'Add-to-cart rate', v: 7.8, fmt: (n) => n.toFixed(1) + '%', d: 'of sessions', dc: '#8fa3c7', x: 620, y: 420, w: 390, z: 0.75, t: 20.6 },
+  { k: 'Checkouts started', v: 612, fmt: (n) => Math.round(n).toLocaleString('en-US'), d: 'this week', dc: '#8fa3c7', x: 90, y: 1430, w: 410, z: 0.8, t: 20.95 },
+  { k: 'Orders', v: 214, fmt: (n) => Math.round(n).toLocaleString('en-US'), d: '▼ 12% vs last week', dc: '#ff8a8c', x: 600, y: 1360, w: 400, z: 1.0, t: 21.3 },
+  { k: 'Conversion rate', v: 1.16, fmt: (n) => n.toFixed(2) + '%', d: '▼ from 1.31%', dc: '#ff8a8c', x: 640, y: 860, w: 380, z: 0.55, t: 21.6, spark: [5, 4.8, 4.9, 4.2, 4.0, 3.5, 3.2] },
+  { k: 'Funnel', funnel: true, x: 50, y: 800, w: 440, z: 0.6, t: 21.9 },
+];
+GL.forEach((g) => {
+  const el = document.createElement('div'); el.className = 'glass'; el.style.width = g.w + 'px'; el.style.left = g.x + 'px'; el.style.top = g.y + 'px';
+  if (g.funnel) {
+    const rows = [['Visits', 1], ['Product views', .54], ['Added to cart', .29], ['Checkout', .12], ['Orders', .045]];
+    el.innerHTML = `<div class="k">Store funnel</div>` + rows.map(([n, f], i) => `<div style="margin-top:${i ? 12 : 16}px"><div style="font:600 17px Instrument;color:#c9d6f0;margin-bottom:6px">${n}</div><div class="fb" data-f="${f}" style="height:16px;border-radius:8px;background:linear-gradient(90deg,#3b9bff,#7dd3fc);width:0"></div></div>`).join('');
+  } else {
+    el.innerHTML = `<div class="k">${g.k}</div><div class="v">0</div><div class="d" style="color:${g.dc}">${g.d}</div>` +
+      (g.spark ? `<svg width="100%" height="70" viewBox="0 0 300 70" preserveAspectRatio="none" style="margin-top:10px"><path class="sp" fill="none" stroke="${g.dc}" stroke-width="3" d="${g.spark.map((v, i) => `${i ? 'L' : 'M'}${i * 50},${70 - v * 11}`).join(' ')}"/></svg>` : '');
+  }
+  $('glassWrap').appendChild(el); g.el = el; g.vEl = el.querySelector('.v');
+  const sp = el.querySelector('.sp'); if (sp) { g.sp = sp; g.spL = sp.getTotalLength(); sp.style.strokeDasharray = `${g.spL} ${g.spL}`; }
+  g.fb = [...el.querySelectorAll('.fb')];
+});
+const WHY_L = letters($('why'));
+// network lines between panel centres (drawn progressively)
+const NET_PAIRS = [[0, 1], [0, 5], [5, 4], [1, 4], [5, 2], [4, 3], [2, 3], [0, 4], [5, 3]];
+const netSvg = $('netSvg');
+NET_PAIRS.forEach(() => { const l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('stroke', '#5fb4ff'); l.setAttribute('stroke-width', '2'); netSvg.appendChild(l);
+  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'); c.setAttribute('r', '5'); c.setAttribute('fill', '#bfe3ff'); netSvg.appendChild(c); });
+
+// ---------------------------------------------------------------- scene 5 setup: particle network around the orb
+const net = $('net'); net.width = 1080 * DPR; net.height = 1920 * DPR; const nctx = net.getContext('2d');
+const NR = rng(5); const PTS = [];
+for (let i = 0; i < 1400; i++) {
+  const u = NR() * 2 - 1, th = NR() * Math.PI * 2, rr = 470 + Math.pow(NR(), 2) * 520;
+  PTS.push([Math.sqrt(1 - u * u) * Math.cos(th) * rr, u * rr, Math.sqrt(1 - u * u) * Math.sin(th) * rr, NR()]);
+}
+const PAIRS = [];
+for (let i = 0; i < PTS.length && PAIRS.length < 1600; i++) for (let j = i + 1; j < PTS.length; j++) {
+  const a = PTS[i], b = PTS[j]; const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  if (d < 95) { PAIRS.push([i, j, d]); if (PAIRS.length >= 1600) break; }
+}
+const BRAND_L = letters($('brandWord'));
+
+// ================================================================ SEEK
+window.__seek = (t) => {
+  // ---------------- backgrounds
+  const dark = prog(t, 12.6, 15.6, E.inOutCubic);
+  $('bgDark').style.opacity = t < 31.2 ? dark : 0;
+  $('bgNavy').style.opacity = prog(t, 29.9, 31.0, E.inOutCubic);
+  $('bgWhite').style.display = t < 16 ? '' : 'none';
+
+  // ================= SCENE 1 (0 - 6.3)
+  const s1on = t < 6.35; show('s1', s1on);
+  if (s1on) {
+    // camera: slow push in, then a fast push through the phone into the journey
+    const push = lerp(1.0, 1.08, prog(t, 2.4, 5.8, E.inOutCubic)) * lerp(1, 2.6, prog(t, 5.75, 6.3, E.inExpo));
+    $('cam1').style.transform = `scale(${push})`; $('cam1').style.transformOrigin = '50% 52%';
+    $('s1').style.opacity = 1 - prog(t, 6.05, 6.32, E.linear);
+    $('s1').style.filter = t > 5.85 ? `blur(${(prog(t, 5.85, 6.3, E.inCubic) * 18).toFixed(1)}px)` : '';
+    // lime blob enters from the lower right, grows, morphs, then settles behind the phone
+    const bp = prog(t, 0.25, 1.9, E.outExpo);
+    const bx = lerp(1150, 540, bp), by = lerp(1750, 960, bp);
+    const bR = lerp(60, 330, bp) * lerp(1, 1.18, prog(t, 1.9, 3.0, E.inOutCubic));
+    $('blob').setAttribute('d', blobPath(bx, by, bR, t * 1.3, 3, 9, 0.13));
+    $('blobShade').setAttribute('d', blobPath(bx, by, bR, t * 1.3, 3, 9, 0.13));
+    $('blobBack').setAttribute('d', blobPath(bx + 26, by + 30, bR * 1.06, t * 1.1 + 2, 8, 9, 0.16));
+    $('blobShadow').setAttribute('rx', 300 * bp + 40); $('blobShadow').setAttribute('opacity', bp);
+    // phone emerges from the blob on "starts somewhere"
+    const ep = prog(t, 1.85, 3.0, E.outExpo);
+    const bob = Math.sin(t * 1.6) * 10;
+    const ry = lerp(-28, -12, ep) + Math.sin(t * 0.7) * 4, rx = lerp(62, 8, ep) + Math.sin(t * 0.9) * 2;
+    set($('phone'), { y: lerp(380, 0, ep) + bob * ep, s: lerp(0.25, 1, ep), rx, ry, r: lerp(-10, -3, ep), o: prog(t, 1.85, 2.05, E.linear) });
+    $('phone').style.transform = `translateY(${lerp(380, 0, ep) + bob * ep}px) scale(${lerp(0.25, 1, ep)}) rotateX(${rx}deg) rotateY(${ry}deg) rotateZ(${lerp(-10, -3, ep)}deg)`;
+    $('glare').style.backgroundPosition = `${50 + ry * 3}% 0`;
+    set($('phoneShadow'), { s: lerp(0.3, 1, ep) * (1 - bob * 0.006), o: ep * 0.9 });
+    // storefront scrolls a little when the customer "discovers your store"
+    const sc = prog(t, W.discovers + 0.1, W.discovers + 1.3, E.inOutCubic);
+    $('sf').style.transform = `translateY(${-150 * sc}px)`;
+    const tp = prog(t, W.store - 0.1, W.store + 0.5, E.outCubic);
+    set($('tap1'), { s: lerp(0.4, 1.6, tp), o: tp > 0 && tp < 1 ? 1 - tp : 0 });
+    $('tap1').style.left = '205px'; $('tap1').style.top = '330px';
+    // product cards float in around the phone at different depths
+    CARDS1.forEach((c, i) => {
+      const p = prog(t, c.t, c.t + 0.7, E.outBack), o = prog(t, c.t, c.t + 0.25, E.linear);
+      const fl = Math.sin(t * 1.2 + i * 1.7) * 12;
+      const depth = 1 + c.z;
+      c.el.style.transform = `translateY(${lerp(90, 0, p) + fl}px) scale(${lerp(0.6, 1, p) * depth}) rotate(${c.rot + Math.sin(t * 0.8 + i) * 1.5}deg)`;
+      c.el.style.opacity = o;
+      c.el.style.filter = c.z < 0 ? `blur(${(-c.z * 9).toFixed(1)}px)` : '';
+      c.el.style.zIndex = c.z > 0 ? 6 : 0;
+    });
+    $('cards1').style.transform = `scale(${lerp(1, 1.04, prog(t, 3, 6, E.linear))})`;
+    // headline
+    riseWords(H1, t, W.customer - 0.1, 0.14);
+    if (t > 5.55) exitBlock($('h1'), t, 5.55, 0.4); else { $('h1').style.opacity = 1; $('h1').style.transform = ''; $('h1').style.filter = ''; }
+  }
+
+  // ================= SCENES 2 + 3 (6.0 - 20.4)
+  const s2on = t >= 6.0 && t < 20.45; show('s2', s2on);
+  if (s2on) {
+    // camera path over the journey plane: close on EXPLORE -> CART -> pull back to the whole path -> push into the break
+    const cam = kf(t, [
+      [6.0, [760, 980, 2.1]], [6.6, [760, 960, 1.55, E.outExpo]], [7.9, [740, 1000, 1.5]],
+      [8.95, [520, 1190, 1.35]], [9.6, [600, 1300, 1.3]], [11.0, [548, 1150, 1.0, E.inOutCubic]],
+      [12.3, [548, 1150, 1.02]], [19.8, [610, 1360, 1.22, E.inOutCubic]], [20.4, [640, 1450, 2.4, E.inExpo]],
+    ]);
+    const [cx, cy, z] = cam;
+    const tilt = Math.sin(t * 0.35) * 1.2;
+    $('jWorld').style.transform = `translate(540px, 960px) scale(${z}) rotate(${tilt - 2}deg) translate(${-cx}px, ${-cy}px)`;
+    $('s2').style.opacity = prog(t, 6.0, 6.25, E.linear) * (1 - prog(t, 20.05, 20.45, E.linear));
+    $('jWorld').style.filter = t < 6.3 ? `blur(${((1 - prog(t, 6.0, 6.3, E.outCubic)) * 16).toFixed(1)}px)` : (t > 20.0 ? `blur(${(prog(t, 20.0, 20.4) * 14).toFixed(1)}px)` : '');
+
+    // nodes appear
+    const nIn = (el, t0, ry0 = 70) => { const p = prog(t, t0, t0 + 0.8, E.outExpo); el.style.opacity = prog(t, t0, t0 + 0.2, E.linear); el.style.transform = `perspective(1400px) rotateY(${lerp(ry0, 0, p)}deg) translateZ(${lerp(-260, 0, p)}px)`; };
+    nIn($('nDiscover'), 6.05, -50); nIn($('nExplore'), 6.0); nIn($('nCart'), 8.15, -60); nIn($('nCheckout'), 9.55);
+    // gentle float of every node
+    [['nDiscover', 0], ['nExplore', 1], ['nCart', 2], ['nCheckout', 3]].forEach(([id, i]) => {
+      const el = $(id); el.style.translate = `0 ${Math.sin(t * 1.1 + i * 1.3) * 7}px`;
+    });
+    // lines draw as the customer moves
+    draw(L1, 0, prog(t, 6.25, 6.9, E.inOutCubic));
+    draw(L2, 1, prog(t, 8.25, 8.95, E.inOutCubic));
+    const l3 = prog(t, 9.2, 10.0, E.inOutCubic);
+    draw(L3a, 2, clamp(l3 * 2)); draw(L3b, 3, clamp(l3 * 2 - 1));
+    // cursor: hovers the product, presses Add to cart
+    const cur = kf(t, [[6.3, [1000, 1500]], [7.0, [800, 960, E.outCubic]], [7.6, [780, 1000]], [8.05, [760, 1255, E.inOutCubic]], [8.6, [760, 1260]], [9.3, [900, 1500, E.inOutCubic]], [10.4, [880, 1640]]]);
+    set($('cursor'), { x: cur[0], y: cur[1], o: win(t, 6.3, 11.0, 0.3, 0.4) * (t < 12 ? 1 : 0), s: t > W.buying - 0.04 && t < W.buying + 0.1 ? 0.88 : 1 });
+    const press = t > W.buying - 0.04 && t < W.buying + 0.14;
+    $('atcBtn').style.transform = press ? 'scale(.96)' : ''; $('atcBtn').style.background = press ? '#1f2937' : '#0b0f1a';
+    const rp = prog(t, W.buying, W.buying + 0.55, E.outCubic);
+    set($('ripple'), { x: 780, y: 1268, s: lerp(0.3, 1.6, rp), o: rp > 0 && rp < 1 ? (1 - rp) : 0 });
+    // product flies into the cart along an arc
+    const fp = prog(t, W.buying + 0.12, W.buying + 0.82, E.inOutCubic);
+    const fx = lerp(690, 175, fp), fy = lerp(780, 1395, fp) - Math.sin(fp * Math.PI) * 180;
+    set($('flyThumb'), { x: fx, y: fy, s: lerp(1, 0.55, fp), r: lerp(0, -12, fp), o: fp > 0 && fp < 1 ? 1 : 0 });
+    mblur($('flyThumb'), 0, Math.abs(vel(t, W.buying + 0.12, W.buying + 0.82, E.inOutCubic)) * 2.2);
+    $('cartThumb').style.opacity = t > W.buying + 0.8 ? 1 : 0;
+    const bd = prog(t, W.buying + 0.8, W.buying + 1.2, E.outBack); $('badge').style.transform = `scale(${bd})`;
+    // the payment step waits... (pending pulse)
+    $('payDot').style.boxShadow = `inset 0 0 0 2.5px ${t > 10.2 && t < 12.4 && Math.floor(t * 2.2) % 2 ? '#9be000' : '#d1d5db'}`;
+    // travelling lime dot along the whole path once it exists
+    const flowOn = t > 6.4 && t < 12.41;
+    const u = t < 10.3 ? clamp((t - 6.4) / 3.9) * 3.99 : ((t - 10.3) * 1.15) % 4;
+    const [px, py] = flowPoint(Math.min(3.999, u));
+    ['flowDot', 'flowGlow'].forEach((id) => { $(id).setAttribute('cx', px); $(id).setAttribute('cy', py); $(id).style.opacity = flowOn ? 1 : 0; });
+
+    // ---------- SCENE 3: the interruption
+    const brk = prog(t, W.not, W.not + 0.5, E.outExpo);
+    if (t >= W.not) { // the path breaks at the cart -> checkout link: both halves recoil
+      draw(L3a, 2, 1 - brk * 0.55); L3b.style.strokeDashoffset = -lens[3] * brk * 0.55;
+      const red = `rgb(${Math.round(lerp(196, 255, brk))},${Math.round(lerp(202, 90, brk))},${Math.round(lerp(211, 92, brk))})`;
+      L3a.setAttribute('stroke', red); L3b.setAttribute('stroke', red);
+    } else { L3a.setAttribute('stroke', '#c4cad3'); L3b.setAttribute('stroke', '#c4cad3'); L3b.style.strokeDashoffset = lens[3] * (1 - clamp(l3 * 2 - 1)); }
+    // restrained red warning glow at the break: once on the break, again on "wrong"
+    const g1 = t >= W.not ? Math.exp(-(t - W.not) * 1.6) : 0, g2 = t >= W.wrong ? Math.exp(-(t - W.wrong) * 1.2) : 0;
+    $('breakGlow').setAttribute('opacity', (0.25 + 0.75 * Math.max(g1, g2)) * (t >= W.not ? 1 : 0) * 0.8);
+    $('breakGlow').setAttribute('r', 90 + 40 * Math.max(g1, g2));
+    // the journey falls apart: explore fades, cart drifts away from checkout, everything dims
+    const fade = prog(t, 12.7, 14.6, E.inOutCubic);
+    $('nExplore').style.opacity = t > 12.7 ? lerp(1, 0.18, fade) : $('nExplore').style.opacity;
+    $('pExplore').style.filter = t > 12.7 ? `grayscale(${fade}) blur(${(fade * 3).toFixed(1)}px)` : '';
+    const drift = prog(t, 12.9, 19.5, E.inOutCubic);
+    if (t > 12.9) $('nCart').style.transform = `translate(${-120 * drift}px, ${70 * drift}px) rotate(${-7 * drift}deg) scale(${1 - 0.12 * drift})`;
+    const dim = prog(t, 13.2, 15.5, E.inOutCubic);
+    ['nDiscover', 'nCart', 'nCheckout'].forEach((id) => { $(id).style.filter = t > 13.2 ? `brightness(${lerp(1, 0.62, dim)})` : ''; });
+    if (t > 13.2) $('nDiscover').style.opacity = lerp(1, 0.35, dim);
+    document.querySelectorAll('.node .lbl').forEach((l) => { l.style.color = t > 13 ? '#5b6475' : '#9aa0aa'; });
+    // dust in the dark
+    const dOn = prog(t, 14.0, 15.5, E.linear) * (1 - prog(t, 20.0, 20.4, E.linear));
+    dctx.setTransform(DPR, 0, 0, DPR, 0, 0); dctx.clearRect(0, 0, 1080, 1920);
+    if (dOn > 0) DUST.forEach((d) => {
+      const y = (d.y - (t - 14) * d.v + 1920) % 1920, x = d.x + Math.sin(t * 0.5 + d.ph) * 18;
+      dctx.globalAlpha = d.a * dOn; dctx.fillStyle = '#cfd8ea'; dctx.beginPath(); dctx.arc(x, y, d.r, 0, 6.283); dctx.fill();
+    });
+    // headline: NOT EVERY VISIT BECOMES A SALE.
+    $('h3').style.display = t > 14.3 && t < 20.0 ? '' : 'none';
+    riseWords(H3, t, W.purchase2 + 0.25, 0.13, 0.55);
+    const redDot = prog(t, W.wrong, W.wrong + 0.4); $('h3dot').style.color = `rgb(255,${Math.round(lerp(255, 77, redDot))},${Math.round(lerp(255, 79, redDot))})`;
+    if (t > 19.45) exitBlock($('h3'), t, 19.45, 0.45); else { $('h3').style.opacity = 1; $('h3').style.transform = ''; $('h3').style.filter = ''; }
+  }
+
+  // ================= SCENE 4 (20.0 - 30.4)
+  const s4on = t >= 20.0 && t < 30.45; show('s4', s4on);
+  if (s4on) {
+    const dolly = lerp(1.18, 1.0, prog(t, 20.0, 23.0, E.outCubic)) * lerp(1, 1.06, prog(t, 23, 29.4, E.linear));
+    const whyHit = t >= W.why1 ? Math.exp(-(t - W.why1) * 3.2) : 0;
+    GL.forEach((g, i) => {
+      const p = prog(t, g.t, g.t + 0.9, E.outExpo);
+      const cxp = g.x + g.w / 2, cyp = g.y + 120;
+      const dx = (cxp - 540), dy = (cyp - 960);
+      const push = 1 + 0.16 * whyHit + 0.05 * prog(t, W.why1, W.why1 + 0.6, E.outCubic);   // WHY? shoves the panels outwards
+      const sc = (0.78 + 0.22 * g.z) * dolly;
+      const drift = Math.sin(t * 0.6 + i * 1.9) * 10;
+      const x = 540 + dx * push * dolly - cxp, y = 960 + dy * push * dolly - cyp + drift;
+      const dim = (t > 27.0 ? lerp(1, 0.38, prog(t, 27.0, 27.8)) : 1) * lerp(1, 0.5, prog(t, W.why1 - 0.06, W.why1 + 0.3) * (1 - prog(t, 26.75, 27.3)) * (Math.abs(cyp - 960) < 300 ? 1 : 0.4));
+      g.el.style.transform = `translate(${x}px, ${y + lerp(80, 0, p)}px) scale(${sc * lerp(0.85, 1, p)})`;
+      g.el.style.opacity = prog(t, g.t, g.t + 0.3, E.linear) * dim * (1 - prog(t, 29.5, 30.1, E.linear));
+      g.el.style.filter = g.z < 0.7 ? `blur(${((0.7 - g.z) * 8).toFixed(1)}px)` : '';
+      g.pos = [540 + dx * push * dolly, 960 + dy * push * dolly + drift + lerp(80, 0, p)];
+      if (g.vEl) g.vEl.textContent = g.fmt(g.v * prog(t, g.t + 0.1, g.t + 1.1, E.outCubic));
+      if (g.sp) g.sp.style.strokeDashoffset = g.spL * (1 - prog(t, g.t + 0.2, g.t + 1.2, E.inOutCubic));
+      g.fb.forEach((b, k) => { b.style.width = (100 * +b.dataset.f * prog(t, g.t + 0.15 + k * 0.08, g.t + 0.9 + k * 0.08, E.outExpo)) + '%'; });
+    });
+    // network: lines connect the panels from "understand" through "numbers"
+    const lines = netSvg.querySelectorAll('line'), dots = netSvg.querySelectorAll('circle');
+    NET_PAIRS.forEach(([a, b], k) => {
+      const p = prog(t, W.understand1 + k * 0.22, W.understand1 + k * 0.22 + 0.6, E.inOutCubic);
+      const A = GL[a].pos, B = GL[b].pos; const l = lines[k], d = dots[k];
+      l.setAttribute('x1', A[0]); l.setAttribute('y1', A[1]); l.setAttribute('x2', lerp(A[0], B[0], p)); l.setAttribute('y2', lerp(A[1], B[1], p));
+      const fadeOut = 1 - prog(t, 29.5, 30.1, E.linear);
+      l.setAttribute('opacity', (p > 0 ? 0.55 : 0) * fadeOut * (t > 27 ? lerp(1, 0.5, prog(t, 27, 27.8)) : 1));
+      const q = ((t - W.signals) * 0.7 + k * 0.13) % 1;   // signals travel along the lines
+      d.setAttribute('cx', lerp(A[0], B[0], q)); d.setAttribute('cy', lerp(A[1], B[1], q));
+      d.setAttribute('opacity', p >= 1 && t > W.signals ? 0.9 * fadeOut : 0);
+    });
+    // WHY? slams in on "why", floats up for the line, then returns and collapses into the sphere on "That's why"
+    const wp = prog(t, W.why1 - 0.06, W.why1 + 0.32, E.outExpo);
+    const up = prog(t, 26.75, 27.4, E.inOutCubic) * (1 - prog(t, 29.15, 29.75, E.inOutCubic));
+    const col = prog(t, W.why2 - 0.2, W.why2 + 0.12, E.inExpo);
+    const wsc = lerp(2.3, 1, wp) * lerp(1, 0.86, prog(t, W.why1 + 0.3, 26.7, E.linear)) * lerp(1, 0.62, up) * lerp(1, 0.04, col);
+    const why = $('why');
+    why.style.display = t > W.why1 - 0.06 && t < W.why2 + 0.15 ? '' : 'none';
+    why.style.transform = `translateY(${795 - 380 * up}px) scale(${wsc})`;
+    why.style.opacity = prog(t, W.why1 - 0.06, W.why1 + 0.06, E.linear);
+    why.style.filter = `blur(${(lerp(24, 0, wp) + col * 10).toFixed(1)}px) drop-shadow(0 0 ${(40 + 80 * col).toFixed(0)}px rgba(59,155,255,${(0.55 + 0.4 * col).toFixed(2)}))`;
+    WHY_L.forEach((l, i) => { l.style.display = 'inline-block'; l.style.background = 'linear-gradient(180deg,#ffffff 0%,#cfe9ff 38%,#3b9bff 100%)'; l.style.webkitBackgroundClip = 'text'; l.style.color = 'transparent'; l.style.transform = `translateX(${(1.5 - i) * 60 * col}px)`; });
+    // the line under it
+    $('h4').style.display = t > 27.0 && t < 29.6 ? '' : 'none';
+    riseWords(H4, t, 27.05, 0.11, 0.55, 50);
+    if (t > 29.05) exitBlock($('h4'), t, 29.05, 0.4); else { $('h4').style.opacity = 1; $('h4').style.transform = ''; $('h4').style.filter = ''; }
+  }
+
+  // ================= SCENE 5 (29.9 - 45)
+  const s5on = t >= 29.9; show('s5', s5on);
+  if (s5on) {
+    // orb is born from WHY? on "That's why"
+    const ob = prog(t, W.why2, W.why2 + 0.9, E.outExpo);
+    const toProd = prog(t, 35.9, 36.6, E.inOutCubic), backEnd = prog(t, 41.55, 42.3, E.inOutCubic);
+    const fi = Math.floor(Math.max(0, t - W.why2) * 30) % orbFrames.length;
+    if ($('orb').src !== orbFrames[fi].src) $('orb').src = orbFrames[fi].src;
+    // orb: centre -> small emblem above the product footage -> end card glow
+    const brandPush = lerp(1, 1.12, prog(t, W.revluma, 35.9, E.inOutSine || E.inOutCubic));
+    const oy = lerp(lerp(-40 * (brandPush - 1) / 0.12, -560, toProd), -330, backEnd), os = lerp(lerp(brandPush, 0.32, toProd), 0.9, backEnd);
+    set($('orbWrap'), { y: oy, s: lerp(0.05, 1, ob) * os * (1 + 0.012 * Math.sin(t * 5)), o: prog(t, W.why2, W.why2 + 0.15, E.linear) * lerp(1, 0.55, backEnd) });
+    const fl = t >= W.why2 ? Math.exp(-(t - W.why2) * 4) : 0;
+    $('orbFlash').style.opacity = fl * 0.9; $('orbFlash').style.transform = `scale(${0.6 + 1.2 * (1 - fl)})`;
+    // particle network: thousands of points connecting around the orb
+    const nOn = prog(t, W.why2 + 0.2, W.revluma + 1.4, E.inOutCubic) * lerp(1, 0.35, toProd) * lerp(1, 0.6, backEnd);
+    const rotA = (t - 30) * 0.12, cosA = Math.cos(rotA), sinA = Math.sin(rotA), tl = 0.25;
+    const ncx = 540, ncy = 900 + oy * 0.6, nsc = lerp(brandPush, 0.75, toProd);
+    nctx.setTransform(DPR, 0, 0, DPR, 0, 0); nctx.clearRect(0, 0, 1080, 1920);
+    if (nOn > 0.001) {
+      const proj = PTS.map(([x, y, z, r]) => {
+        const X = x * cosA + z * sinA, Z = -x * sinA + z * cosA;
+        const Y = y * Math.cos(tl) - Z * Math.sin(tl), Z2 = y * Math.sin(tl) + Z * Math.cos(tl);
+        const f = 1500 / (1500 + Z2); return [ncx + X * f * nsc, ncy + Y * f * nsc, Z2, r];
+      });
+      const reveal = prog(t, W.why2 + 0.2, W.revluma + 1.8, E.outCubic);
+      nctx.lineWidth = 1;
+      PAIRS.forEach(([i, j], k) => {
+        if (k / PAIRS.length > reveal) return;
+        const a = proj[i], b = proj[j]; const depth = clamp(1 - (a[2] + 900) / 1800);
+        nctx.strokeStyle = `rgba(110,180,255,${(0.05 + 0.22 * depth) * nOn})`;
+        nctx.beginPath(); nctx.moveTo(a[0], a[1]); nctx.lineTo(b[0], b[1]); nctx.stroke();
+      });
+      proj.forEach(([x, y, z, r], i) => {
+        if (i / proj.length > reveal * 1.1) return;
+        const depth = clamp(1 - (z + 900) / 1800);
+        nctx.fillStyle = `rgba(${r > 0.85 ? '210,240,255' : '125,190,255'},${(0.15 + 0.7 * depth) * nOn})`;
+        nctx.beginPath(); nctx.arc(x, y, 0.8 + depth * 1.8, 0, 6.283); nctx.fill();
+      });
+    }
+    // brand identity: logo + letters on "Revluma", tagline on "AI-powered ... for Shopify"
+    const brandOut = prog(t, 35.75, 36.2, E.inCubic);
+    $('brand').style.display = t > 30.3 && t < 36.3 ? '' : 'none';
+    $('brand').style.opacity = 1 - brandOut; $('brand').style.transform = `translateY(${-60 * brandOut + 30 * (brandPush - 1) / 0.12}px)`;
+    const lp = prog(t, W.revluma - 0.1, W.revluma + 0.6, E.outExpo);
+    set($('brandLogo'), { s: lerp(0.4, 1, lp), o: lp });
+    BRAND_L.forEach((l, i) => { const p = prog(t, W.revluma + 0.05 + i * 0.06, W.revluma + 0.5 + i * 0.06); l.style.opacity = p; l.style.filter = p < 1 ? `blur(${lerp(16, 0, p).toFixed(1)}px)` : ''; l.style.transform = `translateY(${lerp(40, 0, p)}px)`; });
+    const sp = prog(t, W.ai - 0.1, W.ai + 0.6, E.outCubic), sp2 = prog(t, W.shopify - 0.1, W.shopify + 0.4, E.outCubic);
+    $('brandSub').style.opacity = sp; $('brandSub').style.transform = `translateY(${lerp(30, 0, sp)}px)`;
+    $('brandSub').lastElementChild.style.opacity = sp2;
+    // authentic product footage: Command Center -> Today's Priorities -> Operational Brief
+    // [t, [cx, cy, scale]] camera keys in native screen pixels; hl: [x, y, w, h, tOn, tOff]
+    const SW = [
+      { el: $('sw1'), a: 36.0, b: 38.4, k: "WHAT'S HAPPENING", W: 1736, H: 690,
+        cam: [[36.0, [440, 330, 1.12]], [37.55, [300, 300, 1.32]], [38.4, [1330, 300, 1.32], E.inOutCubic]],
+        hl: [[28, 91, 343, 217, 36.75, 37.65], [1406, 108, 297, 202, 38.05, 99]] },
+      { el: $('sw2'), a: 38.4, b: 39.8, k: 'WHY IT MATTERS', W: 1939, H: 1546,
+        cam: [[38.4, [970, 640, 0.6]], [39.8, [660, 600, 0.86], E.outCubic]],
+        hl: [[150, 368, 970, 200, 38.85, 99]] },
+      { el: $('sw3'), a: 39.8, b: 41.6, k: 'WHAT TO DO NEXT', W: 2052, H: 1060,
+        cam: [[39.8, [1026, 560, 0.74]], [41.6, [1290, 800, 0.98], E.outCubic]],
+        hl: [[748, 738, 932, 200, 40.35, 99]] },
+    ];
+    let kick = '';
+    SW.forEach((s) => {
+      const inP = prog(t, s.a, s.a + 0.55, E.outExpo), outP = prog(t, s.b - 0.12, s.b + 0.3, E.inCubic);
+      const on = t > s.a - 0.01 && t < s.b + 0.3;
+      s.el.style.display = on ? 'block' : 'none'; if (!on) return;
+      if (t >= s.a && t < s.b) kick = s.k;
+      const ry = lerp(-34, 0, inP) + lerp(0, 34, outP), z = lerp(-420, 0, inP) + lerp(0, -260, outP);
+      s.el.style.transform = `translateX(${lerp(200, 0, inP) - 240 * outP}px) translateZ(${z}px) rotateY(${ry}deg) rotateX(${3 - 3 * inP}deg)`;
+      s.el.style.opacity = prog(t, s.a, s.a + 0.2, E.linear) * (1 - outP);
+      // camera over the real screen (zoom + pan only), clamped so the viewport never leaves the screenshot
+      let [cx, cy, sc] = kf(t, s.cam.map(([tt, v, e]) => [tt, v, e || E.inOutCubic]));
+      const VW = 1000, VH = 760, hw = VW / 2 / sc, hh = VH / 2 / sc;
+      cx = s.W * sc > VW ? clamp(cx, hw, s.W - hw) : s.W / 2; cy = s.H * sc > VH ? clamp(cy, hh, s.H - hh) : s.H / 2;
+      s.el.querySelector('.inner').style.transform = `translate(${VW / 2 - cx * sc}px, ${VH / 2 - cy * sc}px) scale(${sc})`;
+      s.el.querySelectorAll('.hl').forEach((h, i) => {
+        const [hx, hy, hw2, hh2, on1, off1] = s.hl[i];
+        const hp = prog(t, on1, on1 + 0.35, E.outCubic) * (1 - prog(t, off1, off1 + 0.3));
+        Object.assign(h.style, { left: hx + 'px', top: hy + 'px', width: hw2 + 'px', height: hh2 + 'px', opacity: hp,
+          transform: `scale(${lerp(1.06, 1, hp)})`, boxShadow: `0 0 0 ${(3 / sc).toFixed(1)}px rgba(59,155,255,.95), 0 0 ${(34 / sc).toFixed(0)}px rgba(59,155,255,.55)` });
+      });
+    });
+    const pk = $('pk'); pk.textContent = kick; pk.style.opacity = kick ? 1 : 0;
+    // end card
+    const ec = t > 41.7; $('endCard').style.display = ec ? '' : 'none';
+    if (ec) {
+      const a = (id, t0, dy = 40) => { const p = prog(t, t0, t0 + 0.6, E.outExpo); $(id).style.opacity = p; $(id).style.translate = `0 ${lerp(dy, 0, p)}px`; $(id).style.filter = p < 1 ? `blur(${lerp(12, 0, p).toFixed(1)}px)` : ''; };
+      a('endLogo', 41.75); a('endWord', 41.9, 30); a('endL1', 42.45); a('endL2', 42.8); a('endL3', 43.15); a('endCta', 43.6, 30); a('endUrl', 43.8, 20);
+      $('endWord').style.letterSpacing = `${lerp(40, 14, prog(t, 41.9, 42.9, E.outCubic))}px`;
+    }
+  }
+};
+window.__seek(0);
+</script>
+</body></html>
