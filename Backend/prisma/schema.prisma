@@ -80,6 +80,32 @@ model onboarding_tools {
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+/// What goes on an invoice: legal entity, address, tax registration.
+///
+/// Deliberately separate from `organizations`. The workspace name is a product
+/// label; the invoicing entity is a legal one, and they diverge as soon as
+/// anyone has a VAT number, a subsidiary, or a finance department.
+model billing_profiles {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @unique @db.Uuid
+  legal_name      String?
+  email           String?
+  address_line1   String?
+  address_line2   String?
+  city            String?
+  state_region    String?
+  postal_code     String?
+  country         String?
+  tax_id          String?
+  tax_id_type     String?
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  organization    organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@index([organization_id])
+}
+
 model organizations {
   id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   owner_id                          String                              @db.Uuid
@@ -104,6 +130,7 @@ model organizations {
   support_access_enabled            Boolean                             @default(true)
   ai_preferences                    ai_preferences?
   alert_queue                       alert_queue[]
+  billing_profiles                  billing_profiles?
   audit_logs                        audit_logs[]
   business_state_baselines          business_state_baselines?
   business_states                   business_states[]
