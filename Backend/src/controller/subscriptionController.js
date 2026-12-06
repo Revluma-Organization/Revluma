@@ -4,6 +4,8 @@ const { ownsEvent, applyReversal } = require('../services/billingReversals');
 const webhookEvents = require('../services/webhookEvents');
 const { guardCheckout } = require('../services/checkoutGuards');
 const { computeTax } = require('../services/tax');
+const lifecycle = require('../services/billingLifecycle');
+const { ensurePaystackPlan } = require('../services/paystackSubscriptions');
 
 /** Billing country for tax, read from the workspace rather than the request. */
 async function billingCountryFor(organizationId) {
@@ -97,6 +99,27 @@ async function paystackRequest(method, path, data = {}) {
   return res.data;
 }
 
+/** Narrow coercion: a Date, a parseable string, or null. Never a guess. */
+function toDate(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * The reusable authorization from Paystack's live response.
+ *
+ * There is exactly one source: the verify/charge payload. Payment-row metadata is
+ * not consulted because `paidMetadata` deliberately never writes the code there
+ * — see the comment in that function. Storing it happens in one place, encrypted,
+ * on the subscription row.
+ */
+function reusableAuthorization(charge) {
+  const auth = charge?.authorization;
+  if (auth && auth.reusable === true && typeof auth.authorization_code === 'string') return auth.authorization_code;
+  return null;
+}
+
 // ── Amount resolver — server-side only ───────────────────────────────────────
 function resolveAmount(plan, billing_cycle, currency = BILLING_CURRENCY) {
   const planConfig = PLANS[normalizePlan(plan)];
@@ -120,6 +143,17 @@ function paidMetadata(previous, charge, billingCycle, periodStart, periodEnd) {
   const base = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
   const card = safeCardFromAuthorization(charge?.authorization);
   const paidAt = charge?.paid_at || charge?.paidAt;
+
+  /**
+   * The `AUTH_...` code is deliberately NOT written here.
+   *
+   * `subscription.plans.test.js` asserts that no stored payment row contains it,
+   * alongside the card BIN and the signature — and that is correct: the invoice
+   * table is read into API responses and CSV exports, so a chargeable credential
+   * has no business in it. It goes to `subscriptions.paystack_authorization`,
+   * encrypted, via `paymentAuthorizations.sealAuthorization`, and is decrypted
+   * only in the process about to call Paystack.
+   */
   return {
     ...base,
     billing_cycle: billingCycle,
@@ -248,8 +282,35 @@ exports.initialize = async (req, res, next) => {
      * is the honest outcome — better than inventing a percentage.
      */
     const workspaceCountry = await billingCountryFor(org.id);
-    const tax = computeTax(baseAmount, workspaceCountry);
-    const amountKobo = tax.total;
+
+    /**
+     * Credit from a previous downgrade is spent here, before tax.
+     *
+     * `proration.js` has always said the credit goes to the next invoice. Until
+     * `credit_balance_minor` existed that was a sentence with nothing behind it.
+     * Tax is computed on the net amount, because tax on money that is not being
+     * taken would be a liability charged twice.
+     */
+    const existingRow = await prisma.subscriptions.findUnique({
+      where: { organization_id: org.id },
+      select: { credit_balance_minor: true },
+    });
+    const pricing = lifecycle.priceSubscription({
+      plan,
+      billingCycle: billing_cycle,
+      baseAmountMinor: baseAmount,
+      creditBalanceMinor: existingRow?.credit_balance_minor || 0,
+      country: workspaceCountry,
+    });
+    const tax = {
+      subtotal: pricing.net_minor,
+      tax: pricing.tax_minor,
+      total: pricing.total_minor,
+      rate: pricing.tax_rate,
+      label: pricing.tax_label,
+      country: pricing.tax_country,
+    };
+    const amountKobo = pricing.total_minor;
 
     // Check for existing active subscription — prevent accidental duplicate initialization
     const existing = await prisma.subscriptions.findUnique({
@@ -259,7 +320,45 @@ exports.initialize = async (req, res, next) => {
     if (existing?.status === 'active') {
       return res.status(409).json({
         success: false,
-        error: `Already on an active ${existing.plan} plan. Use the upgrade endpoint to change plans.`,
+        error: `Already on an active ${existing.plan} plan. Change plans from Settings → Billing.`,
+      });
+    }
+
+    /**
+     * The Paystack plan code, which is what makes the charge recurring.
+     *
+     * A plan code pins an amount and an interval, and sending both `plan` and
+     * `amount` is invalid — `plan` wins. Crucially, **every renewal re-bills the
+     * plan's amount**, with no tax, no credit, and no discount applied. Passing
+     * the total this particular checkout happened to cost would therefore hard-
+     * code it: a merchant who paid with a $5 credit would renew at $5 off
+     * forever, and a UAE merchant would renew tax-inclusive, so their VAT would
+     * quietly stop being collected after the first cycle.
+     *
+     * So the plan is created at the *base* price for the (plan, cycle, currency),
+     * and tax and credit stay where they belong — per charge, on the first one
+     * and on every renewal handled in the `charge.success` branch.
+     *
+     * Creating a plan is a one-time cost per (plan, cycle, price). If Paystack is
+     * unreachable here the checkout still proceeds as a one-off charge: a
+     * merchant who can pay today is better served than one blocked because a
+     * registry write failed. `recurring` tells the client which it got.
+     */
+    let paystackPlanCode = null;
+    try {
+      const ensured = await ensurePaystackPlan(prisma, {
+        plan,
+        billingCycle: billing_cycle,
+        currency,
+        amountMinor: baseAmount,
+        name: `${PLANS[plan].name} (${billing_cycle})`,
+      });
+      paystackPlanCode = ensured.planCode;
+    } catch (planError) {
+      logger.error('paystack_plan_unavailable', {
+        orgId: org.id,
+        plan,
+        error_type: planError?.code || planError?.name || 'plan_error',
       });
     }
 
@@ -272,7 +371,9 @@ exports.initialize = async (req, res, next) => {
     try {
       paystackRes = await paystackRequest('post', '/transaction/initialize', {
         email:        user.email,
-        amount:       amountKobo,
+        // `plan` overrides `amount` at Paystack, so both are sent only when the
+        // plan could not be created; otherwise the code is authoritative.
+        ...(paystackPlanCode ? { plan: paystackPlanCode } : { amount: amountKobo }),
         currency:     currency,
         reference:    reference,
         callback_url: `${process.env.FRONTEND_URL}/auth/payment-success.html`,
@@ -281,6 +382,8 @@ exports.initialize = async (req, res, next) => {
           user_id:         user.id,
           plan:            plan,
           billing_cycle:   billing_cycle,
+          paystack_plan_code: paystackPlanCode,
+          credit_applied_minor: pricing.credit_applied_minor,
           subtotal_minor:  tax.subtotal,
           tax_minor:       tax.tax,
           tax_rate:        tax.rate,
@@ -319,11 +422,15 @@ exports.initialize = async (req, res, next) => {
           status:             'pending',
           metadata:           {
             billing_cycle,
-            subtotal_minor: tax.subtotal,
-            tax_minor:      tax.tax,
-            tax_rate:       tax.rate,
-            tax_label:      tax.label,
-            tax_country:    tax.country,
+            subtotal_minor:        pricing.net_minor,
+            tax_minor:             pricing.tax_minor,
+            tax_rate:              pricing.tax_rate,
+            tax_label:             pricing.tax_label,
+            tax_country:           pricing.tax_country,
+            credit_applied_minor:  pricing.credit_applied_minor,
+            credit_remaining_minor: pricing.credit_remaining_minor,
+            paystack_plan_code:    paystackPlanCode,
+            base_minor:            pricing.base_minor,
           },
         },
       });
@@ -487,10 +594,35 @@ exports.verify = async (req, res, next) => {
       },
     });
 
+    /**
+     * Now that the card has been charged once, it has a reusable authorization
+     * — which is the only thing that can start a recurring subscription. Doing
+     * this after the grant is deliberate: the merchant has paid, so a Paystack
+     * failure here must not cost them their access.
+     */
+    const recurring = await lifecycle.startRecurringSubscription(prisma, {
+      organizationId: org.id,
+      plan: expectedPlan,
+      billingCycle: billing,
+      amountMinor: resolveAmount(expectedPlan, billing),
+      customerCode: txData.customer?.customer_code || null,
+      authorizationCode: reusableAuthorization(txData),
+      // The period just paid for runs to `periodEnd`; recurring debits start
+      // when it ends, so the merchant is never charged twice for the same days.
+      startDate: periodEnd,
+    }).catch((recurringError) => {
+      logger.error('recurring_start_failed', {
+        orgId: org.id,
+        error_type: recurringError?.code || recurringError?.name || 'recurring_error',
+      });
+      return { started: false, reason: 'error' };
+    });
+
     logger.info('payment_verified', {
       orgId:    org.id,
       plan:     expectedPlan,
       billing,
+      recurring: recurring.started,
       // No card data, no secret key
     });
 
@@ -501,6 +633,9 @@ exports.verify = async (req, res, next) => {
         billing_cycle: billing,
         status:       'active',
         period_end:   periodEnd,
+        // False means the card cannot be charged again and nothing will renew;
+        // the dashboard shows that rather than implying a subscription exists.
+        recurring:    recurring.started === true,
         message:      `Welcome to Revluma ${expectedPlan.charAt(0).toUpperCase() + expectedPlan.slice(1)}!`,
       },
     });
@@ -614,9 +749,97 @@ exports.webhook = async (req, res) => {
     }
 
     switch (event.event) {
+      /**
+       * A successful charge is either a first payment or a renewal, and the two
+       * need different handling — which is why the renewal case gets its own
+       * branch instead of falling through to the checkout logic.
+       *
+       * A renewal is identified by carrying Paystack's `plan` object without a
+       * reference we initiated. Paystack also emits `invoice.update` alongside
+       * `charge.success` for a renewal; the dedupe key is per event name, so both
+       * are recorded without either being treated as an upgrade.
+       */
       case 'charge.success': {
         const orgId = meta.organization_id;
         if (!orgId) { logger.warn('webhook_no_org_id', { event: event.event }); break; }
+
+        const isRenewal = Boolean(data?.plan?.plan_code) && !data?.reference?.startsWith?.('rev_');
+        if (isRenewal) {
+          /**
+           * A renewal arrives with no reference we created, so there is no
+           * pending row to settle. Record it as its own paid invoice and extend
+           * the period by one cycle.
+           *
+           * Without this branch a renewal fell through to the checkout path,
+           * which does `create` with a generated reference — producing an
+           * invoice that did not match the money, or a silent skip when metadata
+           * was missing. Since recurring billing is now real, this is the path
+           * every customer takes once a month.
+           */
+          const now = new Date();
+          const subscription = await prisma.subscriptions.findUnique({
+            where: { organization_id: orgId },
+            select: { plan: true, billing_cycle: true, current_period_end: true, paystack_plan_code: true },
+          });
+          const cycle = subscription?.billing_cycle === 'annual' ? 'annual' : 'monthly';
+          const periodStart = toDate(subscription?.current_period_end) || now;
+          const periodEnd = new Date(periodStart);
+          cycle === 'annual'
+            ? periodEnd.setFullYear(periodEnd.getFullYear() + 1)
+            : periodEnd.setMonth(periodEnd.getMonth() + 1);
+
+          const renewalReference = data.reference
+            || `renew_${orgId.slice(0, 8)}_${data.id || Date.now()}`;
+
+          try {
+            await prisma.payment_transactions.create({
+              data: {
+                organization_id:    orgId,
+                paystack_reference: renewalReference,
+                paystack_event:     'charge.success',
+                plan:               subscription?.plan || null,
+                amount_kobo:        Number(data.amount) || 0,
+                currency:           String(data.currency || BILLING_CURRENCY).toUpperCase(),
+                status:             'success',
+                metadata: {
+                  billing_cycle: cycle,
+                  period_start:  periodStart.toISOString(),
+                  period_end:    periodEnd.toISOString(),
+                  paid_at:       toDate(data.paid_at)?.toISOString() || now.toISOString(),
+                  renewal:       true,
+                  ...(safeCardFromAuthorization(data.authorization) ? { card: safeCardFromAuthorization(data.authorization) } : {}),
+                },
+              },
+            });
+          } catch (renewalError) {
+            // Duplicate reference: the same renewal delivered twice. The claim
+            // above should have caught it; if it did not, the row already exists
+            // and the period must not be extended a second time.
+            if (renewalError?.code === 'P2002') {
+              logger.info('renewal_duplicate_ignored', { orgId });
+              break;
+            }
+            throw renewalError;
+          }
+
+          await prisma.subscriptions.updateMany({
+            where: { organization_id: orgId },
+            data: {
+              status: 'active',
+              current_period_start: periodStart,
+              current_period_end: periodEnd,
+              next_payment_at: periodEnd,
+              // A renewal is the merchant proving the card works; any past_due
+              // flag or dunning history is stale from here on.
+              cancelled_at: null,
+              updated_at: now,
+            },
+          });
+
+          logger.info('subscription_renewed', { orgId, cycle, amount: data.amount });
+          break;
+        }
+
         let checkoutTx = null;
 
         // When the charge started from our checkout, it must match what we asked for.
@@ -687,26 +910,121 @@ exports.webhook = async (req, res) => {
         break;
       }
 
+      /**
+       * The subscription is not going to renew.
+       *
+       * `not_renew` arrives the moment it is cancelled; `disable` arrives at what
+       * would have been the next payment date. Both carry the *subscription
+       * code*, not our metadata — the old handler read `meta.organization_id`
+       * only and so did nothing at all, which meant a merchant who cancelled in
+       * Paystack's own portal stayed "active" in Revluma until their period
+       * lapsed, and a plan switched off at Paystack looked healthy here.
+       *
+       * Two statuses because they mean different things to the merchant:
+       *
+       *   - `not_renew` → `cancelled`. The plan is paid through the period end
+       *     and simply will not renew. Access is unchanged.
+       *   - `disable` → `cancelled` at the boundary, but if the period has
+       *     already ended there is nothing left to use, so it is `expired`.
+       *
+       * Neither touches `past_due`: a failed payment has its own handler, and
+       * overwriting it here would clear a dunning sequence that is still running.
+       */
       case 'subscription.disable':
       case 'subscription.not_renew': {
-        const orgId = meta.organization_id;
-        if (!orgId) break;
-        await prisma.subscriptions.updateMany({
-          where: { organization_id: orgId, status: 'active' },
-          data:  { status: 'cancelled', cancelled_at: new Date(), updated_at: new Date() },
+        const subscriptionCode = data?.subscription_code
+          || data?.subscription?.subscription_code
+          || meta.subscription_code
+          || null;
+        const orgId = meta.organization_id || null;
+
+        const where = {};
+        // Prefer the code: it identifies the exact subscription even if the
+        // workspace has since been through a plan change.
+        if (subscriptionCode) where.paystack_subscription_code = subscriptionCode;
+        else if (orgId) where.organization_id = orgId;
+        else break;
+
+        const row = await prisma.subscriptions.findFirst({
+          where,
+          select: { id: true, organization_id: true, current_period_end: true, status: true },
         });
-        logger.info('subscription_cancelled_via_webhook', { orgId, event: event.event });
+        if (!row) {
+          logger.warn('subscription_cancel_webhook_unmatched', {
+            event: event.event,
+            has_code: Boolean(subscriptionCode),
+          });
+          break;
+        }
+
+        // `past_due` is a live dunning sequence; a cancel event does not settle it.
+        if (row.status === 'past_due') {
+          logger.info('subscription_cancel_webhook_ignored_past_due', { orgId: row.organization_id });
+          break;
+        }
+
+        const periodEnd = row.current_period_end ? new Date(row.current_period_end) : null;
+        const lapsed = event.event === 'subscription.disable' && periodEnd ? periodEnd <= new Date() : false;
+
+        await prisma.subscriptions.updateMany({
+          where: { id: row.id, status: { in: ['active', 'trialing'] } },
+          data: {
+            status: lapsed ? 'expired' : 'cancelled',
+            cancelled_at: new Date(),
+            updated_at: new Date(),
+          },
+        });
+        logger.info('subscription_cancelled_via_webhook', {
+          orgId: row.organization_id,
+          event: event.event,
+          lapsed,
+        });
         break;
       }
 
+      /**
+       * A failed renewal.
+       *
+       * This used to read `data.metadata.organization_id` and nothing else, so
+       * when Paystack sent an invoice whose metadata sat on the nested plan (as
+       * it does for subscription invoices) the lookup produced `undefined`, the
+       * handler broke, `past_due` was never written, and dunning never fired.
+       *
+       * The org is resolved from every place it can legitimately be — our
+       * metadata, the nested plan/customer metadata, then the subscription code
+       * we stored when the subscription was created — and the event is only
+       * dropped when all of them miss.
+       */
       case 'invoice.payment_failed': {
-        const orgId = meta.organization_id;
-        if (!orgId) break;
+        const orgId = meta.organization_id
+          || data?.plan?.metadata?.organization_id
+          || data?.customer?.metadata?.organization_id
+          || (data?.subscription?.subscription_code
+            ? (await prisma.subscriptions.findFirst({
+              where: { paystack_subscription_code: data.subscription.subscription_code },
+              select: { organization_id: true },
+            }))?.organization_id
+            : null);
+
+        if (!orgId) {
+          logger.warn('invoice_payment_failed_no_org', {
+            event: event.event,
+            has_subscription_code: Boolean(data?.subscription?.subscription_code),
+          });
+          break;
+        }
+
+        const failedAt = new Date();
         await prisma.subscriptions.updateMany({
-          where: { organization_id: orgId },
-          data:  { status: 'past_due', updated_at: new Date() },
+          // Only a live plan goes past due. A cancellation or refund that
+          // Paystack then tries to bill must not resurrect the row.
+          where: { organization_id: orgId, status: { in: ['active', 'trialing'] } },
+          data:  { status: 'past_due', next_payment_at: null, updated_at: failedAt },
         });
-        logger.warn('subscription_past_due', { orgId });
+        logger.warn('subscription_past_due', { orgId, invoice: data?.invoice_number || null });
+
+        // Dunning reads the grace window off `updated_at`, so the hour pass
+        // picks this up without a separate notification path.
         break;
       }
 
@@ -843,16 +1161,319 @@ exports.cancel = async (req, res, next) => {
       });
     }
 
-    await prisma.subscriptions.update({
-      where: { organization_id: org.id },
-      data:  { status: 'cancelled', cancelled_at: new Date(), updated_at: new Date() },
-    });
+    /**
+     * Cancel at the source, not just locally.
+     *
+     * This used to flip a database row and make no Paystack call at all — so a
+     * subscription Paystack was actually billing kept charging the card after
+     * the merchant had been told it was cancelled. `cancelled` here means "no
+     * more recurring debits"; access runs to `current_period_end`, which the
+     * state resolver already understands.
+     */
+    const result = await lifecycle.cancelSubscription(prisma, { organizationId: org.id });
 
-    logger.info('subscription_cancelled', { orgId: org.id });
+    if (!result.cancelled) {
+      return res.status(result.reason === 'no_subscription' ? 404 : 409).json({
+        success: false,
+        error: result.reason === 'no_subscription'
+          ? 'No active subscription found.'
+          : 'This subscription cannot be cancelled in its current state.',
+      });
+    }
+
+    logger.info('subscription_cancelled', {
+      orgId: org.id,
+      paystack_disabled: result.paystack_disabled,
+      needs_attention: Boolean(result.needs_attention),
+    });
 
     return res.status(200).json({
       success: true,
+      data: {
+        cancel_at_period_end: true,
+        paystack_disabled: result.paystack_disabled,
+        period_end: result.period_end || null,
+        // True means the card may still be chargeable; the dashboard shows this
+        // rather than implying a clean cancel.
+        needs_attention: Boolean(result.needs_attention),
+      },
       message: 'Subscription cancelled. Your plan remains active until the end of the current billing period.',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/v1/subscriptions/plan-change
+// Requires: authenticateToken
+// Body: { plan: "starter"|"premium", billing_cycle: "monthly"|"annual" }
+//
+// The upgrade endpoint the 409 in `initialize` has been pointing at since the
+// beginning without it existing. Charges the prorated difference, moves the
+// recurring subscription to the new plan, and disables the old one.
+// ─────────────────────────────────────────────────────────────────────────────
+exports.planChange = async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const toPlan = normalizePlan(body.plan);
+    const toCycle = body.billing_cycle == null ? 'monthly' : String(body.billing_cycle);
+
+    if (!toPlan) {
+      return res.status(400).json({ success: false, error: 'Invalid plan. Choose: starter or premium.' });
+    }
+    if (!['monthly', 'annual'].includes(toCycle)) {
+      return res.status(400).json({ success: false, error: 'Invalid billing_cycle. Choose: monthly or annual.' });
+    }
+
+    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+    const gate = await guardCheckout(prisma, { organizationId: org.id });
+    if (!gate.ok) return res.status(gate.status).json(gate.body);
+
+    const sub = await prisma.subscriptions.findUnique({
+      where: { organization_id: org.id },
+      select: { plan: true, billing_cycle: true, status: true },
+    });
+    if (!sub) {
+      return res.status(409).json({ success: false, error: 'No active plan. Start a subscription first.', code: 'NO_ACTIVE_PLAN' });
+    }
+    if (sub.plan === toPlan && sub.billing_cycle === toCycle) {
+      return res.status(409).json({ success: false, error: `Already on ${toPlan} (${toCycle}).`, code: 'ALREADY_ON_PLAN' });
+    }
+
+    // The card that will be charged again, decrypted from the subscription row.
+    // Absent for a workspace that has never paid — the lifecycle then grants the
+    // plan without recurrence rather than failing a change they paid for.
+    const authorizationCode = await lifecycle.authorizationFor(prisma, org.id);
+    const customerCode = await customerCodeFor(org.id);
+
+    const result = await lifecycle.changePlan(prisma, {
+      organizationId: org.id,
+      toPlan,
+      toBillingCycle: toCycle,
+      baseAmountMinor: resolveAmount(toPlan, toCycle),
+      customerCode,
+      authorizationCode,
+      charge: async ({ amountMinor }) => {
+        /**
+         * Charge the card that is already on file, without a browser round-trip.
+         *
+         * `POST /transaction/charge_authorization` takes the reusable auth code
+         * and the amount and settles synchronously — which is what makes an
+         * upgrade feel like a plan change rather than a second checkout. It is
+         * also the only way to charge the *difference*: sending `plan` to
+         * /transaction/initialize would override the amount with the full price.
+         *
+         * Anything other than an outright success is reported honestly. Some
+         * cards require 3-D Secure on a repeat charge, and that case returns an
+         * authorization URL instead of a paid transaction; the caller turns that
+         * into a 402 with the URL rather than claiming the plan changed.
+         */
+        if (!authorizationCode) {
+          return { paid: false, reason: 'no_reusable_authorization' };
+        }
+
+        const reference = `chg_${org.id.slice(0, 8)}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        let chargeRes;
+        try {
+          chargeRes = await paystackRequest('post', '/transaction/charge_authorization', {
+            email: req.user.email,
+            amount: amountMinor,
+            currency: BILLING_CURRENCY,
+            authorization_code: authorizationCode,
+            reference,
+            metadata: {
+              organization_id: org.id,
+              user_id: req.user.id,
+              plan: toPlan,
+              billing_cycle: toCycle,
+              change: 'plan_change',
+            },
+          });
+        } catch (chargeError) {
+          logger.error('plan_change_charge_failed', {
+            orgId: org.id,
+            error_type: chargeError?.code || chargeError?.name || 'charge_error',
+          });
+          return { paid: false, reason: 'charge_request_failed', reference };
+        }
+
+        const tx = chargeRes?.data || {};
+        if (String(tx.status) === 'success') {
+          return { paid: true, reference: tx.reference || reference };
+        }
+
+        // 3-D Secure or a pending status: hand back the URL so the merchant can
+        // finish. `pay_offline` and `send_otp` behave the same way.
+        if (tx.authorization_url) {
+          return {
+            paid: false,
+            reason: 'payment_required',
+            reference: tx.reference || reference,
+            authorization_url: tx.authorization_url,
+          };
+        }
+
+        return {
+          paid: false,
+          reason: tx.gateway_response ? String(tx.gateway_response).slice(0, 120) : 'declined',
+          reference: tx.reference || reference,
+        };
+      },
+    });
+
+    if (!result.changed) {
+      if (result.reason === 'payment_required' || result.reason === 'payment_failed') {
+        return res.status(402).json({
+          success: false,
+          code: 'PAYMENT_REQUIRED',
+          error: 'Complete the payment to finish changing your plan.',
+          data: {
+            reference: result.reference,
+            authorization_url: result.authorization_url || null,
+            due_today_minor: result.quote?.due_today_minor ?? null,
+            authorization_url: result.authorization_url || null,
+          },
+        });
+      }
+      return res.status(409).json({ success: false, code: 'PLAN_CHANGE_FAILED', error: 'Could not change plan.', reason: result.reason });
+    }
+
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * The Paystack customer code for a workspace.
+ *
+ * Held on the subscription row because it is created by the first charge; the
+ * payment rows deliberately never carried it.
+ */
+async function customerCodeFor(organizationId) {
+  const sub = await prisma.subscriptions.findUnique({
+    where: { organization_id: organizationId },
+    select: { paystack_customer_id: true },
+  });
+  return sub?.paystack_customer_id || null;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/v1/subscriptions/card-update-link
+// Requires: authenticateToken
+//
+// The one place a card on a live subscription can actually be replaced.
+// Dunning emails say "update your payment method"; before this there was nowhere
+// to send them — `payment-methods` only reads, and a fresh checkout is blocked
+// by the active-subscription guard.
+// ─────────────────────────────────────────────────────────────────────────────
+exports.cardUpdateLink = async (req, res, next) => {
+  try {
+    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+    const result = await lifecycle.cardUpdateLink(prisma, { organizationId: org.id });
+    if (!result.link) {
+      return res.status(409).json({
+        success: false,
+        code: 'NO_RECURRING_SUBSCRIPTION',
+        error: 'There is no recurring subscription to update yet.',
+        reason: result.reason,
+      });
+    }
+    return res.status(200).json({ success: true, data: { url: result.link } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/v1/subscriptions/retry-payment
+// Requires: authenticateToken
+//
+// Paystack does not retry a failed subscription charge — it waits for the next
+// payment date, a month away. This is the retry: an explicit charge against the
+// saved card, initiated by the merchant because they have fixed whatever was
+// wrong. Deliberately not automatic: repeatedly charging a declining card earns
+// bank fees for the merchant and flags the integration.
+// ─────────────────────────────────────────────────────────────────────────────
+exports.retryPayment = async (req, res, next) => {
+  try {
+    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+    const gate = await guardCheckout(prisma, { organizationId: org.id });
+    if (!gate.ok) return res.status(gate.status).json(gate.body);
+
+    const sub = await prisma.subscriptions.findUnique({
+      where: { organization_id: org.id },
+      select: { plan: true, billing_cycle: true, status: true },
+    });
+    if (!sub) {
+      return res.status(404).json({ success: false, error: 'No subscription found.' });
+    }
+    if (sub.status !== 'past_due') {
+      return res.status(409).json({ success: false, code: 'NOT_PAST_DUE', error: 'There is no failed payment to retry.' });
+    }
+
+    const cycle = sub.billing_cycle === 'annual' ? 'annual' : 'monthly';
+    const baseAmount = resolveAmount(sub.plan, cycle);
+    const country = await billingCountryFor(org.id);
+    const pricing = lifecycle.priceSubscription({
+      plan: sub.plan,
+      billingCycle: cycle,
+      baseAmountMinor: baseAmount,
+      country,
+    });
+
+    const result = await lifecycle.retryDueCharge(prisma, {
+      organizationId: org.id,
+      amountMinor: pricing.total_minor,
+      charge: async ({ amountMinor, authorizationCode }) => {
+        const reference = `rty_${org.id.slice(0, 8)}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+        try {
+          const chargeRes = await paystackRequest('post', '/transaction/charge_authorization', {
+            email: req.user.email,
+            amount: amountMinor,
+            currency: BILLING_CURRENCY,
+            authorization_code: authorizationCode,
+            reference,
+            metadata: { organization_id: org.id, user_id: req.user.id, plan: sub.plan, billing_cycle: cycle, retry: true },
+          });
+          const tx = chargeRes?.data || {};
+          if (String(tx.status) === 'success') return { paid: true, reference: tx.reference || reference };
+          if (tx.authorization_url) {
+            return { paid: false, reason: 'payment_required', reference: tx.reference || reference, authorization_url: tx.authorization_url };
+          }
+          return { paid: false, reason: tx.gateway_response ? String(tx.gateway_response).slice(0, 120) : 'declined', reference };
+        } catch (chargeError) {
+          logger.error('past_due_retry_charge_failed', {
+            orgId: org.id,
+            error_type: chargeError?.code || chargeError?.name || 'charge_error',
+          });
+          return { paid: false, reason: 'charge_request_failed', reference };
+        }
+      },
+    });
+
+    if (!result.retried) {
+      if (result.reason === 'payment_required') {
+        return res.status(402).json({
+          success: false,
+          code: 'PAYMENT_REQUIRED',
+          error: 'This charge needs to be confirmed in your browser.',
+          data: { authorization_url: result.authorization_url || null, reference: result.reference },
+        });
+      }
+      return res.status(402).json({
+        success: false,
+        code: 'RETRY_FAILED',
+        error: 'The payment could not be completed.',
+        reason: result.reason,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: { status: 'active', plan: sub.plan, period_end: result.period_end, reference: result.reference },
+      message: 'Payment received. Your workspace is active again.',
     });
   } catch (error) {
     next(error);

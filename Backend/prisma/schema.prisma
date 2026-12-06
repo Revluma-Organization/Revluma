@@ -1009,10 +1009,22 @@ model subscriptions {
   paystack_customer_id       String?
   paystack_subscription_code String?
   paystack_plan_code         String?
+  /// Email token Paystack issues with a subscription. Required by
+  /// /subscription/disable, and by the card-update manage link.
+  paystack_email_token       String?
   amount_kobo                Int?
   currency                   String?       @default("USD")
   current_period_start       DateTime?     @db.Timestamptz(6)
   current_period_end         DateTime?     @db.Timestamptz(6)
+  /// When Paystack will next debit the card. Null means no recurring
+  /// authorization is attached, which is the old state of every row.
+  next_payment_at            DateTime?     @db.Timestamptz(6)
+  /// Credit carried forward from a downgrade, in minor units.
+  credit_balance_minor       Int           @default(0)
+  /// The reusable AUTH_... code, AES-256-GCM encrypted (v2 format), used to
+  /// charge a saved card without a browser. Never stored or returned in plain
+  /// text; see services/paymentAuthorizations.js.
+  paystack_authorization     String?
   trial_ends_at              DateTime?     @db.Timestamptz(6)
   cancelled_at               DateTime?     @db.Timestamptz(6)
   created_at                 DateTime?     @default(now()) @db.Timestamptz(6)
@@ -1021,6 +1033,29 @@ model subscriptions {
 
   @@index([organization_id], map: "idx_subscriptions_org")
   @@index([status], map: "idx_subscriptions_status")
+  @@index([next_payment_at], map: "idx_subscriptions_next_payment")
+}
+
+/// Paystack plan registry: our plan identifiers mapped to the codes Paystack
+/// issued, so a recurring charge can reference a plan instead of an amount.
+///
+/// Paystack pins an amount and interval to a plan code, and supplying both
+/// `plan` and `amount` to /transaction/initialize is invalid — `plan` wins.
+/// Created on demand by `ensurePaystackPlan`, reused forever after.
+model paystack_plans {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  plan          String
+  billing_cycle String
+  currency      String   @default("USD")
+  amount_minor  Int
+  plan_code     String
+  interval      String   @default("monthly")
+  active        Boolean  @default(true)
+  created_at    DateTime @default(now()) @db.Timestamptz(6)
+  updated_at    DateTime @default(now()) @db.Timestamptz(6)
+
+  @@unique([plan, billing_cycle, currency, amount_minor], map: "uniq_paystack_plans_lookup")
+  @@unique([plan_code], map: "uniq_paystack_plans_code")
 }
 
 /// Payment transaction log — every Paystack event recorded here

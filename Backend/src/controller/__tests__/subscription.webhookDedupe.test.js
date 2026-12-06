@@ -55,6 +55,16 @@ const prisma = {
   subscriptions: {
     updateMany: async ({ where, data }) => { writes.subscriptions.push({ where, data }); return { count: 1 }; },
     findUnique: async () => ({ plan: 'starter', billing_cycle: 'monthly', status: 'active' }),
+    // A cancel event resolves the workspace by subscription code, so the double
+    // has to have a row on file — `null` models "we never stored it", which is a
+    // different scenario, covered in the renewal suite. This file is about
+    // deduplication, so every code resolves.
+    findFirst: async () => ({
+      id: 'sub_1',
+      organization_id: ORG,
+      current_period_end: new Date('2027-01-01T00:00:00Z'),
+      status: 'active',
+    }),
   },
   organizations: { findUnique: async () => ({ country: 'NG', company_name: 'Test Co' }) },
 };

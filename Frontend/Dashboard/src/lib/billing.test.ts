@@ -39,9 +39,12 @@ describe("plan actions", () => {
   it("marks the current plan and labels upgrades and switches", () => {
     const active = sub({ plan: "starter", billing_cycle: "monthly", status: "active" });
     expect(planCta(plan("starter"), active, "monthly")).toEqual({ kind: "current", label: "Current plan" });
-    expect(planCta(plan("starter"), active, "yearly")).toEqual({ kind: "checkout", label: "Switch to yearly" });
-    expect(planCta(plan("premium"), active, "monthly")).toEqual({ kind: "checkout", label: "Upgrade to Premium" });
-    expect(planCta(plan("starter"), sub({ plan: "premium" }), "monthly")).toEqual({ kind: "checkout", label: "Switch to Starter", quiet: true });
+    // A live plan changes in place: `/plan-change` charges the prorated
+    // difference against the saved card. Routing these to `/checkout` — as this
+    // did — hits the server's "already on an active plan" 409 and goes nowhere.
+    expect(planCta(plan("starter"), active, "yearly")).toEqual({ kind: "change", label: "Switch to yearly" });
+    expect(planCta(plan("premium"), active, "monthly")).toEqual({ kind: "change", label: "Upgrade to Premium" });
+    expect(planCta(plan("starter"), sub({ plan: "premium" }), "monthly")).toEqual({ kind: "change", label: "Switch to Starter", quiet: true });
     expect(planCta(plan("premium"), sub({ plan: "premium", status: "trialing" }), "monthly")).toEqual({ kind: "checkout", label: "Subscribe now" });
     expect(planCta(plan("premium"), sub({ plan: "premium", status: "cancelled" }), "monthly").label).toBe("Resubscribe");
   });
@@ -68,7 +71,9 @@ describe("plan actions", () => {
   it("offers a purchase, not a resubscribe, to an expired trial", () => {
     const now = new Date("2026-12-06T12:00:00Z");
     const lapsed = sub({ status: "trialing", trial_ends_at: "2026-12-03T21:31:45.008Z" });
-    expect(planCta(plan("premium"), lapsed, "monthly")).toEqual({ kind: "checkout", label: "Upgrade to Premium" });
+    // A lapsed trial has no card on file, so this is a first purchase, not a
+    // plan change: it goes to checkout, and never claims to resume anything.
+    expect(planCta(plan("premium"), lapsed, "monthly")).toEqual({ kind: "checkout", label: "Subscribe now" });
     expect(planStateOf(sub({ status: "active", current_period_end: "2026-12-01T00:00:00Z" }), now)).toBe("expired");
     // Nobody has ever been charged on a lapsed trial, so the label must not
     // claim a subscription is being resumed.

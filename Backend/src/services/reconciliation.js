@@ -116,6 +116,7 @@ async function runReconciliationPass(prisma, {
     mismatched: 0,
     unverifiable: 0,
     lapsed_periods: 0,
+    missing_recurring: 0,
     stranded_disputes: 0,
   };
 
@@ -232,7 +233,48 @@ async function runReconciliationPass(prisma, {
     });
   }
 
-  // ── 3. Disputes whose deadline passed unresolved ──────────────────────────
+  // ── 3. Paid workspaces with no recurring subscription ─────────────────────
+  /**
+   * A merchant whose card was charged but whose subscription never got created.
+   *
+   * Two ways in: Paystack's `/subscription` endpoint failed after a successful
+   * charge (the lifecycle logs it and grants access anyway), or the workspace paid
+   * before recurring billing existed. Either way the row says `active`, the period
+   * will end, and nothing will bill them again — which is the exact failure this
+   * whole piece of work exists to remove.
+   *
+   * Deliberately *reported*, not silently repaired: creating a subscription
+   * requires the reusable authorization from the last charge, and re-attaching it
+   * without a human looking is how a merchant gets billed for a plan they did not
+   * choose after a refund.
+   */
+  const activeWithoutRecurring = await prisma.subscriptions.findMany({
+    where: {
+      status: 'active',
+      paystack_subscription_code: null,
+      current_period_end: { gt: now },
+    },
+    select: { organization_id: true, plan: true, current_period_end: true, paystack_customer_id: true },
+    take: limit,
+  });
+  results.missing_recurring = activeWithoutRecurring.length;
+  for (const sub of activeWithoutRecurring) {
+    log.warn('subscription_missing_recurring', {
+      organization_id: sub.organization_id,
+      plan: sub.plan,
+      period_end: sub.current_period_end?.toISOString?.() || null,
+      has_customer_code: Boolean(sub.paystack_customer_id),
+    });
+  }
+  if (activeWithoutRecurring.length > 0) {
+    raiseAlert('subscription_missing_recurring', {
+      severity: 'warning',
+      count: activeWithoutRecurring.length,
+      reason: 'paid workspaces that will not renew; recurrence must be attached by hand',
+    });
+  }
+
+  // ── 4. Disputes whose deadline passed unresolved ──────────────────────────
   const { openDisputes } = require('./billingReversals');
   const disputes = await openDisputes(prisma, { now });
   for (const dispute of disputes) {
