@@ -7,7 +7,8 @@ import { PlanEmblem } from "@/components/billing/PlanEmblem";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
   ENTERPRISE_CONTACT_HREF, PLAN_CATALOG, TRIAL_DAYS, YEARLY_SAVING_LABEL, fetchSubscription, formatBillingDate,
-  fromBackendCycle, planById, planCta, planStateOf, startTrial, toBackendCycle,
+  changePlan, fetchCardUpdateLink, formatMoney, fromBackendCycle, planById, planCta,
+  cancelPlan, planStateOf, PlanChangePaymentRequired, retryFailedPayment, startTrial, toBackendCycle,
   type BillingCycle, type PlanCta as Cta, type PlanDefinition, type PlanState, type SubscriptionSummary,
 } from "@/lib/billing";
 import { queryClient } from "@/lib/queryClient";
@@ -83,7 +84,108 @@ const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className
   refunded: { label: "Refunded", className: ui.badgeNeutral },
 };
 
-function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSummary | null; loading: boolean; error: boolean; onRetry: () => void }) {
+/**
+ * Recovery for a failed payment, where the merchant actually is.
+ *
+ * Three ways out, in the order they are likely to work: retry the card that
+ * failed (Paystack never retries on its own — it waits a month), replace the card
+ * on Paystack's hosted page, or subscribe afresh through checkout. Showing only
+ * "payment due" and leaving them to guess is how a temporary decline becomes a
+ * churned customer.
+ */
+function PastDueActions({ onSettled }: { onSettled: () => Promise<void> | void }) {
+  const [busy, setBusy] = useState<"retry" | "card" | "support" | null>(null);
+
+  const retry = async () => {
+    setBusy("retry");
+    try {
+      const result = await retryFailedPayment();
+      if (result.authorizationUrl) {
+        window.location.assign(result.authorizationUrl);
+        return;
+      }
+      toast.success("Payment received. Your workspace is active again.");
+      await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+      await onSettled();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "The payment was declined again. Try another card.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const changeCard = async () => {
+    setBusy("card");
+    try {
+      const url = await fetchCardUpdateLink();
+      if (url) {
+        window.location.assign(url);
+        return;
+      }
+      // No hosted page to go to: the merchant still needs a route, and the
+      // billing page cannot take a new card while a plan is active.
+      toast.error("We couldn't open the card form. Email support@getrevluma.com and we'll sort it out.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2">
+      <button type="button" onClick={() => void retry()} disabled={busy !== null} className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md bg-brand-strong px-2.5 text-[12px] font-semibold text-white disabled:opacity-60")}>
+        {busy === "retry" ? "Trying…" : "Try payment again"}
+      </button>
+      <button type="button" onClick={() => void changeCard()} disabled={busy !== null} className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md border border-line-strong px-2.5 text-[12px] font-semibold text-ink disabled:opacity-60")}>
+        {busy === "card" ? "Opening…" : "Update card"}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Turn off auto-renewal.
+ *
+ * Deliberately understated and behind a confirm: cancelling is not a mistake to
+ * make easy, and the merchant is told exactly what happens and when access ends,
+ * because "cancel" that silently stops billing today would be a lie about what
+ * they paid for.
+ */
+function CancelLink({ onSettled }: { onSettled: () => Promise<void> | void }) {
+  const [busy, setBusy] = useState(false);
+
+  const cancel = async () => {
+    const confirmed = window.confirm(
+      "Turn off auto-renewal? Your plan keeps working until the end of the period you have paid for, and nothing is charged again after that.",
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    try {
+      const result = await cancelPlan();
+      if (result.needsAttention) {
+        // The local record says cancelled but the card may still be chargeable.
+        toast.error("Cancelled here, but we could not confirm with the payment provider. Email support@getrevluma.com so we can check it.");
+      } else {
+        toast.success("Auto-renewal is off. You keep access until the end of your paid period.");
+      }
+      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+      await onSettled();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "We couldn't cancel. Try again in a moment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={() => void cancel()} disabled={busy} className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md border border-line-strong px-2.5 text-[12px] font-semibold text-ink-muted hover:text-ink disabled:opacity-60")}>
+        {busy ? "Cancelling…" : "Turn off auto-renewal"}
+      </button>
+    </div>
+  );
+}
+
+function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSummary | null; loading: boolean; error: boolean; onRetry: (() => void) | ((...args: never[]) => void) }) {
   if (loading) {
     return <div className={cn(panelClass, "h-[72px] animate-pulse bg-skeleton/40")} aria-busy="true" aria-label="Loading your plan" />;
   }
@@ -120,6 +222,8 @@ function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSum
             <span className={badge.className}>{badge.label}</span>
           </p>
           <p className="text-[13px] text-ink-muted">{statusLine(state, sub)}</p>
+          {state === "past_due" ? <PastDueActions onSettled={() => onRetry()} /> : null}
+          {state === "active" ? <CancelLink onSettled={() => onRetry()} /> : null}
         </div>
       </div>
     </div>
@@ -263,6 +367,41 @@ export const Subscription: FC = () => {
   const handleAction = async (plan: PlanDefinition, cta: Cta) => {
     if (cta.kind === "checkout") {
       navigate("/dashboard/checkout", { state: { plan: plan.id, cycle: toBackendCycle(cycle) } });
+      return;
+    }
+
+    /**
+     * A live plan changes in place.
+     *
+     * The charge is prorated against the days already paid for and taken from the
+     * saved card, so there is no second checkout page and no re-entering details.
+     * The one exception is a card that insists on 3-D Secure for a repeat charge:
+     * that comes back as a URL and is a redirect, not an error.
+     */
+    if (cta.kind === "change" && plan.id !== "enterprise") {
+      setBusyPlan(plan.id);
+      try {
+        const result = await changePlan(plan.id, cycle);
+        toast.success(
+          result.due_today_minor > 0
+            ? `You're on ${plan.name}. We charged ${formatMoney(result.due_today_minor, "USD")} today and your renewal date is unchanged.`
+            : `You're on ${plan.name}. Your renewal date is unchanged.`,
+        );
+        if (!result.recurring) {
+          // Honest: the plan is active, but nothing will renew it automatically.
+          toast.error("Your plan is active, but we could not set up automatic renewal. Please contact support.");
+        }
+        void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+        await load();
+      } catch (error) {
+        if (error instanceof PlanChangePaymentRequired && error.authorizationUrl) {
+          window.location.assign(error.authorizationUrl);
+          return;
+        }
+        toast.error(error instanceof Error ? error.message : "We couldn't change your plan.");
+      } finally {
+        setBusyPlan(null);
+      }
       return;
     }
     if (cta.kind !== "trial" || plan.id === "enterprise") return;

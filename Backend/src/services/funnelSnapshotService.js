@@ -78,7 +78,20 @@ async function replaceDays(prisma, storeId, dimension, since, until, records, fe
   return data.length;
 }
 
-const checkpointOf = (result) => (result ? { ...result, rows: undefined, checked_at: result.checked_at || new Date().toISOString() } : null);
+/**
+ * Stamp a checkpoint with when the probe happened.
+ *
+ * `checked_at` decides when an unsupported products dataset is re-probed — the
+ * weekly gate compares `now - checked_at` against seven days. It therefore has to
+ * come from the same clock as `now`, not from the wall clock. Reading the wall
+ * clock here made the gate depend on the time of day the job happened to run:
+ * a probe stamped at 15:16 was still "6.9 days old" eight days later at 13:00,
+ * so the re-probe that should have happened was skipped and product traffic
+ * stayed unavailable until the following day.
+ */
+const checkpointOf = (result, now = new Date()) => (result
+  ? { ...result, rows: undefined, checked_at: result.checked_at || now.toISOString() }
+  : null);
 
 async function runVariants(store, builders, graphql) {
   let lastError = null;
@@ -261,8 +274,8 @@ async function syncStoreFunnel(prisma, store, { now = new Date(), graphql, force
   }, prisma);
   if (typeof recorder.mergeCheckpoint === 'function') {
     await recorder.mergeCheckpoint(store.id, DOMAIN, {
-      traffic_quality: checkpointOf(summary.traffic_quality),
-      product_traffic: checkpointOf(summary.product_traffic),
+      traffic_quality: checkpointOf(summary.traffic_quality, now),
+      product_traffic: checkpointOf(summary.product_traffic, now),
     }, prisma);
   }
   logger.info('funnel_snapshots_synced', { store_id: store.id, since, until, rows: stored, skipped: summary.skipped.length,

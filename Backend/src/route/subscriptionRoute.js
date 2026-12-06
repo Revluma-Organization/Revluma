@@ -51,4 +51,17 @@ router.get('/current', authenticateToken, subscriptionController.getCurrent);
 router.post('/start-trial', authenticateToken, subscriptionController.startTrial);
 router.post('/cancel', authenticateToken, subscriptionController.cancel);
 
+// The plan change `initialize`'s 409 has been pointing at all along. Charges
+// the prorated difference against the saved card and migrates the recurring
+// subscription; see billingLifecycle for why that is a migration, not an update.
+router.post('/plan-change', authenticateToken, checkoutLimiter, subscriptionController.planChange);
+
+// The one place a card on a live subscription can be replaced. Dunning emails
+// link here, because a fresh checkout is blocked by the active-plan guard.
+router.get('/card-update-link', authenticateToken, subscriptionController.cardUpdateLink);
+
+// Paystack never retries a failed subscription charge, so this is the retry.
+// Merchant-initiated, against the saved card, limited like any other checkout.
+router.post('/retry-payment', authenticateToken, checkoutLimiter, subscriptionController.retryPayment);
+
 module.exports = router;

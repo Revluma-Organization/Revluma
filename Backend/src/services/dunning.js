@@ -2,6 +2,24 @@
  * Dunning: what happens between "the card failed" and "the workspace is
  * read-only".
  *
+ * ## Paystack does not retry a failed subscription charge
+ *
+ * This is documented, and it changes what dunning is for. Paystack attempts the
+ * debit once on the payment date; if it fails it sets the subscription to
+ * `attention` and waits for the *next* payment date — a month away. So there is
+ * no automatic retry to sit on top of, and a merchant who fixes nothing spends a
+ * month read-only.
+ *
+ * `retryDueCharges` below is therefore the retry: an explicit
+ * `/transaction/charge_authorization` against the stored card when someone clicks
+ * "try again". The emails point at that, not at a Paystack retry that will not
+ * happen. The card-update link is the other way out, for a card that is simply
+ * dead.
+ *
+ * What this module still does not do, deliberately: retry on a schedule nobody
+ * asked for. Charging a declining card repeatedly costs the merchant bank fees
+ * and gets the integration flagged. A retry is a request, not a background act.
+ *
  * `invoice.payment_failed` used to write `past_due` and stop. Nothing told the
  * merchant, nothing retried, and the grace window in `subscriptionState` expired
  * in silence. A merchant found out by hitting a wall.
@@ -105,7 +123,7 @@ function pluralDays(n) {
  * Written to be read by someone who is annoyed. Short, specific, no apology
  * theatre, and it says what still works.
  */
-function composeDunningEmail({ stage, daysLeft, graceEndsAt, companyName, billingUrl }) {
+function composeDunningEmail({ stage, daysLeft, graceEndsAt, companyName, billingUrl, cardUpdateUrl = null }) {
   const total = pluralDays(Math.max(daysLeft, 0));
   const when = graceEndsAt
     ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(graceEndsAt))
@@ -123,12 +141,17 @@ function composeDunningEmail({ stage, daysLeft, graceEndsAt, companyName, billin
     ? `You have ${total} left. Everything you have made stays visible and stays yours — running new investigations is what stops.`
     : `Everything keeps working for ${total}. After that the workspace becomes read-only: you can still see every finding, store and report, but starting new work needs an active plan.`;
 
+  // Prefer Paystack's hosted card form when we have a subscription to update:
+  // the billing page can only send them to a checkout, and a checkout is blocked
+  // while a plan is active. This link is the one place the card can change.
+  const actionUrl = cardUpdateUrl || billingUrl;
+
   const text = [
     opening,
     '',
     timeline,
     '',
-    `Update your payment method: ${billingUrl}`,
+    `Update your payment method: ${actionUrl}`,
     '',
     'Nothing has been deleted, and nothing will be. Card declines are usually a bank block or an expired card rather than anything you did.',
     '',
@@ -140,7 +163,7 @@ function composeDunningEmail({ stage, daysLeft, graceEndsAt, companyName, billin
 <tr><td style="padding:28px 28px 8px">
 <p style="margin:0 0 16px;font-size:15px;line-height:1.6">${escapeHtml(opening)}</p>
 <p style="margin:0 0 20px;font-size:15px;line-height:1.6">${escapeHtml(timeline)}</p>
-<p style="margin:0 0 24px"><a href="${escapeHtml(billingUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:8px;font-size:14px;font-weight:600">Update payment method</a></p>
+<p style="margin:0 0 24px"><a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:8px;font-size:14px;font-weight:600">Update payment method</a></p>
 <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#4b5563">Nothing has been deleted, and nothing will be. Card declines are usually a bank block or an expired card rather than anything you did.</p>
 <p style="margin:0;font-size:13px;color:#6b7280">— Revluma</p>
 </td></tr></table></body></html>`;
@@ -168,6 +191,7 @@ function planDunning({
   now = new Date(),
   companyName = null,
   billingUrl = 'https://getrevluma.com/dashboard/settings/billing',
+  cardUpdateUrl = null,
 }) {
   const endsAt = graceEndsAt ? new Date(graceEndsAt) : null;
   if (!endsAt || Number.isNaN(endsAt.getTime())) {
@@ -182,7 +206,7 @@ function planDunning({
     return { send: false, reason: 'already_sent', stage, daysLeft };
   }
 
-  const message = composeDunningEmail({ stage, daysLeft, graceEndsAt: endsAt, companyName, billingUrl });
+  const message = composeDunningEmail({ stage, daysLeft, graceEndsAt: endsAt, companyName, billingUrl, cardUpdateUrl });
   return { send: true, stage, daysLeft, graceEndsAt: endsAt, message };
 }
 
@@ -247,12 +271,37 @@ async function runDunningPass(prisma, {
       continue;
     }
 
+    /**
+     * A link to the card form, when there is a subscription to point at.
+     *
+     * Failures are swallowed on purpose: a dunning email with the billing page is
+     * worse than one with the card form, but far better than no email at all.
+     * The stage is only marked sent once this resolve completes, so a link
+     * failure does not suppress the message.
+     */
+    let cardUpdateUrl = null;
+    try {
+      const sub = await prisma.subscriptions.findUnique({
+        where: { organization_id: subscription.organization_id },
+        select: { paystack_subscription_code: true },
+      });
+      if (sub?.paystack_subscription_code) {
+        const { createManageLink } = require('./paystackSubscriptions');
+        cardUpdateUrl = await createManageLink({ subscriptionCode: sub.paystack_subscription_code });
+      }
+    } catch (linkError) {
+      log.warn('dunning_card_link_failed', {
+        error_type: linkError?.code || linkError?.name || 'link_error',
+      });
+    }
+
     const plan = planDunning({
       metadata: invoice.metadata,
       graceEndsAt,
       now,
       companyName: org?.company_name || null,
       billingUrl,
+      cardUpdateUrl,
     });
 
     if (!plan.send) {

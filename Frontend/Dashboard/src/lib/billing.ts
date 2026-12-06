@@ -292,6 +292,7 @@ export type PlanCta =
   | { kind: "current"; label: string }
   | { kind: "trial"; label: string }
   | { kind: "checkout"; label: string; quiet?: boolean }
+  | { kind: "change"; label: string; quiet?: boolean }
   | { kind: "contact"; label: string };
 
 export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, cycle: BillingCycle): PlanCta {
@@ -299,18 +300,49 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
   const state = planStateOf(sub);
   const current = planById(sub?.plan);
   const sameCycle = fromBackendCycle(sub?.billing_cycle) === cycle;
+
+  // Nothing has ever been paid: a trial, a lapsed trial, or a workspace that has
+  // not chosen. All three start with a checkout, because a checkout is how the
+  // first card gets saved.
   if (state === "none") return { kind: "trial", label: "Start free trial" };
+
+  /**
+   * A live plan changes through `/plan-change`, never through checkout.
+   *
+   * This used to route every action to `/dashboard/checkout`, which the server
+   * refuses with a 409 while a plan is active — the "upgrade endpoint" the error
+   * message named did not exist, so an upgrade simply could not be completed.
+   * `plan-change` charges the prorated difference against the saved card.
+   */
+  const live = state === "active" || state === "past_due";
+
   if (current?.id === plan.id) {
     if (state === "active" && sameCycle) return { kind: "current", label: "Current plan" };
-    // "Subscribe now" covers both a live trial and a lapsed one: neither has
-    // ever been charged, so "Resubscribe" would name a subscription that never
-    // existed. That label is only honest for someone who actually paid before.
+    // Changing cycle on the plan you already have is still a paid change.
+    if (live) return { kind: "change", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly" };
+    // A live trial and a lapsed one have both never been charged, so both are a
+    // first purchase. "Resubscribe" is only honest for a plan that was paid for
+    // and then cancelled.
     if (state === "trialing" || state === "expired") return { kind: "checkout", label: "Subscribe now" };
-    if (state === "active") return { kind: "checkout", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly" };
     return { kind: "checkout", label: "Resubscribe" };
   }
-  const upgrade = (current?.tier ?? 0) < plan.tier;
-  return upgrade ? { kind: "checkout", label: `Upgrade to ${plan.name}` } : { kind: "checkout", label: `Switch to ${plan.name}`, quiet: true };
+
+  if (live) {
+    const upgrade = (current?.tier ?? 0) < plan.tier;
+    return upgrade
+      ? { kind: "change", label: `Upgrade to ${plan.name}` }
+      : { kind: "change", label: `Switch to ${plan.name}`, quiet: true };
+  }
+
+  /**
+   * trialing or expired on a different plan: there is no card on file yet.
+   *
+   * A lapsed trial has never been charged, so "Subscribe now" names a first
+   * purchase honestly. "Resubscribe" would imply a subscription that never
+   * existed, and "Choose a plan" was vaguer than it needed to be — the plan is
+   * right there on the card.
+   */
+  return { kind: "checkout", label: "Subscribe now" };
 }
 
 // ── Formatting ──────────────────────────────────────────────────────────────
@@ -499,4 +531,117 @@ export function printInvoice(invoice: Invoice): boolean {
   win.document.write(invoiceDocumentHtml(invoice));
   win.document.close();
   return true;
+}
+
+// ── Plan changes, cancellation, past-due recovery ───────────────────────────
+//
+// These are the endpoints that make billing close. Before them the dashboard
+// sent every action to `/dashboard/checkout`, which the server refuses with a
+// 409 while a plan is active — so an upgrade had nowhere to go.
+
+export interface PlanChangeResult {
+  plan: string;
+  billing_cycle: string;
+  direction: "upgrade" | "downgrade" | "same";
+  due_today_minor: number;
+  credit_remaining_minor: number;
+  period_end: string | null;
+  recurring: boolean;
+  old_subscription_disabled: boolean;
+}
+
+export class PlanChangePaymentRequired extends Error {
+  constructor(
+    readonly authorizationUrl: string | null,
+    readonly dueTodayMinor: number | null,
+    readonly reference: string | null,
+  ) {
+    super("Payment required to change plan");
+    this.name = "PlanChangePaymentRequired";
+  }
+}
+
+/**
+ * Change plan.
+ *
+ * Resolves on success. Throws `PlanChangePaymentRequired` when Paystack wants the
+ * merchant in a browser (3-D Secure on a repeat charge), carrying the URL — the
+ * caller redirects rather than showing an error, because nothing has failed.
+ */
+export async function changePlan(plan: PlanId, cycle: BillingCycle): Promise<PlanChangeResult> {
+  const res = await api.post<Envelope<PlanChangeResult> & { data?: PlanChangeResult }>(
+    "/billing/subscriptions/plan-change",
+    { plan, billing_cycle: toBackendCycle(cycle) },
+    quiet,
+  );
+  const payload = res.data as unknown as {
+    success?: boolean;
+    data?: PlanChangeResult;
+    code?: string;
+    error?: string;
+    detail?: { authorization_url?: string | null; due_today_minor?: number | null; reference?: string | null };
+  };
+  if (payload?.code === "PAYMENT_REQUIRED") {
+    throw new PlanChangePaymentRequired(
+      payload.detail?.authorization_url ?? null,
+      payload.detail?.due_today_minor ?? null,
+      payload.detail?.reference ?? null,
+    );
+  }
+  if (!payload?.data) throw new Error(payload?.error || "Could not change plan.");
+  return payload.data;
+}
+
+/**
+ * Turn off auto-renewal.
+ *
+ * Returns whether Paystack actually stopped the debits. `needsAttention` means
+ * the local record says cancelled but the card may still be chargeable — worth
+ * telling the merchant, because the alternative is a charge they did not expect.
+ */
+export async function cancelPlan(): Promise<{ periodEnd: string | null; paystackDisabled: boolean; needsAttention: boolean }> {
+  const res = await api.post<{ success?: boolean; data?: { period_end?: string | null; paystack_disabled?: boolean; needs_attention?: boolean } }>(
+    "/billing/subscriptions/cancel",
+    {},
+    quiet,
+  );
+  const data = res.data?.data;
+  return {
+    periodEnd: data?.period_end ?? null,
+    paystackDisabled: data?.paystack_disabled === true,
+    needsAttention: data?.needs_attention === true,
+  };
+}
+
+/**
+ * Retry a failed payment.
+ *
+ * Paystack does not retry a failed subscription charge — it waits a month — so
+ * this button is the retry. Returns the URL when the bank wants the merchant to
+ * confirm before the charge completes.
+ */
+export async function retryFailedPayment(): Promise<{ paid: boolean; authorizationUrl?: string | null; periodEnd?: string | null }> {
+  const res = await api.post<{ success?: boolean; code?: string; data?: { authorization_url?: string | null; period_end?: string | null }; reason?: string }>(
+    "/billing/subscriptions/retry-payment",
+    {},
+    quiet,
+  );
+  const payload = res.data;
+  if (payload?.code === "PAYMENT_REQUIRED") {
+    return { paid: false, authorizationUrl: payload.data?.authorization_url ?? null };
+  }
+  if (!payload?.success) throw new Error(payload?.reason || "The payment could not be completed.");
+  return { paid: true, periodEnd: payload.data?.period_end ?? null };
+}
+
+/** The hosted page where a live subscription's card can actually be replaced. */
+export async function fetchCardUpdateLink(): Promise<string | null> {
+  try {
+    const res = await api.get<Envelope<{ url: string }>>("/billing/subscriptions/card-update-link", undefined, quiet);
+    return res.data?.data?.url ?? null;
+  } catch {
+    // No recurring subscription, or Paystack is down. The caller falls back to
+    // support; an error toast here would be noise on a page they can still use.
+    return null;
+  }
 }
