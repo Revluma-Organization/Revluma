@@ -1,5 +1,6 @@
 const { requireMembership } = require('../utils/organizationContext');
 const { resolveSubscriptionState } = require('../services/subscriptionState');
+const { ownsEvent, applyReversal } = require('../services/billingReversals');
 /**
  * Revluma Subscription Controller — Production Hardened
  *
@@ -504,7 +505,23 @@ exports.webhook = async (req, res) => {
     const data = event?.data || {};
     const meta = data?.metadata || {};
 
-    logger.info('webhook_received', { event: event.event, reference: data.reference });
+    logger.info('webhook_received', { event: event.event, reference: data.reference || data?.transaction?.reference });
+
+    /**
+     * Refunds and chargebacks, before anything else.
+     *
+     * Both were previously unhandled: they fell to `webhook_unhandled_event`, so
+     * a refunded workspace kept write access forever and a chargeback arrived as
+     * an email nobody was watching. Neither event carries our metadata, so they
+     * are routed by transaction reference instead.
+     *
+     * Routed ahead of the switch so a `refund.processed` can never be mistaken
+     * for a fresh charge and re-grant access the refund just took away.
+     */
+    if (ownsEvent(event.event)) {
+      await applyReversal(prisma, event.event, data);
+      return res.status(200).send('OK');
+    }
 
     switch (event.event) {
       case 'charge.success': {

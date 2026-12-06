@@ -69,6 +69,7 @@ function statusLine(state: PlanState, sub: SubscriptionSummary | null): string |
     case "past_due": return "Your last payment did not go through. Subscribe again to keep access.";
     case "cancelled": return renews ? `Cancelled. Access continues until ${renews}.` : "Cancelled.";
     case "expired": return "Read-only. Everything you have made is still here — choose a plan to start new work.";
+    case "refunded": return "Your last payment was refunded. Read-only until you choose a plan again.";
     default: return null;
   }
 }
@@ -79,6 +80,7 @@ const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className
   past_due: { label: "Payment due", className: ui.badgeWarning },
   expired: { label: "Read-only", className: ui.badgeWarning },
   cancelled: { label: "Cancelled", className: ui.badgeNeutral },
+  refunded: { label: "Refunded", className: ui.badgeNeutral },
 };
 
 function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSummary | null; loading: boolean; error: boolean; onRetry: () => void }) {

@@ -222,3 +222,35 @@ test('the grace window is configurable', () => {
   assert.ok(Number.isInteger(PAST_DUE_GRACE_DAYS));
   assert.ok(PAST_DUE_GRACE_DAYS >= 1, 'a zero-day grace window would be a lockout');
 });
+
+test('a refunded charge is read-only, and says so instead of blaming the trial', async () => {
+  // Before the refund branch, a refunded workspace fell through to the trial
+  // logic: with an old `trial_ends_at` it reported "trial ended", so the
+  // merchant was never told their money had come back.
+  const state = await resolveSubscriptionState(
+    fakePrisma({
+      subscription: { status: 'refunded', plan: 'starter', trial_ends_at: new Date(NOW.getTime() - 60 * DAY) },
+      organization: orgCreated(300),
+    }),
+    'org_1',
+    NOW,
+  );
+  assert.equal(state.state, STATE.REFUNDED);
+  assert.equal(state.writable, false);
+  assert.equal(state.reason, 'refunded');
+});
+
+test('refunded is distinct from cancelled and from an exhausted trial', async () => {
+  const refunded = await resolveSubscriptionState(
+    fakePrisma({ subscription: { status: 'refunded' }, organization: orgCreated(30) }),
+    'org_1',
+    NOW,
+  );
+  const cancelled = await resolveSubscriptionState(
+    fakePrisma({ subscription: { status: 'cancelled' }, organization: orgCreated(30) }),
+    'org_1',
+    NOW,
+  );
+  assert.notEqual(refunded.reason, cancelled.reason);
+  assert.equal(refunded.reason, 'refunded');
+});

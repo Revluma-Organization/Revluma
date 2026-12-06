@@ -34,6 +34,7 @@ const STATE_COPY: Record<PlanState, { badge: string; className: string }> = {
   past_due: { badge: "Payment due", className: ui.badgeWarning },
   expired: { badge: "Read-only", className: ui.badgeWarning },
   cancelled: { badge: "Cancelled", className: ui.badgeNeutral },
+  refunded: { badge: "Refunded", className: ui.badgeNeutral },
 };
 
 function SummaryCard({ title, action, children, testId }: { title: string; action: ReactNode; children: ReactNode; testId?: string }) {
@@ -82,7 +83,8 @@ export const BillingOverview: FC = () => {
         : planState === "active" ? (renewal ? `Renews ${renewal}.` : "Active.")
           : planState === "past_due" ? "Your last payment did not go through."
             : planState === "expired" ? "Read-only. Everything you have made is still here — choose a plan to start new work."
-              : renewal ? `Access continues until ${renewal}.` : "Cancelled.";
+              : planState === "refunded" ? "The last charge was refunded. Read-only until you choose a plan again."
+                : renewal ? `Access continues until ${renewal}.` : "Cancelled.";
 
   const subscribe = () => {
     if (!plan || plan.id === "enterprise") return navigate("/dashboard/settings/subscription");
@@ -126,10 +128,10 @@ export const BillingOverview: FC = () => {
               </div>
             </div>
             <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row">
-              {planState === "trialing" || planState === "past_due" || planState === "cancelled" || planState === "expired" ? (
+              {planState === "trialing" || planState === "past_due" || planState === "cancelled" || planState === "expired" || planState === "refunded" ? (
                 <>
                   <Link to="/dashboard/settings/subscription" className={ui.secondaryButton}>Compare plans</Link>
-                  <button type="button" onClick={subscribe} className={ui.primaryButton}>{planState === "trialing" || planState === "expired" ? "Subscribe now" : "Resubscribe"}</button>
+                  <button type="button" onClick={subscribe} className={ui.primaryButton}>{planState === "trialing" || planState === "expired" || planState === "refunded" ? "Subscribe now" : "Resubscribe"}</button>
                 </>
               ) : planState === "active" ? (
                 <Link to="/dashboard/settings/subscription" className={ui.secondaryButton}>Change plan</Link>

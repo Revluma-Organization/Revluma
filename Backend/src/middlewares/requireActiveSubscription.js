@@ -83,7 +83,13 @@ function requireActiveSubscription(options = {}) {
 
     return res.status(402).json({
       success: false,
-      code: state.state === STATE.CANCELLED ? 'SUBSCRIPTION_CANCELLED' : 'SUBSCRIPTION_EXPIRED',
+      // A refund is its own code: the dashboard shows a different sentence for
+      // "your money came back" than for "your trial ran out", and a client that
+      // only knows the two old codes keeps working.
+      code:
+        state.state === STATE.CANCELLED ? 'SUBSCRIPTION_CANCELLED'
+          : state.state === STATE.REFUNDED ? 'SUBSCRIPTION_REFUNDED'
+            : 'SUBSCRIPTION_EXPIRED',
       error: READ_ONLY_MESSAGE,
       data: {
         state: state.state,

@@ -28,7 +28,7 @@
  * merchant whose state has not loaded costs more than a missed reminder.
  */
 
-export type SubscriptionStatus = "active" | "trialing" | "past_due" | "expired" | "cancelled";
+export type SubscriptionStatus = "active" | "trialing" | "past_due" | "expired" | "cancelled" | "refunded";
 
 /**
  * Why the workspace is read-only, when the status alone does not say enough.
@@ -38,7 +38,12 @@ export type SubscriptionStatus = "active" | "trialing" | "past_due" | "expired" 
  * merchant needs to be told which one. A merchant whose card bounced should see
  * "update your payment method", not "choose a plan".
  */
-export type SubscriptionReason = "trial_ended" | "period_ended" | "past_due_grace_exhausted" | "cancelled";
+export type SubscriptionReason =
+  | "trial_ended"
+  | "period_ended"
+  | "past_due_grace_exhausted"
+  | "cancelled"
+  | "refunded";
 
 export interface SubscriptionSnapshot {
   status: SubscriptionStatus;
@@ -51,7 +56,7 @@ export interface SubscriptionSnapshot {
 
 /** The 402 body the backend's subscription gate returns. */
 export interface SubscriptionBlockBody {
-  code: "SUBSCRIPTION_EXPIRED" | "SUBSCRIPTION_CANCELLED";
+  code: "SUBSCRIPTION_EXPIRED" | "SUBSCRIPTION_CANCELLED" | "SUBSCRIPTION_REFUNDED";
   error: string;
   data?: {
     state: SubscriptionStatus;
@@ -95,7 +100,7 @@ const STATUS_ALIASES: Record<string, SubscriptionStatus> = {
   canceled: "cancelled",
 };
 
-const KNOWN: ReadonlySet<string> = new Set(["active", "trialing", "past_due", "expired", "cancelled"]);
+const KNOWN: ReadonlySet<string> = new Set(["active", "trialing", "past_due", "expired", "cancelled", "refunded"]);
 
 function toDate(value: string | null | undefined): Date | null {
   if (!value) return null;
@@ -103,10 +108,16 @@ function toDate(value: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+const REASONS: ReadonlySet<string> = new Set([
+  "trial_ended",
+  "period_ended",
+  "past_due_grace_exhausted",
+  "cancelled",
+  "refunded",
+]);
+
 function toReason(value: string | null | undefined): SubscriptionReason | null {
-  return value === "trial_ended" || value === "period_ended" || value === "past_due_grace_exhausted" || value === "cancelled"
-    ? value
-    : null;
+  return value && REASONS.has(value) ? (value as SubscriptionReason) : null;
 }
 
 /**
@@ -135,6 +146,13 @@ export function snapshotFromSubscription(raw: RawSubscription | null | undefined
   // A human or a webhook wrote this, and time does not contradict it.
   if (status === "cancelled") {
     return { ...base, status: "cancelled", read_only: true, days_remaining: 0, reason: "cancelled" };
+  }
+
+  // A refunded charge bought nothing, so it is read-only. Kept distinct from a
+  // lapsed trial: "your money came back" and "your trial ran out" need
+  // different sentences and different next steps.
+  if (status === "refunded") {
+    return { ...base, status: "refunded", read_only: true, days_remaining: 0, reason: "refunded" };
   }
 
   // A paid subscription. Honoured until its period end passes without a
@@ -239,6 +257,13 @@ export function bannerCopy(snapshot: SubscriptionSnapshot): {
         detail: "You can still see everything in your workspace. Starting new investigations needs an active plan.",
         action: "Reactivate",
       };
+    case "refunded":
+      return {
+        title: "This charge was refunded",
+        detail:
+          "Your access is read-only because the last payment was returned. Everything you have made is still here — choose a plan to start new work again.",
+        action: "Choose a plan",
+      };
     case "expired": {
       // Three different stories end in `expired`. Naming the right one is the
       // difference between a merchant fixing their card and a merchant leaving.
@@ -285,7 +310,10 @@ export function snapshotFromBlock(status: number, body: unknown): SubscriptionSn
   const data = parsed?.data;
   const reason = toReason(data?.reason ?? null);
   const state: SubscriptionStatus =
-    data?.state ?? (parsed?.code === "SUBSCRIPTION_CANCELLED" ? "cancelled" : "expired");
+    data?.state
+    ?? (parsed?.code === "SUBSCRIPTION_CANCELLED" ? "cancelled"
+      : parsed?.code === "SUBSCRIPTION_REFUNDED" ? "refunded"
+        : "expired");
   return {
     status: state,
     read_only: true,
@@ -294,6 +322,6 @@ export function snapshotFromBlock(status: number, body: unknown): SubscriptionSn
     plan: null,
     // A 402 is the server saying "not writable"; if it also names a reason,
     // keep it so the banner explains the right failure.
-    reason: reason ?? (state === "cancelled" ? "cancelled" : null),
+    reason: reason ?? (state === "cancelled" ? "cancelled" : state === "refunded" ? "refunded" : null),
   };
 }

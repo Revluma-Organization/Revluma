@@ -40,6 +40,7 @@ const STATE = Object.freeze({
   PAST_DUE: 'past_due',   // payment failed; inside the grace window
   EXPIRED: 'expired',     // trial over, never paid, or grace exhausted
   CANCELLED: 'cancelled', // paid before, stopped
+  REFUNDED: 'refunded',   // the charge was returned; nothing was bought
 });
 
 /**
@@ -134,6 +135,15 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
 
   if (storedStatus === 'cancelled' || storedStatus === 'canceled') {
     return { state: STATE.CANCELLED, writable: false, days_remaining: 0, source: 'subscriptions.status', reason: 'cancelled' };
+  }
+
+  // A refunded charge bought nothing, so the workspace is read-only — but for a
+  // different reason than a lapsed trial, and the merchant is told which. Before
+  // this branch existed a refund fell through to the trial logic, where a
+  // long-expired `trial_ends_at` made it look like the trial had simply run out
+  // and the money was never mentioned.
+  if (storedStatus === 'refunded') {
+    return { state: STATE.REFUNDED, writable: false, days_remaining: 0, source: 'subscriptions.status', reason: 'refunded' };
   }
 
   /**
