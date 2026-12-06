@@ -10,6 +10,7 @@ import {
   fromBackendCycle, planById, planCta, planStateOf, startTrial, toBackendCycle,
   type BillingCycle, type PlanCta as Cta, type PlanDefinition, type PlanState, type SubscriptionSummary,
 } from "@/lib/billing";
+import { queryClient } from "@/lib/queryClient";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +68,7 @@ function statusLine(state: PlanState, sub: SubscriptionSummary | null): string |
     case "active": return renews ? `Renews ${renews}.` : "Active.";
     case "past_due": return "Your last payment did not go through. Subscribe again to keep access.";
     case "cancelled": return renews ? `Cancelled. Access continues until ${renews}.` : "Cancelled.";
+    case "expired": return "Read-only. Everything you have made is still here — choose a plan to start new work.";
     default: return null;
   }
 }
@@ -75,6 +77,7 @@ const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className
   trialing: { label: "Free trial", className: ui.badgeBrand },
   active: { label: "Active", className: ui.badgeSuccess },
   past_due: { label: "Payment due", className: ui.badgeWarning },
+  expired: { label: "Read-only", className: ui.badgeWarning },
   cancelled: { label: "Cancelled", className: ui.badgeNeutral },
 };
 
@@ -265,6 +268,10 @@ export const Subscription: FC = () => {
     try {
       await startTrial(plan.id, cycle);
       toast.success(`Your ${TRIAL_DAYS}-day ${plan.name} trial has started.`);
+      // The shell's banner polls on a five-minute interval; a merchant who just
+      // bought a trial should not keep staring at "Your trial has ended" until
+      // it comes round. Drop the cached snapshot so the next render refetches.
+      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
       await load();
     } catch {
       toast.error("We couldn't start the trial. It may already have been used on this workspace.");
