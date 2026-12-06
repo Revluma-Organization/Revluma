@@ -1,0 +1,321 @@
+<!doctype html>
+<!--
+  WHERE THE MONEY GOES, Ep 1: "You sell it for $40. How much do you keep?"  (39.7 s, 9:16, seamless loop)
+  Render (from marketing/video):  node motion/render.cjs motion/films/wmg01.html out/wmg01/silent.mp4 [--scale 2]
+  Clock: window.T from wmg01_timeline.js (wmg01_prep.py). Assets (git-ignored, in the Drive sources zip):
+  assets/wmg01/{bottle_w,box2_w,parcel_w,pos_w}.png. Accent colour: blue (keep), red only for the minus amounts.
+  The last frame returns to the first frame's layout so the video loops.
+-->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Schibsted'; src: url('../examples/assets/schibsted-grotesk-latin-wght-normal.woff2') format('woff2'); font-weight: 400 900; }
+@font-face { font-family: 'Instrument'; src: url('../examples/assets/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; }
+:root { --ink: #10131B; --blue: #3478F6; --blue-l: #7fb0ff; --red: #e5484d; --grey: #6b7280; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; font-family: Instrument, sans-serif; color: var(--ink);
+  background: radial-gradient(ellipse 90% 60% at 50% 48%, #ffffff 0%, #f7f8fa 55%, #e9ecf1 100%); }
+* { box-sizing: border-box; }
+.abs { position: absolute; }
+.num { font-variant-numeric: tabular-nums; }
+.chip { display: inline-flex; align-items: center; gap: 12px; padding: 12px 24px; border-radius: 99px; font: 700 26px Instrument; letter-spacing: 3px; }
+.obj { position: absolute; left: 220px; top: 0; width: 640px; height: 640px; overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent 99%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent 99%); }
+.obj img { position: absolute; }
+.phone { position: absolute; width: 380px; height: 780px; border-radius: 66px; padding: 10px;
+  background: linear-gradient(140deg, #eef0f3 0%, #9aa1ab 18%, #f7f8fa 34%, #7b828c 52%, #dfe2e6 70%, #8d949d 86%, #f1f3f5 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.7), 0 50px 90px -30px rgba(16,19,27,.45); }
+.phone .bez { position: absolute; inset: 10px; border-radius: 57px; background: #050608; padding: 11px; }
+.phone .scr { position: absolute; inset: 11px; border-radius: 47px; overflow: hidden; background: #fff; }
+.card { background: #fff; border-radius: 30px; box-shadow: 0 40px 80px -26px rgba(16,19,27,.28), 0 10px 24px -10px rgba(16,19,27,.12), inset 0 0 0 1px rgba(16,19,27,.05); }
+.grain { position: absolute; inset: 0; opacity: .045; mix-blend-mode: multiply; pointer-events: none; z-index: 99;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+.row { display: flex; justify-content: space-between; align-items: center; padding: 15px 34px; font: 600 33px Instrument; position: relative; }
+.row .v { font: 700 34px Schibsted; }
+.row .tag { position: absolute; right: 190px; top: 50%; margin-top: -19px; background: var(--blue); color: #fff; font: 700 17px Instrument; letter-spacing: 2px; padding: 9px 14px; border-radius: 99px; }
+</style></head>
+<body>
+
+<svg class="abs" width="1080" height="1920" style="left:0;top:0">
+  <defs>
+    <radialGradient id="bG" cx="36%" cy="30%" r="80%"><stop offset="0%" stop-color="#a9cbff"/><stop offset="45%" stop-color="#3478F6"/><stop offset="100%" stop-color="#1d4fd8"/></radialGradient>
+    <radialGradient id="glow"><stop offset="0%" stop-color="#3478F6" stop-opacity=".28"/><stop offset="100%" stop-color="#3478F6" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path id="cA" fill="url(#bG)"/><path id="cB" fill="url(#bG)"/>
+  <circle id="rGlow" cx="540" cy="900" r="0" fill="url(#glow)"/>
+  <path id="burst" fill="url(#bG)"/>
+</svg>
+
+<!-- series badge -->
+<div class="abs" id="badge" style="left:0;right:0;top:262px;text-align:center">
+  <span class="chip" style="background:#fff;box-shadow:0 6px 20px rgba(16,19,27,.08), inset 0 0 0 1.5px rgba(16,19,27,.08);font-size:22px;color:#10131B">
+    <span style="width:12px;height:12px;border-radius:50%;background:var(--blue)"></span>WHERE THE MONEY GOES · EP 1</span>
+</div>
+
+<!-- counter -->
+<div class="abs" id="ctr" style="left:0;right:0;top:340px;text-align:center;transform-origin:50% 40%">
+  <div id="ctrLab" style="font:700 30px Instrument;letter-spacing:6px;color:#6b7280;height:40px;position:relative">
+    <span id="labSell" class="abs" style="left:0;right:0">YOU SELL IT FOR</span><span id="labKeep" class="abs" style="left:0;right:0;opacity:0">YOU KEEP</span></div>
+  <div id="ctrNum" class="num" style="font:900 190px/1 Schibsted;letter-spacing:-7px;color:var(--blue);margin-top:6px">$40</div>
+  <div id="ctrSub" style="font:700 34px Instrument;color:#10131B;margin-top:10px;opacity:0">of every $40 sale<br><span style="color:#cfe0ff;font-size:40px">≈ 9¢ of every $1</span></div>
+</div>
+<div id="minus"></div>
+
+<!-- stage: cost label + amount -->
+<div class="abs" id="lab" style="left:0;right:0;top:600px;text-align:center;z-index:5">
+  <span class="chip" id="labChip" style="background:#10131B;color:#fff"><span id="labTxt">PRODUCT COST</span></span>
+  <div id="labAmt" class="num" style="font:900 120px/1 Schibsted;color:var(--red);letter-spacing:-4px;margin-top:16px">−$9</div>
+</div>
+
+<!-- hero bottle (hook + item 1 + loop) -->
+<div class="abs" id="hero" style="left:0;top:0;width:640px;height:640px;transform-origin:50% 50%">
+  <div class="obj" style="left:0"><img src="../../assets/wmg01/bottle_w.png" style="width:500px;left:70px;top:-140px"></div>
+  <svg class="abs" width="640" height="640" style="left:0;top:0;overflow:visible"><path id="string" fill="none" stroke="#10131B" stroke-width="3"/></svg>
+  <div class="abs" id="tag" style="left:400px;top:250px;width:210px;height:118px;transform-origin:16px 59px">
+    <svg width="210" height="118" viewBox="0 0 210 118" style="position:absolute;left:0;top:0;filter:drop-shadow(0 14px 18px rgba(16,19,27,.22))"><path d="M0 59 L34 6 Q38 0 46 0 H196 Q210 0 210 14 V104 Q210 118 196 118 H46 Q38 118 34 112 Z" fill="#3478F6"/><circle cx="30" cy="59" r="9" fill="#fff"/></svg>
+    <div class="abs num" style="left:52px;top:18px;font:900 72px/1 Schibsted;color:#fff;letter-spacing:-2px">$40</div>
+  </div>
+</div>
+
+<!-- items -->
+<div id="items">
+  <div class="abs it" id="it_pack"><div class="obj"><img src="../../assets/wmg01/box2_w.png" style="width:1100px;left:-230px;top:-680px"></div></div>
+  <div class="abs it" id="it_ship"><div class="obj"><img src="../../assets/wmg01/parcel_w.png" style="width:700px;left:-30px;top:-312px"></div></div>
+  <div class="abs it" id="it_fees"><div class="obj"><img src="../../assets/wmg01/pos_w.png" style="width:640px;left:6px;top:-288px"></div></div>
+  <div class="abs it" id="it_ads">
+    <div class="phone" style="left:130px;top:60px;transform:scale(.8);transform-origin:50% 0">
+      <div class="bez"><div class="scr">
+        <div style="position:absolute;left:50%;top:13px;width:104px;height:30px;margin-left:-52px;background:#000;border-radius:18px"></div>
+        <div style="padding:64px 18px 0">
+          <div style="display:flex;align-items:center;gap:12px"><div style="width:52px;height:52px;border-radius:50%;background:#10131B;color:#fff;display:grid;place-items:center;font:800 20px Schibsted">N</div>
+            <div><div style="font:700 21px Instrument">nova.skin</div><div style="font:500 17px Instrument;color:#6b7280">Sponsored</div></div></div>
+          <div style="margin-top:14px;height:330px;border-radius:20px;background:linear-gradient(160deg,#e8f0ff,#f6f7f9);position:relative;overflow:hidden"><img src="../../assets/wmg01/bottle_w.png" style="position:absolute;left:50%;top:-10px;height:380px;transform:translateX(-50%);mix-blend-mode:multiply"></div>
+          <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center"><div style="font:700 21px Instrument">Glow Serum</div><div style="background:#3478F6;color:#fff;border-radius:12px;padding:10px 16px;font:700 18px Instrument">Shop now</div></div>
+          <div style="margin-top:14px;display:flex;gap:18px;font:600 18px Instrument;color:#6b7280"><span>♥ 2.1K</span><span>214 comments</span></div>
+        </div>
+      </div></div>
+    </div>
+    <div class="card abs" id="meter" style="left:520px;top:190px;width:330px;padding:26px 28px">
+      <div style="font:700 19px Instrument;letter-spacing:2px;color:#6b7280">AD SPEND</div>
+      <div class="num" id="adSpend" style="font:900 72px/1.05 Schibsted;letter-spacing:-2px;margin-top:6px">$0.00</div>
+      <div style="height:12px;border-radius:6px;background:#eef0f3;margin-top:16px;overflow:hidden"><div id="adBar" style="height:100%;width:0;background:var(--red);border-radius:6px"></div></div>
+      <div style="display:flex;justify-content:space-between;margin-top:20px;font:600 21px Instrument;color:#6b7280"><span>Clicks</span><span class="num" id="adClicks" style="color:#10131B">0</span></div>
+      <div style="display:flex;justify-content:space-between;margin-top:8px;font:600 21px Instrument;color:#6b7280"><span>Sales</span><span class="num" id="adSales" style="color:#10131B">0</span></div>
+    </div>
+    <div class="abs chip" id="sale1" style="left:560px;top:580px;white-space:nowrap;background:#3478F6;color:#fff;letter-spacing:1px;font-size:24px">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.5l2.2 10.5h10.6L20.5 8H7"/><circle cx="9.5" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/></svg>1 sale</div>
+  </div>
+  <div class="abs it" id="it_ret"><div class="obj"><img src="../../assets/wmg01/parcel_w.png" style="width:700px;left:-30px;top:-312px"></div>
+    <div class="abs" id="retBadge" style="left:470px;top:110px;width:130px;height:130px;border-radius:50%;background:var(--red);display:grid;place-items:center;box-shadow:0 20px 40px -12px rgba(229,72,77,.6)">
+      <svg width="70" height="70" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></div>
+  </div>
+</div>
+
+<!-- hook question + guess bubble -->
+<div class="abs" id="q" style="left:0;right:0;top:1250px;text-align:center;font:900 92px/0.98 Schibsted;letter-spacing:-3px">
+  <div id="q1">HOW MUCH DO YOU</div>
+  <div id="q2">ACTUALLY <span id="qk" style="display:inline-block;background:var(--blue);color:#fff;border-radius:18px;padding:0 18px 4px">KEEP?</span></div>
+</div>
+<div class="abs card" id="guess" style="left:520px;top:1010px;padding:20px 26px 20px 22px;display:flex;align-items:center;gap:16px;border-radius:28px 28px 28px 8px">
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#3478F6" stroke-width="2.4" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>
+  <div><div style="font:700 26px Instrument">Drop your guess</div><div style="font:500 21px Instrument;color:#6b7280;margin-top:2px">in the comments</div></div>
+  <div style="display:flex;gap:6px;margin-left:6px"><span class="dot" style="width:11px;height:11px;border-radius:50%;background:#9aa3b2"></span><span class="dot" style="width:11px;height:11px;border-radius:50%;background:#9aa3b2"></span><span class="dot" style="width:11px;height:11px;border-radius:50%;background:#9aa3b2"></span></div>
+</div>
+
+<!-- money bar -->
+<div class="abs" id="barWrap" style="left:70px;top:1330px;width:940px">
+  <div style="display:flex;justify-content:space-between;font:700 22px Instrument;letter-spacing:3px;color:#6b7280;margin-bottom:12px"><span>WHERE YOUR $40 GOES</span><span style="color:var(--blue)">● KEEP</span></div>
+  <div id="bar" style="position:relative;height:84px;border-radius:24px;background:#e6e9ee;overflow:hidden">
+    <div id="keep" class="abs" style="top:0;bottom:0;right:0;background:linear-gradient(90deg,#3478F6,#5b93ff)"></div>
+    <div id="segs"></div>
+  </div>
+  <div id="note" style="font:500 20px Instrument;color:#9aa3b2;margin-top:10px;text-align:center">Example numbers. Yours will differ.</div>
+</div>
+
+<!-- receipt -->
+<div class="abs card" id="rcpt" style="left:110px;top:640px;width:860px;padding:22px 0 18px">
+  <div style="text-align:center;font:700 22px Instrument;letter-spacing:5px;color:#6b7280;padding-bottom:10px">ONE $40 SALE</div>
+  <div id="rows"></div>
+  <div style="text-align:center;font:500 19px Instrument;color:#9aa3b2;margin-top:10px">Example numbers. Yours will differ.</div>
+</div>
+
+<!-- part 2 -->
+<div class="abs" id="p2" style="left:0;right:0;top:700px;text-align:center">
+  <span class="chip" style="background:var(--blue);color:#fff;font-size:30px">PART 2</span>
+  <div style="font:900 104px/0.98 Schibsted;letter-spacing:-3.5px;margin-top:34px">How to keep<br>more of the <span style="color:var(--blue)">$40</span></div>
+  <div style="position:relative;display:inline-block;margin-top:70px">
+    <div id="fBtn" style="display:inline-flex;align-items:center;gap:14px;background:#10131B;color:#fff;border-radius:99px;padding:26px 54px;font:700 40px Instrument">
+      <svg id="fPlus" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <svg id="fCheck" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      <span id="fTxt">Follow</span></div>
+    <svg id="cursor" class="abs" width="70" height="70" viewBox="0 0 24 24" style="left:70%;top:60%;filter:drop-shadow(0 6px 10px rgba(0,0,0,.3))"><path d="M5 3l14 8-6 1.5L10 19z" fill="#fff" stroke="#10131B" stroke-width="1.4" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+
+<div class="grain"></div>
+
+<script src="../lib.js"></script>
+<script src="wmg01_timeline.js"></script>
+<script>
+const { prog, E, lerp, clamp, blobPath } = M;
+const $ = (id) => document.getElementById(id);
+const w = (k) => { const v = T.w[k]; if (v === undefined) throw new Error('no word ' + k); return v; };
+const C = (k) => T.clips[k];
+window.__duration = T.dur;
+const money = (v) => '$' + v.toFixed(2);
+const set = (el, o, tf, f) => { el.style.opacity = o; if (tf !== undefined) el.style.transform = tf; if (f !== undefined) el.style.filter = f; el.style.display = o > 0.002 ? '' : 'none'; };
+
+// ------------------------------------------------------------ data
+const ITEMS = [
+  { k: 'product', lab: 'PRODUCT COST', amt: 9, te: w('vo_02.first') - 0.15, th: w('vo_02.nine'), col: '#10131B' },
+  { k: 'pack', lab: 'PACKAGING', amt: 2, te: w('vo_02.packaging') - 0.2, th: w('vo_02.to'), col: '#3b4250' },
+  { k: 'ship', lab: 'FREE SHIPPING', amt: 6, te: w('vo_02.free') - 0.2, th: w('vo_02.six'), col: '#6b7280' },
+  { k: 'fees', lab: 'PAYMENT FEES', amt: 1.5, te: w('vo_03.payment') - 0.2, th: w('vo_03.fifty'), col: '#9aa3b2' },
+  { k: 'ads', lab: 'ADS, PER SALE', amt: 15, te: w('vo_03.ads') - 0.2, th: w('vo_03.fifteen'), col: '#e5484d' },
+  { k: 'ret', lab: 'REFUNDS & RETURNS', amt: 3, te: w('vo_03.refunds') - 0.2, th: w('vo_03.three'), col: '#2a3040' },
+];
+const REVEAL = w('vo_04.so') - 0.2;
+ITEMS.forEach((it, i) => { it.tx = (ITEMS[i + 1] ? ITEMS[i + 1].te : REVEAL) - 0.3; it.el = $('it_' + it.k); });
+// cumulative bar segments (left -> right)
+let acc = 0; const BW = 940;
+ITEMS.forEach((it) => { it.x0 = acc / 40 * BW; acc += it.amt; it.x1 = acc / 40 * BW;
+  const s = document.createElement('div'); s.className = 'abs'; s.style.cssText = `top:0;bottom:0;left:${it.x0}px;width:${it.x1 - it.x0}px;background:${it.col};box-shadow:inset -2px 0 0 rgba(255,255,255,.85)`; $('segs').appendChild(s); it.seg = s;
+});
+const VAL = [40]; ITEMS.forEach((it) => VAL.push(VAL[VAL.length - 1] - it.amt));
+// receipt rows
+const RROWS = [['Sale price', '$40.00', 'ink'], ['Product', '−$9.00', 'red', 1], ['Packaging', '−$2.00', 'red'], ['Shipping', '−$6.00', 'red', 1], ['Payment fees', '−$1.50', 'red'], ['Ads (per sale)', '−$15.00', 'red', 1], ['Refunds & returns', '−$3.00', 'red', 1], ['You keep', '$3.50', 'blue']];
+RROWS.forEach(([a, b, c, fix], i) => { const r = document.createElement('div'); r.className = 'row';
+  if (i === RROWS.length - 1) r.style.cssText = 'border-top:3px dashed #e3e6eb;margin-top:8px;padding-top:20px;font-size:38px;font-weight:800';
+  r.innerHTML = `<span>${a}</span>${fix ? '<span class="tag">FIXABLE</span>' : ''}<span class="v num" style="color:${c === 'red' ? '#e5484d' : c === 'blue' ? '#3478F6' : '#10131B'};${i === RROWS.length - 1 ? 'font-size:46px' : ''}">${b}</span>`;
+  $('rows').appendChild(r); });
+const ROWS = [...$('rows').children];
+const HERO_HOOK = { x: 220, y: 600, s: 1.18 }, STAGE = { x: 220, y: 760, s: 0.74 }, SY = 1422 - 320;
+
+// ------------------------------------------------------------ seek
+window.__seek = (t) => {
+  const END0 = C('vo_05')[1] + 0.15;            // loop rewind starts
+  const loop = prog(t, END0, END0 + 1.2, E.inOutCubic);
+  const tr = prog(t, C('vo_01')[1] - 0.05, w('vo_02.first') + 0.1, E.inOutCubic);   // hook -> counter mode
+
+  // decorative blue corner shapes
+  $('cA').setAttribute('d', blobPath(1070, 150, 150 + 20 * Math.sin(t * 0.8), t * 0.7, 5, 9, 0.14));
+  $('cB').setAttribute('d', blobPath(10, 1800, 190 + 20 * Math.sin(t * 0.7 + 1), t * 0.6 + 2, 6, 9, 0.14));
+
+  // ---------------- counter value
+  let v = 40;
+  ITEMS.forEach((it, i) => { const p = prog(t, it.th, it.th + 0.55, E.outCubic); if (p > 0) v = lerp(VAL[i], VAL[i + 1], p); });
+  v = lerp(v, 40, prog(t, END0 + 0.2, END0 + 1.3, E.inOutCubic));
+  const keepMode = tr * (1 - loop);
+  $('ctrNum').textContent = keepMode > 0.5 ? money(v) : '$' + Math.round(v);
+  $('labSell').style.opacity = 1 - keepMode; $('labKeep').style.opacity = keepMode;
+  // hit punch + red flash
+  let punch = 0, flash = 0;
+  ITEMS.forEach((it) => { const d = t - it.th; if (d > 0 && d < 0.6) { const k = it.k === 'ads' ? 1.8 : 1; punch = Math.max(punch, k * Math.exp(-d * 9) * Math.sin(d * 55)); flash = Math.max(flash, Math.exp(-d * 5)); } });
+  // reveal: counter comes centre stage
+  const rv = prog(t, REVEAL, REVEAL + 0.6, E.inOutCubic), rvOut = prog(t, w('vo_05.winning') - 0.1, w('vo_05.winning') + 0.5, E.inOutCubic);
+  const big = rv * (1 - rvOut);
+  const hit = w('vo_04.three') - 0.05, hp = prog(t, hit, hit + 0.5, E.outBack);
+  const roll = t > REVEAL + 0.4 && t < hit ? Math.sin(t * 90) * 4 : 0;
+  $('ctr').style.transform = `translate(${punch * 10}px, ${big * 430 + roll}px) scale(${lerp(1, 1.3, big) * (1 + 0.08 * hp * (1 - rvOut) * Math.exp(-Math.max(0, t - hit) * 3))})`;
+  const white = big * prog(t, hit - 0.05, hit + 0.15);
+  $('ctrNum').style.color = flash > 0.45 && big < 0.5 ? '#e5484d' : (white > 0.5 ? '#fff' : '#3478F6');
+  $('ctrLab').style.color = white > 0.5 ? 'rgba(255,255,255,.85)' : '#6b7280';
+  $('ctrSub').style.opacity = big * prog(t, w('vo_04.cents') - 0.1, w('vo_04.cents') + 0.3);
+  $('ctrSub').style.color = '#fff';
+  $('burst').setAttribute('d', white > 0 || big > 0 ? blobPath(540, 900, (420 + 18 * Math.sin(t * 2)) * prog(t, hit - 0.05, hit + 0.45, E.outBack) * (1 - rvOut), t * 1.1, 9, 9, 0.12) : '');
+  $('rGlow').setAttribute('r', (520 * big * prog(t, hit, hit + 0.6)).toFixed(0));
+  // minus chips float from the counter
+
+  // ---------------- hero bottle
+  const hookIn = 1; // already present at t=0 (loop)
+  const toStage = prog(t, ITEMS[0].te, ITEMS[0].te + 0.6, E.inOutCubic);
+  const heroOut = prog(t, ITEMS[0].tx, ITEMS[0].tx + 0.35, E.inCubic);
+  const back = prog(t, END0 + 0.4, END0 + 1.3, E.outCubic);
+  let hx = lerp(HERO_HOOK.x, STAGE.x, toStage), hy = lerp(HERO_HOOK.y, STAGE.y, toStage), hs = lerp(HERO_HOOK.s, STAGE.s, toStage);
+  const segC = 70 + (ITEMS[0].x0 + ITEMS[0].x1) / 2 - 320, segY = SY;
+  if (heroOut > 0) { hx = lerp(hx, segC, heroOut); hy = lerp(hy, segY, heroOut); hs = lerp(hs, 0.08, heroOut); }
+  let ho = 1 - prog(t, ITEMS[0].tx + 0.25, ITEMS[0].tx + 0.35);
+  if (t > END0) { ho = back; hx = HERO_HOOK.x; hy = lerp(HERO_HOOK.y - 260, HERO_HOOK.y, back); hs = HERO_HOOK.s; }
+  const bob = Math.sin(t * 1.6) * 8;
+  set($('hero'), ho, `translate(${hx}px, ${hy + bob * (1 - toStage)}px) scale(${hs})`);
+  // price tag swings on its string; detaches into the counter at the transition
+  const tagGone = prog(t, C('vo_01')[1] - 0.1, C('vo_01')[1] + 0.3, E.inCubic) * (1 - prog(t, END0 + 0.6, END0 + 1.1));
+  const sw = Math.sin(t * 2.2) * 7 + (t < 0.6 ? 0 : 0);
+  $('tag').style.transform = `translate(${-tagGone * 200}px, ${-tagGone * 520}px) rotate(${sw + tagGone * -25}deg) scale(${1 - 0.5 * tagGone})`;
+  $('tag').style.opacity = 1 - tagGone;
+  const tx = 400 + 16, ty = 250 + 59; $('string').setAttribute('d', tagGone > 0.05 ? '' : `M320,120 Q${(320 + tx) / 2},${(120 + ty) / 2 + 40} ${tx + Math.sin(sw * Math.PI / 180) * 4},${ty}`);
+
+  // ---------------- stage label + amount
+  let cur = null; ITEMS.forEach((it) => { if (t >= it.te && t < it.tx + 0.2) cur = it; });
+  if (cur) {
+    const pin = prog(t, cur.te, cur.te + 0.4, E.outExpo), pout = prog(t, cur.tx, cur.tx + 0.3, E.inCubic);
+    set($('lab'), pin * (1 - pout), `translateY(${lerp(30, 0, pin) - 30 * pout}px)`);
+    let txt = cur.lab;
+    if (cur.k === 'ship') { const sp = prog(t, w("vo_02.that's") - 0.05, w("vo_02.that's") + 0.25); $('labTxt').innerHTML = sp > 0 ? `<s style="opacity:.6">FREE</s>&nbsp;SHIPPING · YOU PAY` : 'FREE SHIPPING'; $('labChip').style.background = sp > 0 ? '#e5484d' : '#10131B'; }
+    else { $('labTxt').textContent = txt; $('labChip').style.background = '#10131B'; }
+    const ap = prog(t, cur.th - 0.04, cur.th + 0.3, E.outBack);
+    $('labAmt').textContent = '−' + (cur.amt % 1 ? money(cur.amt) : '$' + cur.amt);
+    $('labAmt').style.opacity = prog(t, cur.th - 0.04, cur.th + 0.06);
+    $('labAmt').style.transform = `scale(${lerp(1.8, 1, ap)})`;
+    $('labAmt').style.filter = ap < 0.6 ? `blur(${(1 - ap) * 6}px)` : '';
+  } else set($('lab'), 0);
+  // ---------------- items 2..6
+  ITEMS.slice(1).forEach((it, j) => {
+    const dir = j % 2 ? -1 : 1;
+    const pin = prog(t, it.te, it.te + 0.55, E.outExpo), pout = prog(t, it.tx, it.tx + 0.35, E.inCubic);
+    const cx = 70 + (it.x0 + it.x1) / 2 - 540;
+    let x = 220 + dir * 900 * (1 - pin), y = 740 + Math.sin(t * 1.5 + j) * 7, s = 0.84, r = dir * 10 * (1 - pin);
+    if (pout > 0) { x = lerp(x, 220 + cx, pout); y = lerp(y, SY, pout); s = lerp(0.84, 0.07, pout); }
+    // hit shake
+    const d = t - it.th; const sh = d > 0 && d < 0.5 ? Math.exp(-d * 8) * Math.sin(d * 60) * (it.k === 'ads' ? 16 : 8) : 0;
+    set(it.el, t >= it.te && t < it.tx + 0.35 ? 1 : 0, `translate(${x + sh}px, ${y}px) rotate(${r}deg) scale(${s})`);
+  });
+  // ads internals
+  { const a0 = w('vo_03.about') - 0.1, a1 = w('vo_03.fifteen') + 0.35;
+    const sp = prog(t, a0, a1, E.inOutCubic);
+    $('adSpend').textContent = money(15 * sp); $('adBar').style.width = (100 * sp) + '%';
+    $('adClicks').textContent = Math.round(214 * prog(t, a0, w('vo_03.sale'), E.linear));
+    const sale = prog(t, w('vo_03.sale') - 0.1, w('vo_03.sale') + 0.25, E.outBack); $('adSales').textContent = t > w('vo_03.sale') - 0.05 ? '1' : '0';
+    $('sale1').style.opacity = prog(t, w('vo_03.sale') - 0.1, w('vo_03.sale')); $('sale1').style.transform = `scale(${sale})`; }
+  { const rb = prog(t, w('vo_03.returns') - 0.15, w('vo_03.returns') + 0.25, E.outBack); $('retBadge').style.transform = `scale(${rb}) rotate(${lerp(-90, 0, rb)}deg)`; }
+
+  // ---------------- hook question + guess bubble
+  const qIn = prog(t, w('vo_01.how') - 0.1, w('vo_01.how') + 0.35, E.outExpo), qOut = prog(t, C('vo_01')[1] - 0.05, C('vo_01')[1] + 0.3, E.inCubic);
+  set($('q'), qIn * (1 - qOut), `translateY(${lerp(50, 0, qIn) + 40 * qOut}px)`, qIn < 1 ? `blur(${(1 - qIn) * 10}px)` : '');
+  const kp = prog(t, w('vo_01.keep') - 0.05, w('vo_01.keep') + 0.3, E.outBack); $('qk').style.transform = `scale(${lerp(0.6, 1, kp)}) rotate(${lerp(-6, -2, kp)}deg)`; $('qk').style.opacity = kp > 0 ? 1 : 0;
+  const gIn = prog(t, w('vo_01.guess') - 0.15, w('vo_01.guess') + 0.25, E.outBack), gOut = prog(t, C('vo_01')[1] + 0.05, C('vo_01')[1] + 0.35, E.inCubic);
+  set($('guess'), Math.min(1, gIn * 3) * (1 - gOut), `scale(${lerp(0.5, 1, gIn) * (1 - 0.3 * gOut)})`);
+  document.querySelectorAll('#guess .dot').forEach((d, i) => { d.style.transform = `translateY(${-6 * Math.max(0, Math.sin(t * 9 - i * 0.9))}px)`; });
+
+  // ---------------- bar
+  const bIn = prog(t, C('vo_01')[1] + 0.05, C('vo_01')[1] + 0.6, E.outExpo);
+  const bOut = prog(t, END0 + 0.7, END0 + 1.2, E.inCubic);
+  const bRv = prog(t, w('vo_05.winning') - 0.1, w('vo_05.winning') + 0.4, E.inCubic);
+  set($('barWrap'), bIn * (1 - bOut) * (1 - bRv * 0.0), `translateY(${lerp(40, 0, bIn) + 30 * bOut + bRv * 0}px)`);
+  $('barWrap').style.display = bIn * (1 - bOut) > 0.002 && bRv < 1 ? '' : 'none';
+  $('barWrap').style.opacity = bIn * (1 - bOut) * (1 - bRv);
+  ITEMS.forEach((it) => { const p = prog(t, it.th, it.th + 0.45, E.outExpo) * (1 - prog(t, END0 + 0.1, END0 + 0.9, E.inOutCubic)); it.seg.style.width = ((it.x1 - it.x0) * p) + 'px'; });
+  const eaten = ITEMS.reduce((a, it) => a + parseFloat(it.seg.style.width), 0);
+  $('keep').style.width = (BW - eaten) + 'px'; $('keep').style.left = eaten + 'px';
+  $('keep').style.boxShadow = big > 0 ? `0 0 ${30 * big}px rgba(52,120,246,.9)` : '';
+  $('note').style.opacity = 1 - big;
+
+  // ---------------- receipt
+  const r0 = w('vo_05.winning') + 0.1, rOut = prog(t, w('vo_05.park') - 0.35, w('vo_05.park') + 0.05, E.inCubic);
+  const rIn = prog(t, r0, r0 + 0.5, E.outExpo);
+  set($('rcpt'), rIn * (1 - rOut), `translateY(${lerp(120, 0, rIn) - 80 * rOut}px) scale(${lerp(0.92, 1, rIn)})`);
+  ROWS.forEach((r, i) => { const p = prog(t, r0 + 0.1 + i * 0.09, r0 + 0.4 + i * 0.09, E.outCubic); r.style.opacity = p; r.style.transform = `translateX(${lerp(40, 0, p)}px)`;
+    const tg = r.querySelector('.tag'); if (tg) { const fp = prog(t, w('vo_05.fixing') - 0.1 + i * 0.06, w('vo_05.fixing') + 0.25 + i * 0.06, E.outBack); tg.style.transform = `scale(${fp})`; tg.style.opacity = fp > 0 ? 1 : 0;
+      r.style.background = fp > 0 ? `rgba(52,120,246,${0.07 * Math.min(1, fp)})` : ''; } });
+
+  // ---------------- part 2 + follow
+  const pIn = prog(t, w('vo_05.park') - 0.1, w('vo_05.park') + 0.4, E.outExpo), pOut = prog(t, END0, END0 + 0.4, E.inCubic);
+  set($('p2'), pIn * (1 - pOut), `translateY(${lerp(80, 0, pIn) - 120 * pOut}px)`, pIn < 1 ? `blur(${(1 - pIn) * 12}px)` : '');
+  const tf = w('vo_05.follow'); const cIn = prog(t, tf - 0.6, tf - 0.1, E.outCubic), press = prog(t, tf, tf + 0.08) * (1 - prog(t, tf + 0.12, tf + 0.3));
+  $('cursor').style.transform = `translate(${lerp(260, 0, cIn)}px, ${lerp(200, 0, cIn)}px) scale(${1 - 0.15 * press})`; $('cursor').style.opacity = cIn;
+  const done = t > tf + 0.1;
+  $('fBtn').style.transform = `scale(${1 - 0.06 * press + (done ? 0.05 * Math.exp(-(t - tf - 0.1) * 5) : 0)})`;
+  $('fBtn').style.background = done ? '#3478F6' : '#10131B'; $('fTxt').textContent = done ? 'Following' : 'Follow';
+  $('fPlus').style.display = done ? 'none' : ''; $('fCheck').style.display = done ? '' : 'none';
+};
+window.__seek(0);
+</script>
+</body></html>
