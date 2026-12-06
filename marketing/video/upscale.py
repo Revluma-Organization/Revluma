@@ -27,9 +27,10 @@ MODEL_DIR = Path("/tmp/sr")
 FP16_TAG = 0x01306B47
 
 
-def load_model(scale=4):
-    param = (MODEL_DIR / f"realesr-animevideov3-x{scale}.param").read_text().split("\n")
-    blob = (MODEL_DIR / f"realesr-animevideov3-x{scale}.bin").read_bytes()
+def load_model(scale=4, model="realesr-animevideov3"):
+    """model: realesr-animevideov3 (cel art, x2/x3/x4) or realesr-generalv3 (photos, x4); same compact SRVGG net."""
+    param = (MODEL_DIR / f"{model}-x{scale}.param").read_text().split("\n")
+    blob = (MODEL_DIR / f"{model}-x{scale}.bin").read_bytes()
     off, layers = 0, []
     for line in param[2:]:
         parts = line.split()
@@ -113,7 +114,8 @@ def upscale(img: Image.Image, scale=4, tile=192, pad=12, layers=None) -> Image.I
 if __name__ == "__main__":
     src, dst = Path(sys.argv[1]), Path(sys.argv[2])
     scale = int(sys.argv[sys.argv.index("--scale") + 1]) if "--scale" in sys.argv else 4
+    model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else "realesr-animevideov3"
     t = time.time()
     im = Image.open(src)
-    upscale(im, scale).save(dst)
+    upscale(im, scale, layers=load_model(scale, model)).save(dst)
     print(f"{src.name}: {im.size} -> x{scale} in {time.time() - t:.0f}s -> {dst}")
