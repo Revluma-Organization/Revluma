@@ -87,3 +87,11 @@ The cinematic renderer (`cine.py`, Python/PIL) is great for anime stills with ca
 - Setup after a sandbox reset: `cd /tmp/shot && npm i @sparticuz/chromium@131 puppeteer-core@23`, then decompress `node_modules/@sparticuz/chromium/bin/al2023.tar.br` into `/tmp/al2023`, and run with `LD_LIBRARY_PATH=/tmp/al2023/lib:/tmp`.
 
 Style test: `out/motion_test/test.html` (6 s: word whip with motion blur → "left." colour slam → letter-scramble "Nobody told you" with ripple rings → "why." gradient sweep → circle wipe → orb + "Revluma" letter reveal + typed tagline).
+
+## Re-fetching the Vosk model (word timings) after a sandbox reset
+`tools/asr.py` expects `/tmp/asr/vosk-model-small-en-us-0.15` (alphacephei.com is not reachable from the sandbox; a GitHub mirror is):
+```bash
+mkdir -p /tmp/asr && cd /tmp/asr && R=Oceanejau/myJarvis P=Models/vosk-model-small-en-us-0.15
+for f in $(gh api "repos/$R/git/trees/HEAD?recursive=1" --jq ".tree[]|select(.type==\"blob\")|select(.path|startswith(\"$P/\"))|.path" | grep -v Zone); do
+  rel=${f#Models/}; mkdir -p $(dirname $rel); gh api -H "Accept: application/vnd.github.raw" "repos/$R/contents/$f" > $rel & done; wait
+```

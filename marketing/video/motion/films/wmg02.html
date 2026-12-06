@@ -317,7 +317,7 @@ window.__seek = (t) => {
   // ---------------- stage label + amounts
   let cur = null; FIX.forEach((f) => { if (t >= f.te && t < f.tx + 0.3) cur = f; });
   if (cur) {
-    const pin = prog(t, cur.te, cur.te + 0.4, E.outExpo), pout = prog(t, cur.tx, cur.tx + 0.3, E.inCubic);
+    const pin = prog(t, cur.te + (cur.k === 'prod' ? 0.45 : 0.1), cur.te + (cur.k === 'prod' ? 0.85 : 0.5), E.outExpo), pout = prog(t, cur.tx, cur.tx + 0.3, E.inCubic);
     set($('lab'), pin * (1 - pout), `translateY(${lerp(30, 0, pin) - 30 * pout}px)`);
     $('labN').textContent = cur.n; $('labTxt').textContent = cur.lab;
     const op = prog(t, cur.told - 0.05, cur.told + 0.25, E.outBack);
@@ -337,7 +337,7 @@ window.__seek = (t) => {
     // gain pill flies up into the counter
     const fp = prog(t, cur.th + 0.05, cur.th + 0.45, E.inOutCubic);
     $('fly').textContent = '+' + short(cur.from - cur.to);
-    set($('fly'), fp > 0 && fp < 1 ? Math.min(1, fp * 4) * (1 - prog(t, cur.th + 0.35, cur.th + 0.45)) : 0, `translate(${lerp(700, 470, fp)}px, ${lerp(680, 450, fp) - 120 * Math.sin(fp * Math.PI)}px) scale(${lerp(1, 0.6, fp)})`);
+    set($('fly'), fp > 0 && fp < 1 ? Math.min(1, fp * 4) * (1 - prog(t, cur.th + 0.35, cur.th + 0.45)) : 0, `translate(${lerp(720, 620, fp) + 130 * Math.sin(fp * Math.PI)}px, ${lerp(690, 440, fp)}px) scale(${lerp(1, 0.6, fp)})`);
   } else { set($('lab'), 0); set($('fly'), 0); }
 
   // ---------------- fix layers slide in / out
