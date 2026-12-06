@@ -98,8 +98,20 @@ function invoiceNumber(row) {
   return `RVL-${stamp}-${suffix}`;
 }
 
-/** Shape a payment_transactions row as an invoice for the dashboard. */
-function toInvoice(row) {
+/**
+ * Shape a payment_transactions row as an invoice for the dashboard.
+ *
+ * `country` is the workspace's billing country, from `organizations.country`,
+ * and it decides whether tax appears on the invoice. Prices are quoted
+ * tax-exclusive, so the amount Paystack charged is the sum of the plan line and
+ * the tax line, never both at once.
+ *
+ * Existing rows were charged with no tax, so a historic invoice must not sprout
+ * a VAT line that was never collected. `metadata.tax_minor` is the record of what
+ * was actually charged: absent means zero, which is the truth about every
+ * invoice issued before this existed.
+ */
+function toInvoice(row, { country = null } = {}) {
   const meta = asObject(row.metadata);
   const plan = typeof row.plan === 'string' ? row.plan.toLowerCase() : null;
   const planName = PLAN_LABELS[plan] || 'Revluma';
@@ -110,6 +122,12 @@ function toInvoice(row) {
   const periodEnd = isoOrNull(meta.period_end) || (periodStart ? addPeriod(periodStart, cycle).toISOString() : null);
   const card = meta.card && typeof meta.card === 'object' ? safeCardFromAuthorization(meta.card) : null;
   const description = `Revluma ${planName} plan, billed ${cycle === 'annual' ? 'yearly' : 'monthly'}`;
+
+  // Tax actually charged on this row. Never recomputed, because the rate may
+  // have changed since; the invoice has to match the money that moved.
+  const chargedTax = Number.isFinite(Number(meta.tax_minor)) ? Number(meta.tax_minor) : 0;
+  const taxLabel = typeof meta.tax_label === 'string' && meta.tax_label ? meta.tax_label : (chargedTax ? 'Tax' : null);
+  const subtotal = amount - chargedTax;
 
   return {
     id:            row.id,
@@ -123,12 +141,16 @@ function toInvoice(row) {
     period_start:  periodStart,
     period_end:    periodEnd,
     currency:      String(row.currency || 'USD').toUpperCase(),
-    subtotal:      amount,
-    tax:           0,
+    subtotal:      subtotal,
+    tax:           chargedTax,
+    tax_label:     taxLabel,
     total:         amount,
     amount_paid:   row.status === 'refunded' ? 0 : amount,
     line_items: [
-      { description, quantity: 1, unit_amount: amount, amount },
+      { description, quantity: 1, unit_amount: subtotal, amount: subtotal },
+      ...(chargedTax
+        ? [{ description: taxLabel, quantity: 1, unit_amount: chargedTax, amount: chargedTax, kind: 'tax' }]
+        : []),
     ],
     payment: {
       provider:  'paystack',

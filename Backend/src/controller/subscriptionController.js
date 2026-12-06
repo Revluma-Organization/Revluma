@@ -1,6 +1,18 @@
 const { requireMembership } = require('../utils/organizationContext');
 const { resolveSubscriptionState } = require('../services/subscriptionState');
 const { ownsEvent, applyReversal } = require('../services/billingReversals');
+const webhookEvents = require('../services/webhookEvents');
+const { guardCheckout } = require('../services/checkoutGuards');
+const { computeTax } = require('../services/tax');
+
+/** Billing country for tax, read from the workspace rather than the request. */
+async function billingCountryFor(organizationId) {
+  const org = await prisma.organizations.findUnique({
+    where: { id: organizationId },
+    select: { country: true },
+  });
+  return org?.country || null;
+}
 /**
  * Revluma Subscription Controller — Production Hardened
  *
@@ -202,7 +214,7 @@ exports.initialize = async (req, res, next) => {
     }
 
     // Always resolve amount server-side — ignore any amount from request body
-    const amountKobo = resolveAmount(plan, billing_cycle, currency);
+    const baseAmount = resolveAmount(plan, billing_cycle, currency);
 
     const user = await prisma.users.findUnique({
       where: { id: req.user.id },
@@ -213,6 +225,31 @@ exports.initialize = async (req, res, next) => {
     }
 
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+
+    /**
+     * Abuse and spend controls, before anything costs money.
+     *
+     * The route-level limiter counts requests per IP, which does not see two
+     * tabs in the same browser, and does not see a workspace rotating mobile
+     * IPs. These guards are per workspace and read from the durable payment
+     * record, so they survive deploys and hold behind a shared connection.
+     */
+    const gate = await guardCheckout(prisma, { organizationId: org.id });
+    if (!gate.ok) {
+      return res.status(gate.status).json(gate.body);
+    }
+
+    /**
+     * Tax, on the price the merchant was quoted.
+     *
+     * Quoted prices are tax-exclusive, so this is what makes the total on the
+     * card form correct for a Nigerian merchant and a German one alike. A
+     * country we have no rate for yields zero and a note on the invoice, which
+     * is the honest outcome — better than inventing a percentage.
+     */
+    const workspaceCountry = await billingCountryFor(org.id);
+    const tax = computeTax(baseAmount, workspaceCountry);
+    const amountKobo = tax.total;
 
     // Check for existing active subscription — prevent accidental duplicate initialization
     const existing = await prisma.subscriptions.findUnique({
@@ -244,6 +281,11 @@ exports.initialize = async (req, res, next) => {
           user_id:         user.id,
           plan:            plan,
           billing_cycle:   billing_cycle,
+          subtotal_minor:  tax.subtotal,
+          tax_minor:       tax.tax,
+          tax_rate:        tax.rate,
+          tax_label:       tax.label,
+          tax_country:     tax.country,
           custom_fields: [
             { display_name: 'Plan',    variable_name: 'plan',    value: PLANS[plan].name },
             { display_name: 'Billing', variable_name: 'billing', value: billing_cycle },
@@ -275,7 +317,14 @@ exports.initialize = async (req, res, next) => {
           amount_kobo:        amountKobo,
           currency:           currency,
           status:             'pending',
-          metadata:           { billing_cycle },
+          metadata:           {
+            billing_cycle,
+            subtotal_minor: tax.subtotal,
+            tax_minor:      tax.tax,
+            tax_rate:       tax.rate,
+            tax_label:      tax.label,
+            tax_country:    tax.country,
+          },
         },
       });
     } catch (dbError) {
@@ -467,6 +516,8 @@ exports.verify = async (req, res, next) => {
 // Idempotent: duplicate events are safely ignored via unique reference constraint
 // ─────────────────────────────────────────────────────────────────────────────
 exports.webhook = async (req, res) => {
+  /** Declared outside the try so the catch block can settle a failed claim. */
+  let delivery = null;
   try {
     const signature = req.headers['x-paystack-signature'];
 
@@ -505,7 +556,46 @@ exports.webhook = async (req, res) => {
     const data = event?.data || {};
     const meta = data?.metadata || {};
 
-    logger.info('webhook_received', { event: event.event, reference: data.reference || data?.transaction?.reference });
+    logger.info('webhook_received', {
+      event: event.event,
+      reference: data.reference || data?.transaction?.reference,
+      id: event?.data?.id,
+    });
+
+    /**
+     * Claim this delivery before any side effect.
+     *
+     * The old idempotency was a side effect of `paystack_reference` being
+     * unique, which only ever covered `charge.success`. Every other event — a
+     * subscription disable, a failed invoice, a dispute — re-ran its write on
+     * each Paystack retry, and nothing recorded that it had.
+     *
+     * That was survivable while the handlers were `updateMany` to a constant.
+     * It stops being survivable the moment a handler sends an email or moves
+     * money, which dunning and reconciliation do. So the claim happens here, and
+     * a duplicate is answered with 200 at once: Paystack treats a non-2xx as a
+     * delivery failure and will keep retrying something we already did.
+     */
+    const delivery = await webhookEvents.claim(prisma, {
+      eventName: event.event,
+      eventId: event?.data?.id != null ? String(event.data.id) : null,
+      data,
+    }).catch((claimError) => {
+      // A dedupe table that is down must not stop billing from working. Losing
+      // idempotency for one delivery is survivable; losing the event is not.
+      logger.error('webhook_claim_failed', {
+        event: event.event,
+        error_type: claimError?.code || claimError?.name || 'claim_error',
+      });
+      return { claimed: false, degraded: true };
+    });
+
+    if (delivery.degraded) {
+      // Fall through and process, unclaimed.
+    } else if (!delivery.claimed) {
+      logger.info('webhook_duplicate_ignored', { event: event.event, reason: delivery.reason });
+      return res.status(200).send('OK');
+    }
 
     /**
      * Refunds and chargebacks, before anything else.
@@ -624,12 +714,26 @@ exports.webhook = async (req, res) => {
         logger.info('webhook_unhandled_event', { event: event.event });
     }
 
+    // Settle the claim so a retry of this same delivery is skipped outright.
+    if (delivery.claimed) {
+      await webhookEvents.settle(prisma, delivery.record.id, { ok: true });
+    }
+
     // Always return 200 to Paystack so it does not retry indefinitely
     return res.status(200).send('OK');
   } catch (error) {
     logger.error('webhook_processing_error', {
       error_type: error.code || error.name || 'paystack_webhook_error',
     });
+
+    // Record the failure against the claim. The row is what tells an operator
+    // which event we could not process; marking it failed also lets a genuine
+    // Paystack retry take the claim over and try again, which is the behaviour
+    // we want for a transient database error.
+    if (delivery?.claimed) {
+      await webhookEvents.settle(prisma, delivery.record.id, { ok: false, error });
+    }
+
     // Return 200 even on internal errors so Paystack does not flood with retries
     // Log internally for reconciliation
     return res.status(200).send('OK');

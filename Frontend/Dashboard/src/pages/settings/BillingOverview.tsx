@@ -200,7 +200,7 @@ export const BillingOverview: FC = () => {
         invoice={state.latest}
         open={invoiceOpen}
         onOpenChange={setInvoiceOpen}
-        onPrintBlocked={() => toast.error("Allow pop-ups for Revluma to download the invoice.")}
+        onDownloadFailed={() => toast.error("Could not download the invoice. Try again in a moment.")}
       />
     </div>
   );

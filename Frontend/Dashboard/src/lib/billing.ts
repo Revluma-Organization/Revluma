@@ -1,4 +1,5 @@
-import { api } from "@/lib/api";
+import { api, getApiBaseUrl } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth/session";
 import { formatCurrency } from "@/lib/currency";
 import { snapshotFromSubscription } from "@/lib/subscriptionState";
 
@@ -179,6 +180,67 @@ export async function fetchInvoices(): Promise<Invoice[]> {
 
 export async function fetchInvoice(id: string): Promise<Invoice | null> {
   const res = await api.get<Envelope<Invoice>>(`/billing/invoices/${encodeURIComponent(id)}`, undefined, quiet);
+  return res.data?.data ?? null;
+}
+
+/**
+ * Download an invoice as a PDF.
+ *
+ * Deliberately a fetch + blob rather than a plain `<a href>` to the endpoint: the
+ * route is behind `authenticateToken`, and a browser navigation cannot attach the
+ * `Authorization` header. A link would land the merchant on a 401 JSON page
+ * instead of a document.
+ *
+ * The server answers with a credit note for a refunded invoice, so one function
+ * covers both documents and the caller does not need to know which it will get.
+ */
+export async function downloadInvoicePdf(invoice: Invoice): Promise<void> {
+  const token = getAccessToken();
+  const res = await fetch(
+    `${getApiBaseUrl()}/billing/invoices/${encodeURIComponent(invoice.id)}/pdf`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
+  if (!res.ok) {
+    throw new Error(res.status === 404 ? "Invoice not found." : "Could not download the invoice.");
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${invoice.status === "refunded" ? "credit-note" : "invoice"}-${invoice.number}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Revoke on the next tick: Safari aborts the download if the URL disappears
+  // while it is still reading it.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** What a plan change costs today, before the merchant commits to it. */
+export interface PlanChangeQuote {
+  direction: "upgrade" | "downgrade" | "same";
+  due: number;
+  credit: number;
+  charge: number;
+  creditForward: number;
+  currency: string;
+  tax: number;
+  tax_label: string | null;
+  tax_note: string | null;
+  total_due: number;
+  daysRemaining?: number;
+  description: string;
+}
+
+export async function fetchPlanChangeQuote(
+  plan: Exclude<PlanId, "enterprise">,
+  cycle: BillingCycle,
+): Promise<PlanChangeQuote | null> {
+  const res = await api.get<Envelope<PlanChangeQuote>>(
+    `/billing/plan-change/quote?plan=${encodeURIComponent(plan)}&billing_cycle=${cycle === "yearly" ? "annual" : "monthly"}`,
+    undefined,
+    quiet,
+  );
   return res.data?.data ?? null;
 }
 
@@ -421,7 +483,14 @@ td{padding:14px 0;border-bottom:1px solid #f0f0f3;vertical-align:top}.num{text-a
 </div><script>window.addEventListener("load",function(){setTimeout(function(){window.print()},150)})</script></body></html>`;
 }
 
-/** Opens the invoice in a print window; returns false when pop-ups are blocked. */
+/**
+ * Opens the invoice in a print window; returns false when pop-ups are blocked.
+ *
+ * Superseded by `downloadInvoicePdf`, which fetches a real server-rendered PDF.
+ * Kept because `invoiceDocumentHtml` is still the readable fallback for a browser
+ * that cannot download, and because removing a public helper to save a line is a
+ * worse trade than leaving a documented one behind.
+ */
 export function printInvoice(invoice: Invoice): boolean {
   const win = window.open("", "_blank", "width=860,height=1000");
   if (!win) return false;

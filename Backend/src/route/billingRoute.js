@@ -10,6 +10,10 @@ router.get('/subscription', authenticateToken, subscriptionController.getCurrent
 // Invoices and the card on file, built from successful Paystack payments.
 router.get('/invoices', authenticateToken, billingController.listInvoices);
 router.get('/invoices/:id', authenticateToken, billingController.getInvoice);
+// The document itself: a real PDF, or a credit note when the charge was refunded.
+router.get('/invoices/:id/pdf', authenticateToken, billingController.getInvoicePdf);
+// What a plan change costs today, before the merchant commits to it.
+router.get('/plan-change/quote', authenticateToken, billingController.getPlanChangeQuote);
 router.get('/payment-methods', authenticateToken, billingController.getPaymentMethods);
 
 module.exports = router;
