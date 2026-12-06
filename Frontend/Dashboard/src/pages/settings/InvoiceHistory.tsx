@@ -6,7 +6,7 @@ import { BillingPageHeader } from "@/components/billing/BillingPageHeader";
 import { InvoiceDetailDialog } from "@/components/billing/InvoiceDetailDialog";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
-  describePayment, downloadTextFile, fetchInvoice, fetchInvoices, formatBillingDate, formatMoney, invoicesToCsv, printInvoice,
+  describePayment, downloadInvoicePdf, downloadTextFile, fetchInvoice, fetchInvoices, formatBillingDate, formatMoney, invoicesToCsv,
   type Invoice,
 } from "@/lib/billing";
 import { settingsUi as ui } from "@/lib/settingsStyles";
@@ -27,7 +27,7 @@ const FILTERS: { id: StatusFilter; label: string }[] = [
 
 const rowShell = "rounded-[22px] border border-line bg-panel shadow-[0_2px_10px_-4px_rgba(16,24,40,0.06)]";
 
-function InvoiceRow({ invoice, onOpen, onPrint }: { invoice: Invoice; onOpen: () => void; onPrint: () => void }) {
+function InvoiceRow({ invoice, onOpen, onDownload }: { invoice: Invoice; onOpen: () => void; onDownload: () => void }) {
   const refunded = invoice.status === "refunded";
   const card = invoice.payment.card;
   return (
@@ -64,7 +64,7 @@ function InvoiceRow({ invoice, onOpen, onPrint }: { invoice: Invoice; onOpen: ()
       <div className="relative z-10 flex shrink-0 items-center gap-1">
         <button
           type="button"
-          onClick={onPrint}
+          onClick={onDownload}
           className={cn(ui.focusRing, "flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-wash text-ink-muted transition-colors hover:bg-brand-soft hover:text-brand-strong")}
           aria-label={`Download invoice ${invoice.number} as PDF`}
           title="Download PDF"
@@ -132,8 +132,8 @@ export const InvoiceHistory: FC = () => {
     setSearchParams(next, { replace: true });
   };
 
-  const print = (invoice: Invoice) => {
-    if (!printInvoice(invoice)) toast.error("Allow pop-ups for Revluma to download the invoice.");
+  const download = (invoice: Invoice) => {
+    downloadInvoicePdf(invoice).catch(() => toast.error("Could not download the invoice. Try again in a moment."));
   };
 
   const visible = useMemo(() => {
@@ -214,7 +214,7 @@ export const InvoiceHistory: FC = () => {
       ) : (
         <ul className="space-y-3" aria-label="Invoices">
           {visible.map((invoice) => (
-            <InvoiceRow key={invoice.id} invoice={invoice} onOpen={() => openInvoice(invoice.id)} onPrint={() => print(invoice)} />
+            <InvoiceRow key={invoice.id} invoice={invoice} onOpen={() => openInvoice(invoice.id)} onDownload={() => download(invoice)} />
           ))}
         </ul>
       )}
@@ -223,7 +223,7 @@ export const InvoiceHistory: FC = () => {
         invoice={selected}
         open={Boolean(selected)}
         onOpenChange={(open) => { if (!open) openInvoice(null); }}
-        onPrintBlocked={() => toast.error("Allow pop-ups for Revluma to download the invoice.")}
+        onDownloadFailed={() => toast.error("Could not download the invoice. Try again in a moment.")}
       />
     </div>
   );

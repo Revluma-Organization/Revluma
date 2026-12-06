@@ -1041,6 +1041,37 @@ model payment_transactions {
   @@index([paystack_reference], map: "idx_payment_tx_ref")
 }
 
+/// Every webhook delivery Paystack makes, claimed exactly once.
+///
+/// Idempotency used to be implicit: `payment_transactions.paystack_reference` is
+/// unique, so a retried `charge.success` hit the constraint and was skipped.
+/// That covered exactly one event. `subscription.disable`, `invoice.payment_failed`
+/// and `charge.dispute.*` have no reference, so a retry re-ran them. This table
+/// makes the guarantee per event, which is what anything that sends an email or
+/// moves money later will need.
+model webhook_events {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider        String    @default("paystack")
+  /// Paystack's own event id, when the payload carries one.
+  event_id        String?
+  event_name      String
+  /// Event name + reference / dispute code / invoice id. Stable across retries.
+  dedupe_key      String
+  /// claimed -> processed | failed
+  status          String    @default("claimed")
+  attempts        Int       @default(1)
+  last_error      String?
+  organization_id String?   @db.Uuid
+  first_seen_at   DateTime  @default(now()) @db.Timestamptz(6)
+  received_at     DateTime  @default(now()) @db.Timestamptz(6)
+  completed_at    DateTime? @db.Timestamptz(6)
+
+  @@unique([provider, dedupe_key], map: "uniq_webhook_events_dedupe")
+  @@unique([provider, event_id], map: "uniq_webhook_events_provider_event")
+  @@index([received_at], map: "idx_webhook_events_received")
+  @@index([status, received_at], map: "idx_webhook_events_status")
+}
+
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.

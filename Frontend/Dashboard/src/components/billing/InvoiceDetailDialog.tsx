@@ -3,7 +3,7 @@ import { Check, Copy, Printer, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
-  describePayment, formatBillingDate, formatExpiry, formatMoney, formatPeriod, printInvoice, type Invoice,
+  describePayment, downloadInvoicePdf, formatBillingDate, formatExpiry, formatMoney, formatPeriod, type Invoice,
 } from "@/lib/billing";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
@@ -12,8 +12,8 @@ interface InvoiceDetailDialogProps {
   invoice: Invoice | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Called when the browser blocked the print window. */
-  onPrintBlocked?: () => void;
+  /** Called when the download failed. */
+  onDownloadFailed?: () => void;
 }
 
 const Field: FC<{ label: string; children: ReactNode; className?: string }> = ({ label, children, className }) => (
@@ -33,11 +33,28 @@ export function InvoiceStatusBadge({ status }: { status: Invoice["status"] }) {
 
 /**
  * The full invoice, as a document: who, when, what, how it was paid, and the
- * totals, with a printable copy (the browser's Save as PDF makes the file).
+ * totals.
+ *
+ * Download fetches the server-rendered PDF rather than printing the dialog.
+ * Printing went through `window.open`, which popup blockers kill, and produced a
+ * screenshot of a web page rather than a document — no credit note, no stable
+ * numbering, and a layout that changed with the viewport.
  */
-export const InvoiceDetailDialog: FC<InvoiceDetailDialogProps> = ({ invoice, open, onOpenChange, onPrintBlocked }) => {
+export const InvoiceDetailDialog: FC<InvoiceDetailDialogProps> = ({ invoice, open, onOpenChange, onDownloadFailed }) => {
   const [copied, setCopied] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   if (!invoice) return null;
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      await downloadInvoicePdf(invoice);
+    } catch {
+      onDownloadFailed?.();
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const money = (minor: number) => formatMoney(minor, invoice.currency);
   const card = invoice.payment.card;
@@ -164,10 +181,12 @@ export const InvoiceDetailDialog: FC<InvoiceDetailDialogProps> = ({ invoice, ope
           <button type="button" onClick={() => onOpenChange(false)} className={ui.secondaryButton}>Close</button>
           <button
             type="button"
-            onClick={() => { if (!printInvoice(invoice)) onPrintBlocked?.(); }}
+            onClick={() => { void download(); }}
+            disabled={downloading}
             className={ui.primaryButton}
           >
-            <Printer className="h-4 w-4" aria-hidden="true" />Download PDF
+            <Printer className="h-4 w-4" aria-hidden="true" />
+            {downloading ? "Preparing…" : "Download PDF"}
           </button>
         </div>
       </DialogContent>

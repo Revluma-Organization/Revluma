@@ -22,6 +22,11 @@ const prisma = {
     create: async ({ data }) => { calls.transactions.push(data); return data; },
     findUnique: async () => (calls.pendingTx ? { ...calls.pendingTx } : null),
     updateMany: async ({ data }) => { calls.txUpdates.push(data); return { count: 1 }; },
+    // The checkout guards read the durable payment record rather than a
+    // counter, so initialize now asks these three questions before charging.
+    findFirst: async () => null,
+    count: async () => 0,
+    aggregate: async () => ({ _sum: { amount_kobo: 0 } }),
   },
 };
 const stubs = {

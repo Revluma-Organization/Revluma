@@ -1187,6 +1187,103 @@ async function runStoreSync() {
 
 // Order-history certification on its own cadence (see
 // intelligenceShopifyCoverageProducer.runCoverageCertificationPass).
+/**
+ * Billing housekeeping.
+ *
+ * Three jobs that all answer the same question — "what happened while nobody
+ * was looking?" — and that all used to have no answer:
+ *
+ * `billing-reconciliation` (every 30 min) asks Paystack about charges that never
+ * settled. Without it, a webhook into a mid-deploy URL is a merchant who paid and
+ * did not get their plan until they complained.
+ *
+ * `billing-dunning` (every hour) sends the emails that a `past_due` status
+ * change never sent. Idempotent per stage, so an hourly cadence costs nothing.
+ *
+ * `billing-webhook-maintenance` (daily) releases claims abandoned by a crash and
+ * prunes rows past retention. Paystack retries for 72 hours, so a claim stuck at
+ * `claimed` is a delivery that would otherwise be lost forever.
+ */
+const BILLING_RECONCILIATION_INTERVAL_MS = intSetting('BILLING_RECONCILIATION_INTERVAL_MS', String(30 * 60 * 1000), 60 * 1000);
+let billingReconciliationRunning = false;
+let billingReconciliationTimer = null;
+
+async function runBillingReconciliation() {
+    if (billingReconciliationRunning || process.env.BILLING_RECONCILIATION_ENABLED === 'false') return;
+    const lock = await acquireLock('billing-reconciliation', { ttlSeconds: 1500 });
+    if (!lock) return;
+    billingReconciliationRunning = true;
+    let outcome = {};
+    try {
+        const { runReconciliationPass } = require('./reconciliation');
+        const result = await runReconciliationPass(prisma, { now: new Date() });
+        outcome = { status: 'completed', result };
+        // Settling a charge means a webhook was missed, which is worth knowing
+        // even though the outcome is a correct one.
+        (result.settled > 0 || result.mismatched > 0 ? logger.warn : logger.info)
+            .call(logger, 'scheduler_billing_reconciliation_completed', result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'reconciliation_error';
+        logger.warn('scheduler_billing_reconciliation_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        billingReconciliationRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
+const BILLING_DUNNING_INTERVAL_MS = intSetting('BILLING_DUNNING_INTERVAL_MS', String(60 * 60 * 1000), 5 * 60 * 1000);
+let billingDunningRunning = false;
+let billingDunningTimer = null;
+
+async function runBillingDunning() {
+    if (billingDunningRunning || process.env.BILLING_DUNNING_ENABLED === 'false') return;
+    const lock = await acquireLock('billing-dunning', { ttlSeconds: 900 });
+    if (!lock) return;
+    billingDunningRunning = true;
+    let outcome = {};
+    try {
+        const { runDunningPass } = require('./dunning');
+        const result = await runDunningPass(prisma, { now: new Date(), logger });
+        outcome = { status: 'completed', result };
+        (result.failed > 0 ? logger.warn : logger.info).call(logger, 'scheduler_billing_dunning_completed', result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'dunning_error';
+        logger.warn('scheduler_billing_dunning_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        billingDunningRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
+const BILLING_WEBHOOK_MAINTENANCE_INTERVAL_MS = intSetting('BILLING_WEBHOOK_MAINTENANCE_INTERVAL_MS', String(6 * 60 * 60 * 1000), 5 * 60 * 1000);
+let billingWebhookMaintenanceRunning = false;
+let billingWebhookMaintenanceTimer = null;
+
+async function runBillingWebhookMaintenance() {
+    if (billingWebhookMaintenanceRunning) return;
+    const lock = await acquireLock('billing-webhook-maintenance', { ttlSeconds: 900 });
+    if (!lock) return;
+    billingWebhookMaintenanceRunning = true;
+    let outcome = {};
+    try {
+        const webhookEvents = require('./webhookEvents');
+        const stale = await webhookEvents.releaseStaleClaims(prisma, { now: new Date() });
+        const pruned = await webhookEvents.prune(prisma, { now: new Date() });
+        outcome = { status: 'completed', result: { ...stale, ...pruned } };
+        (stale.released > 0 ? logger.warn : logger.info)
+            .call(logger, 'scheduler_billing_webhook_maintenance_completed', outcome.result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'webhook_maintenance_error';
+        logger.warn('scheduler_billing_webhook_maintenance_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        billingWebhookMaintenanceRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
 const ORDER_COVERAGE_INTERVAL_MS = intSetting('ORDER_COVERAGE_INTERVAL_MS', String(60 * 60 * 1000), 60 * 1000);
 let orderCoverageRunning = false;
 let orderCoverageTimer = null;
@@ -1511,6 +1608,13 @@ function startScheduler() {
         BUSINESS_STATE_INTERVAL_MS
     );
 
+    billingReconciliationTimer = setInterval(() => { void runBillingReconciliation(); }, BILLING_RECONCILIATION_INTERVAL_MS);
+    billingReconciliationTimer.unref?.();
+    billingDunningTimer = setInterval(() => { void runBillingDunning(); }, BILLING_DUNNING_INTERVAL_MS);
+    billingDunningTimer.unref?.();
+    billingWebhookMaintenanceTimer = setInterval(() => { void runBillingWebhookMaintenance(); }, BILLING_WEBHOOK_MAINTENANCE_INTERVAL_MS);
+    billingWebhookMaintenanceTimer.unref?.();
+
     orderCoverageTimer = setInterval(() => { void runOrderCoverageCertification(); }, ORDER_COVERAGE_INTERVAL_MS);
     orderCoverageTimer.unref?.();
     leakReplayTimer = setInterval(() => { void runLeakReplay(); }, LEAK_REPLAY_INTERVAL_MS);
@@ -1596,6 +1700,21 @@ function stopScheduler() {
     }
 
     logger.info('scheduler_stopping');
+
+    if (billingReconciliationTimer) {
+        clearInterval(billingReconciliationTimer);
+        billingReconciliationTimer = null;
+    }
+
+    if (billingDunningTimer) {
+        clearInterval(billingDunningTimer);
+        billingDunningTimer = null;
+    }
+
+    if (billingWebhookMaintenanceTimer) {
+        clearInterval(billingWebhookMaintenanceTimer);
+        billingWebhookMaintenanceTimer = null;
+    }
 
     if (orderCoverageTimer) {
         clearInterval(orderCoverageTimer);
