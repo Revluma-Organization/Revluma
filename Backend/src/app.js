@@ -155,7 +155,14 @@ app.use('/internal', internalRoutes);
 
 // ── Health check
 app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    // Which build is serving. Without this, "is the fix live?" can only be
+    // answered by guessing from deploy times — the question that made the
+    // invisible-banner bug take a week to close.
+    release: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || null,
+  });
 });
 
 app.get('/ready', async (req, res) => {
