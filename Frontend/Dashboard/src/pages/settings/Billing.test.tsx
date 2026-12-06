@@ -69,13 +69,30 @@ describe("Plan tab", () => {
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/billing/start-trial", { plan: "premium", billing_cycle: "annual" }, expect.anything()));
   });
 
-  it("marks the current plan and sends upgrades to checkout", async () => {
+  it("marks the current plan and upgrades it in place", async () => {
     serve({ "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" } });
+    apiMock.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: { plan: "premium", billing_cycle: "monthly", direction: "upgrade", due_today_minor: 500, credit_remaining_minor: 0, recurring: true },
+      },
+    });
+
     renderAt(<Subscription />);
     expect(await screen.findByText(/Renews Dec 20, 2026/)).toBeInTheDocument();
     expect(within(screen.getByTestId("plan-card-starter")).getByRole("button", { name: /current plan/i })).toBeDisabled();
+
     fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Upgrade to Premium/ }));
-    expect(await screen.findByText("checkout page")).toBeInTheDocument();
+
+    // A live plan changes through `/plan-change`, never through `/checkout`:
+    // the server refuses a checkout while a plan is active, so sending them
+    // there was a dead end. The prorated difference comes off the saved card.
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(
+      "/billing/subscriptions/plan-change",
+      { plan: "premium", billing_cycle: "monthly" },
+      expect.anything(),
+    ));
+    expect(screen.queryByText("checkout page")).not.toBeInTheDocument();
   });
 });
 
