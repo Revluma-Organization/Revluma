@@ -52,6 +52,29 @@ describe("plan actions", () => {
     expect(planStateOf(sub({ status: "past_due" }))).toBe("past_due");
     expect(planStateOf(sub({ status: "canceled" }))).toBe("cancelled");
   });
+
+  it("does not call a lapsed trial a 'free trial' on the billing page", () => {
+    // The settings page and the shell banner have to agree about the same
+    // account. This row is verbatim from production: stored `trialing`, date
+    // four days gone.
+    const now = new Date("2026-12-06T12:00:00Z");
+    const lapsed = sub({ status: "trialing", trial_ends_at: "2026-12-03T21:31:45.008Z" });
+    expect(planStateOf(lapsed, now)).toBe("expired");
+
+    const live = sub({ status: "trialing", trial_ends_at: "2026-12-10T00:00:00Z" });
+    expect(planStateOf(live, now)).toBe("trialing");
+  });
+
+  it("offers a purchase, not a resubscribe, to an expired trial", () => {
+    const now = new Date("2026-12-06T12:00:00Z");
+    const lapsed = sub({ status: "trialing", trial_ends_at: "2026-12-03T21:31:45.008Z" });
+    expect(planCta(plan("premium"), lapsed, "monthly")).toEqual({ kind: "checkout", label: "Upgrade to Premium" });
+    expect(planStateOf(sub({ status: "active", current_period_end: "2026-12-01T00:00:00Z" }), now)).toBe("expired");
+    // Nobody has ever been charged on a lapsed trial, so the label must not
+    // claim a subscription is being resumed.
+    expect(planCta(plan("starter"), lapsed, "monthly")).toEqual({ kind: "checkout", label: "Subscribe now" });
+    expect(planCta(plan("starter"), sub({ status: "cancelled" }), "monthly").label).toBe("Resubscribe");
+  });
 });
 
 describe("billing formatting", () => {

@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
+import { snapshotFromSubscription } from "@/lib/subscriptionState";
 
 /**
  * Billing model for the dashboard.
@@ -156,6 +157,10 @@ export interface SubscriptionSummary {
   trial_ends_at?: string | null;
   cancelled_at?: string | null;
   created_at?: string | null;
+  /** Computed server-side by `resolveSubscriptionState`; absent on older builds. */
+  read_only?: boolean;
+  days_remaining?: number | null;
+  reason?: string | null;
 }
 
 interface Envelope<T> { success: boolean; data: T }
@@ -188,15 +193,36 @@ export async function startTrial(plan: PlanId, cycle: BillingCycle): Promise<voi
 
 // ── Subscription state ──────────────────────────────────────────────────────
 
-export type PlanState = "none" | "trialing" | "active" | "past_due" | "cancelled";
+export type PlanState = "none" | "trialing" | "active" | "past_due" | "expired" | "cancelled";
 
-export function planStateOf(sub: SubscriptionSummary | null | undefined): PlanState {
+/**
+ * The plan card's state, which is the billing page's answer to the same
+ * question the banner asks.
+ *
+ * It used to read `status` alone, which meant the settings page said "Free
+ * trial" with a smiling badge for a workspace whose trial had ended months ago —
+ * the banner and the billing page disagreed about the same account, and the
+ * merchant had no way to tell which was lying. The date decides here too, using
+ * the one classifier the rest of the dashboard already trusts.
+ *
+ * `expired` is its own state rather than folded into `cancelled`: a trial that
+ * ran out and a subscription someone stopped are different stories, and the
+ * page offers a different next step for each.
+ */
+export function planStateOf(sub: SubscriptionSummary | null | undefined, now: Date = new Date()): PlanState {
   if (!sub || !planById(sub.plan) || sub.plan === "free") return "none";
-  const status = String(sub.status || "").toLowerCase();
-  if (status === "trialing" || status === "in_trial") return "trialing";
-  if (status === "past_due") return "past_due";
-  if (status === "cancelled" || status === "canceled" || status === "expired") return "cancelled";
-  return "active";
+  const snapshot = snapshotFromSubscription(
+    {
+      status: sub.status,
+      read_only: (sub as { read_only?: boolean }).read_only,
+      days_remaining: (sub as { days_remaining?: number | null }).days_remaining,
+      trial_ends_at: sub.trial_ends_at ?? null,
+      current_period_end: sub.current_period_end ?? null,
+      plan: sub.plan,
+    },
+    now,
+  );
+  return snapshot?.status ?? "none";
 }
 
 /** The one action that makes sense on each plan card. */
@@ -214,7 +240,10 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
   if (state === "none") return { kind: "trial", label: "Start free trial" };
   if (current?.id === plan.id) {
     if (state === "active" && sameCycle) return { kind: "current", label: "Current plan" };
-    if (state === "trialing") return { kind: "checkout", label: "Subscribe now" };
+    // "Subscribe now" covers both a live trial and a lapsed one: neither has
+    // ever been charged, so "Resubscribe" would name a subscription that never
+    // existed. That label is only honest for someone who actually paid before.
+    if (state === "trialing" || state === "expired") return { kind: "checkout", label: "Subscribe now" };
     if (state === "active") return { kind: "checkout", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly" };
     return { kind: "checkout", label: "Resubscribe" };
   }

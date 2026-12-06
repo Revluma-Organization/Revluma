@@ -101,7 +101,7 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
   // expired rather than throwing, because this runs on the request path and a
   // 500 here would take down every endpoint for a data-consistency bug.
   if (!organization) {
-    return { state: STATE.EXPIRED, writable: false, days_remaining: 0, source: 'no_organization' };
+    return { state: STATE.EXPIRED, writable: false, days_remaining: 0, source: 'no_organization', reason: 'trial_ended' };
   }
 
   const storedStatus = String(subscription?.status || '').toLowerCase();
@@ -128,11 +128,12 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
       days_remaining: 0,
       plan: subscription.plan || null,
       source: 'period_ended',
+      reason: 'period_ended',
     };
   }
 
   if (storedStatus === 'cancelled' || storedStatus === 'canceled') {
-    return { state: STATE.CANCELLED, writable: false, days_remaining: 0, source: 'subscriptions.status' };
+    return { state: STATE.CANCELLED, writable: false, days_remaining: 0, source: 'subscriptions.status', reason: 'cancelled' };
   }
 
   /**
@@ -180,6 +181,7 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
       grace_ends_at: graceEndsAt.toISOString(),
       plan: subscription?.plan || null,
       source: 'past_due_grace_exhausted',
+      reason: 'past_due_grace_exhausted',
     };
   }
 
@@ -195,7 +197,7 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
   if (!trialEndsAt) {
     // No row and no creation timestamp: cannot prove entitlement, so do not
     // grant write access. Reads stay open regardless.
-    return { state: STATE.EXPIRED, writable: false, days_remaining: 0, source: 'undetermined' };
+    return { state: STATE.EXPIRED, writable: false, days_remaining: 0, source: 'undetermined', reason: 'trial_ended' };
   }
 
   if (trialEndsAt.getTime() > now.getTime()) {
@@ -215,6 +217,7 @@ async function resolveSubscriptionState(prisma, organizationId, now = new Date()
     days_remaining: 0,
     trial_ends_at: trialEndsAt.toISOString(),
     source: subscription?.trial_ends_at ? 'subscriptions.trial_ends_at' : 'organization.created_at',
+    reason: 'trial_ended',
   };
 }
 

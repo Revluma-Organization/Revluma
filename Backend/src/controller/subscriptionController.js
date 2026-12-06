@@ -625,7 +625,20 @@ exports.webhook = async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 exports.getCurrent = async (req, res, next) => {
   try {
-    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+    // Read-only *state* is not an owner privilege. A teammate who can use the
+    // workspace needs to know it went read-only, or they hit the 402 gate with
+    // no explanation. Billing *administration* (invoices, card on file) stays
+    // owner-only through getAuthenticatedOrg below.
+    const member = await requireMembership(prisma, req.user.id, req.user.tenantId);
+    const org = { id: member.organization_id };
+
+    // A membership pointing at a deleted organization is a data fault, not an
+    // entitlement. Answering 200 with a blank plan would leave the banner with
+    // nothing to say and the merchant with no way to notice until a write fails.
+    const orgRow = await prisma.organizations.findUnique({ where: { id: org.id }, select: { id: true } });
+    if (!orgRow) {
+      throw Object.assign(new Error('Organization not found. Complete onboarding first.'), { statusCode: 400 });
+    }
 
     const sub = await prisma.subscriptions.findUnique({
       where: { organization_id: org.id },
@@ -663,6 +676,11 @@ exports.getCurrent = async (req, res, next) => {
         read_only: !state.writable,
         days_remaining: state.days_remaining,
         trial_ends_at: state.trial_ends_at || sub?.trial_ends_at || null,
+        // Why, not just whether. `expired` covers a lapsed trial, an unpaid
+        // renewal and an exhausted past_due grace window; the dashboard needs
+        // to name the right one, and inferring it from dates in the browser is
+        // exactly the kind of guess that hid this bug for a week.
+        reason: state.reason || null,
       },
     });
   } catch (error) {

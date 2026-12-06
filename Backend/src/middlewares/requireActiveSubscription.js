@@ -91,6 +91,9 @@ function requireActiveSubscription(options = {}) {
         read_only: true,
         days_remaining: state.days_remaining ?? 0,
         trial_ends_at: state.trial_ends_at || null,
+        // Lets the banner say "update your card" rather than "choose a plan"
+        // when a failed renewal, not a lapsed trial, is what stopped the work.
+        reason: state.reason || null,
       },
     });
   };

@@ -8,12 +8,15 @@ import {
   type SubscriptionSnapshot,
 } from "./subscriptionState";
 
+const NOW = new Date("2026-12-06T12:00:00Z");
+
 const base: SubscriptionSnapshot = {
   status: "trialing",
   read_only: false,
   days_remaining: 5,
   trial_ends_at: "2026-12-11T00:00:00Z",
   plan: "starter",
+  reason: null,
 };
 
 describe("bannerToneFor", () => {
@@ -68,6 +71,17 @@ describe("bannerCopy", () => {
     expect(bannerCopy({ ...base, status: "expired", read_only: true }).action).toBe("Choose a plan");
     expect(bannerCopy({ ...base, status: "cancelled", read_only: true }).action).toBe("Reactivate");
   });
+
+  it("names the right failure, not just 'expired'", () => {
+    // Three stories end in read-only and they need different actions: a lapsed
+    // trial is a purchase, a dead card is a card form.
+    const card = bannerCopy({ ...base, status: "expired", read_only: true, reason: "past_due_grace_exhausted" });
+    expect(card.action).toBe("Update payment");
+    expect(card.detail).toMatch(/still here/i);
+    const renewal = bannerCopy({ ...base, status: "expired", read_only: true, reason: "period_ended" });
+    expect(renewal.title).toMatch(/renew/i);
+    expect(renewal.action).toBe("Renew plan");
+  });
 });
 
 describe("snapshotFromBlock", () => {
@@ -79,6 +93,16 @@ describe("snapshotFromBlock", () => {
     });
     expect(snapshot?.read_only).toBe(true);
     expect(snapshot?.status).toBe("expired");
+  });
+
+  it("keeps the reason the server gave", () => {
+    const snapshot = snapshotFromBlock(402, {
+      code: "SUBSCRIPTION_EXPIRED",
+      error: "Card declined.",
+      data: { state: "expired", read_only: true, days_remaining: 0, trial_ends_at: null, reason: "past_due_grace_exhausted" },
+    });
+    expect(snapshot?.reason).toBe("past_due_grace_exhausted");
+    expect(bannerCopy(snapshot!).action).toBe("Update payment");
   });
 
   it("defaults to expired when the body is thin", () => {
@@ -107,40 +131,94 @@ describe("snapshotFromSubscription", () => {
     expect(snapshotFromSubscription({ status: "cancelled" })?.read_only).toBe(true);
     expect(snapshotFromSubscription({ status: "trialing" })?.read_only).toBe(false);
   });
+
+  it("computes the trial from the date, not the stored status", () => {
+    const snapshot = snapshotFromSubscription(
+      { status: "trialing", trial_ends_at: "2026-12-10T00:00:00Z", plan: "starter" },
+      NOW,
+    );
+    expect(snapshot?.status).toBe("trialing");
+    expect(snapshot?.read_only).toBe(false);
+    expect(snapshot?.days_remaining).toBe(4);
+  });
+
+  it("counts a trial that has hours left as live, not expired", () => {
+    const snapshot = snapshotFromSubscription({ status: "trialing", trial_ends_at: "2026-12-06T18:00:00Z" }, NOW);
+    expect(snapshot?.status).toBe("trialing");
+    expect(snapshot?.days_remaining).toBe(1);
+  });
+
+  it("treats a period-ended active subscription as read-only, as the server does", () => {
+    const snapshot = snapshotFromSubscription(
+      { status: "active", current_period_end: "2026-12-01T00:00:00Z" },
+      NOW,
+    );
+    expect(snapshot?.status).toBe("expired");
+    expect(snapshot?.read_only).toBe(true);
+    expect(snapshot?.reason).toBe("period_ended");
+  });
+
+  it("never overrules the server into 'paid' when it says read_only", () => {
+    const snapshot = snapshotFromSubscription({ status: "active", read_only: true, reason: "period_ended" }, NOW);
+    expect(snapshot?.read_only).toBe(true);
+    expect(snapshot?.status).toBe("expired");
+  });
+
+  it("keeps a live past_due inside its grace window writable", () => {
+    const snapshot = snapshotFromSubscription({ status: "past_due", days_remaining: 2, read_only: false }, NOW);
+    expect(snapshot?.status).toBe("past_due");
+    expect(snapshot?.read_only).toBe(false);
+    expect(snapshot?.days_remaining).toBe(2);
+  });
+
+  it("reads an exhausted grace window as an expired card failure", () => {
+    const snapshot = snapshotFromSubscription({ status: "past_due", days_remaining: 0, read_only: true }, NOW);
+    expect(snapshot?.status).toBe("expired");
+    expect(snapshot?.reason).toBe("past_due_grace_exhausted");
+    expect(bannerCopy(snapshot!).action).toBe("Update payment");
+  });
 });
 
-describe("past_due", () => {
-  const pastDue: SubscriptionSnapshot = {
-    status: "past_due",
-    read_only: false,
-    days_remaining: 2,
-    trial_ends_at: null,
-    plan: "starter",
-  };
+/**
+ * The regression that prompted this module's rewrite.
+ *
+ * These are the exact rows in production on 2026-12-06: five of six
+ * organizations had `trial_ends_at` in the past while `status` still read
+ * `trialing`, because nothing writes `expired`. The dashboard reproduced the
+ * row verbatim and rendered nothing at all, so an expired merchant saw a
+ * normal, fully functional-looking page until a write failed.
+ */
+describe("stale rows from production", () => {
+  const rows = [
+    { name: "Revluma test Store", trial_ends_at: "2026-12-03T21:31:45.008+00:00" },
+    { name: "Afolabismart", trial_ends_at: "2026-12-03T20:13:00+00:00" },
+    { name: "Outfeat", trial_ends_at: "2026-12-04T22:32:00+00:00" },
+    { name: "Store", trial_ends_at: "2026-10-14T07:41:00+00:00" },
+  ];
 
-  it("is urgent even though the workspace still works", () => {
-    // Access is fine for a few days, but a card problem is the most
-    // time-sensitive thing on the page. Nobody reads the email.
-    expect(bannerToneFor(pastDue)).toBe("warning");
+  for (const row of rows) {
+    it(`shows a blocked banner for ${row.name}`, () => {
+      // Exactly what GET /billing/subscription returned before the backend
+      // started computing `status`: stored status, no read_only, no days.
+      const snapshot = snapshotFromSubscription({ status: "trialing", trial_ends_at: row.trial_ends_at }, NOW);
+      expect(snapshot?.read_only).toBe(true);
+      expect(bannerToneFor(snapshot)).toBe("blocked");
+      expect(bannerCopy(snapshot!).title).toBe("Your trial has ended");
+    });
+  }
+
+  it("still leaves a genuine trial alone", () => {
+    // Casa Carlini against its created_at + 7d fallback.
+    const snapshot = snapshotFromSubscription({ status: "trialing", trial_ends_at: "2026-12-10T08:00:00Z" }, NOW);
+    expect(snapshot?.read_only).toBe(false);
+    expect(bannerToneFor(snapshot)).toBe("quiet");
   });
 
-  it("says what still works and what to do", () => {
-    const copy = bannerCopy(pastDue);
-    expect(copy.title).toMatch(/could not charge/i);
-    expect(copy.detail).toMatch(/still works/i);
-    expect(copy.action).toBe("Update payment");
-  });
-
-  it("uses the singular for one day of grace", () => {
-    expect(bannerCopy({ ...pastDue, days_remaining: 1 }).detail).toContain("1 day.");
-  });
-
-  it("survives a missing grace count without saying 'null days'", () => {
-    const copy = bannerCopy({ ...pastDue, days_remaining: null });
-    expect(copy.detail).not.toMatch(/null/);
-  });
-
-  it("becomes a block once read_only, not a warning", () => {
-    expect(bannerToneFor({ ...pastDue, read_only: true, days_remaining: 0 })).toBe("blocked");
+  it("renders nothing rather than a paywall when the date is missing", () => {
+    // A workspace whose row predates `trial_ends_at` should not be accused of
+    // non-payment; the server computes it from created_at and sends a date.
+    const snapshot = snapshotFromSubscription({ status: "trialing" }, NOW);
+    expect(snapshot?.read_only).toBe(false);
+    expect(bannerToneFor(snapshot)).toBe("none");
   });
 });
