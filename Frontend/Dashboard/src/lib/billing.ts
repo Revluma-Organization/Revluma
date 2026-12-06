@@ -193,7 +193,7 @@ export async function startTrial(plan: PlanId, cycle: BillingCycle): Promise<voi
 
 // ── Subscription state ──────────────────────────────────────────────────────
 
-export type PlanState = "none" | "trialing" | "active" | "past_due" | "expired" | "cancelled";
+export type PlanState = "none" | "trialing" | "active" | "past_due" | "expired" | "cancelled" | "refunded";
 
 /**
  * The plan card's state, which is the billing page's answer to the same

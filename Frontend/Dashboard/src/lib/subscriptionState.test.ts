@@ -222,3 +222,51 @@ describe("stale rows from production", () => {
     expect(bannerToneFor(snapshot)).toBe("none");
   });
 });
+
+/**
+ * Refunds and chargebacks.
+ *
+ * Neither had a code path before: a refunded charge left the workspace writable
+ * forever, and a chargeback never reached the product at all. The banner now has
+ * to distinguish "your money came back" from "your trial ran out", because the
+ * merchant's next action is different in each case.
+ */
+describe("refunded charges", () => {
+  it("blocks, and says the money came back rather than that the trial ended", () => {
+    const snapshot = snapshotFromSubscription({ status: "refunded", plan: "starter", read_only: true }, NOW);
+    expect(snapshot?.status).toBe("refunded");
+    expect(snapshot?.read_only).toBe(true);
+    expect(bannerToneFor(snapshot)).toBe("blocked");
+    const copy = bannerCopy(snapshot!);
+    expect(copy.title).toMatch(/refunded/i);
+    expect(copy.detail).toMatch(/still here/i);
+    expect(copy.title).not.toMatch(/trial/i);
+  });
+
+  it("is never confused with a cancelled subscription", () => {
+    const refunded = bannerCopy({ ...base, status: "refunded", read_only: true, reason: "refunded" });
+    const cancelled = bannerCopy({ ...base, status: "cancelled", read_only: true, reason: "cancelled" });
+    expect(refunded.title).not.toBe(cancelled.title);
+    expect(refunded.detail).not.toBe(cancelled.detail);
+  });
+
+  it("reads a 402 carrying the refund code", () => {
+    const snapshot = snapshotFromBlock(402, { code: "SUBSCRIPTION_REFUNDED", error: "Read-only." });
+    expect(snapshot?.status).toBe("refunded");
+    expect(snapshot?.read_only).toBe(true);
+    expect(bannerCopy(snapshot!).action).toBe("Choose a plan");
+  });
+
+  it("a refunded subscription never renders as a live trial", () => {
+    // The failure mode this replaces: `refunded` fell through to the trial
+    // branch, and a stale `trial_ends_at` made it look like an ordinary
+    // countdown while the merchant's money had already been returned.
+    const snapshot = snapshotFromSubscription(
+      { status: "refunded", trial_ends_at: "2027-01-01T00:00:00Z", plan: "starter" },
+      NOW,
+    );
+    expect(snapshot?.status).toBe("refunded");
+    expect(snapshot?.read_only).toBe(true);
+    expect(bannerToneFor(snapshot)).toBe("blocked");
+  });
+});
