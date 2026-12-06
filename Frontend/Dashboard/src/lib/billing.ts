@@ -292,7 +292,7 @@ export type PlanCta =
   | { kind: "current"; label: string }
   | { kind: "trial"; label: string }
   | { kind: "checkout"; label: string; quiet?: boolean }
-  | { kind: "change"; label: string; quiet?: boolean }
+  | { kind: "change"; label: string; quiet?: boolean; direction: "upgrade" | "downgrade" | "same" }
   | { kind: "contact"; label: string };
 
 export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, cycle: BillingCycle): PlanCta {
@@ -319,7 +319,7 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
   if (current?.id === plan.id) {
     if (state === "active" && sameCycle) return { kind: "current", label: "Current plan" };
     // Changing cycle on the plan you already have is still a paid change.
-    if (live) return { kind: "change", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly" };
+    if (live) return { kind: "change", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly", direction: "same" };
     // A live trial and a lapsed one have both never been charged, so both are a
     // first purchase. "Resubscribe" is only honest for a plan that was paid for
     // and then cancelled.
@@ -330,8 +330,8 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
   if (live) {
     const upgrade = (current?.tier ?? 0) < plan.tier;
     return upgrade
-      ? { kind: "change", label: `Upgrade to ${plan.name}` }
-      : { kind: "change", label: `Switch to ${plan.name}`, quiet: true };
+      ? { kind: "change", label: `Upgrade to ${plan.name}`, direction: "upgrade" }
+      : { kind: "change", label: `Switch to ${plan.name}`, quiet: true, direction: "downgrade" };
   }
 
   /**
@@ -644,4 +644,77 @@ export async function fetchCardUpdateLink(): Promise<string | null> {
     // support; an error toast here would be noise on a page they can still use.
     return null;
   }
+}
+
+// ── Billing details (the invoicing identity) ────────────────────────────────
+
+export interface BillingProfile {
+  legal_name: string | null;
+  email: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state_region: string | null;
+  postal_code: string | null;
+  country: string | null;
+  tax_id: string | null;
+  tax_id_type: string | null;
+}
+
+export const EMPTY_BILLING_PROFILE: BillingProfile = {
+  legal_name: null, email: null, address_line1: null, address_line2: null,
+  city: null, state_region: null, postal_code: null, country: null,
+  tax_id: null, tax_id_type: null,
+};
+
+export interface BillingInformation {
+  profile: BillingProfile | null;
+  /** What the invoice says if the merchant has saved nothing. */
+  fallback: { name: string | null; email: string | null };
+  country_hint: string | null;
+}
+
+export async function fetchBillingInformation(): Promise<BillingInformation> {
+  const res = await api.get<Envelope<BillingInformation>>("/billing/billing-information", undefined, quiet);
+  return res.data?.data ?? { profile: null, fallback: { name: null, email: null }, country_hint: null };
+}
+
+export async function saveBillingInformation(profile: BillingProfile): Promise<BillingProfile> {
+  const res = await api.put<Envelope<{ profile: BillingProfile }>>("/billing/billing-information", profile, quiet);
+  return res.data?.data?.profile ?? profile;
+}
+
+/**
+ * Everything the Billing surface needs, fetched once.
+ *
+ * The four tabs used to fetch independently — Overview pulled subscription, card
+ * and invoices; Plan pulled the subscription again; Payment methods pulled the
+ * card again — so opening Billing issued up to six requests for three facts and
+ * each tab could show a different snapshot. One loader, one truth, and a single
+ * retry that fixes all of them.
+ */
+export interface BillingSnapshot {
+  subscription: SubscriptionSummary | null;
+  card: CardOnFile | null;
+  invoices: Invoice[];
+  /** Per-source failure, so one dead endpoint does not blank the whole page. */
+  failed: { subscription: boolean; card: boolean; invoices: boolean };
+}
+
+export async function fetchBillingSnapshot(): Promise<BillingSnapshot> {
+  const [sub, methods, invoices] = await Promise.allSettled([
+    fetchSubscription(),
+    fetchPaymentMethods(),
+    fetchInvoices(),
+  ]);
+  return {
+    subscription: sub.status === "fulfilled" ? sub.value : null,
+    card: methods.status === "fulfilled" ? methods.value.default : null,
+    invoices: invoices.status === "fulfilled" ? invoices.value : [],
+    failed: {
+      subscription: sub.status === "rejected",
+      card: methods.status === "rejected",
+      invoices: invoices.status === "rejected",
+    },
+  };
 }

@@ -15,8 +15,11 @@ import BillingOverview from "./BillingOverview";
 type Routes = Record<string, unknown>;
 function serve(routes: Routes) {
   apiMock.get.mockImplementation(async (url: string) => {
-    if (url in routes) {
-      const value = routes[url];
+    // Match with or without a query string: the real client sends
+    // `/billing/plan-change/quote?plan=…&billing_cycle=…` as one URL.
+    const key = url in routes ? url : url.split("?")[0];
+    if (key in routes) {
+      const value = routes[key];
       if (value instanceof Error) throw value;
       return { data: { success: true, data: value } };
     }
@@ -69,12 +72,19 @@ describe("Plan tab", () => {
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/billing/start-trial", { plan: "premium", billing_cycle: "annual" }, expect.anything()));
   });
 
-  it("marks the current plan and upgrades it in place", async () => {
-    serve({ "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" } });
+  it("quotes a plan change before charging for it", async () => {
+    serve({
+      "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" },
+      "/billing/plan-change/quote": {
+        direction: "upgrade", due: 1000, credit: 0, charge: 1000, creditForward: 0,
+        currency: "USD", tax: 0, tax_label: null, tax_note: null, total_due: 1000,
+        daysRemaining: 16, description: "Prorated upgrade",
+      },
+    });
     apiMock.post.mockResolvedValue({
       data: {
         success: true,
-        data: { plan: "premium", billing_cycle: "monthly", direction: "upgrade", due_today_minor: 500, credit_remaining_minor: 0, recurring: true },
+        data: { plan: "premium", billing_cycle: "monthly", direction: "upgrade", due_today_minor: 1000, credit_remaining_minor: 0, recurring: true },
       },
     });
 
@@ -84,9 +94,18 @@ describe("Plan tab", () => {
 
     fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Upgrade to Premium/ }));
 
-    // A live plan changes through `/plan-change`, never through `/checkout`:
-    // the server refuses a checkout while a plan is active, so sending them
-    // there was a dead end. The prorated difference comes off the saved card.
+    // The click must NOT charge. It opens a quote, because an upgrade takes the
+    // prorated difference off the saved card immediately and the merchant is
+    // entitled to see that number — tax included — before it happens.
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Upgrade to Premium");
+    await waitFor(() => expect(dialog).toHaveTextContent("$10.00"));
+    expect(dialog).toHaveTextContent(/Charged today/i);
+    expect(apiMock.post).not.toHaveBeenCalled();
+
+    // Only now does the charge go through, and through `/plan-change` — never a
+    // checkout page, which the server refuses while a plan is active.
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$10\.00 and switch/i }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(
       "/billing/subscriptions/plan-change",
       { plan: "premium", billing_cycle: "monthly" },
@@ -109,7 +128,7 @@ describe("Payment methods tab", () => {
   it("shows the real card on file without any card number", async () => {
     serve({ "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at } });
     renderAt(<PaymentMethods />);
-    const panel = await screen.findByTestId("card-on-file");
+    const panel = await screen.findByTestId("payment-method");
     expect(panel).toHaveTextContent("Visa ending in 4081");
     expect(panel).toHaveTextContent("12/30");
     expect(panel).toHaveTextContent("Test Bank");
@@ -119,7 +138,8 @@ describe("Payment methods tab", () => {
   it("offers a retry when the request fails", async () => {
     serve({ "/billing/payment-methods": new Error("down") });
     renderAt(<PaymentMethods />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't load");
+    // Typography-agnostic: the copy uses a typographic apostrophe (’).
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t load/i);
   });
 });
 
@@ -169,21 +189,38 @@ describe("Billing overview", () => {
       "/billing/subscription": { plan: "premium", billing_cycle: "annual", status: "active", current_period_end: "2027-11-20T10:00:00Z" },
       "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at },
       "/billing/invoices": [invoice],
+      "/billing/billing-information": { profile: null, fallback: { name: "Acme", email: "ap@acme.test" }, country_hint: "NG" },
     });
     renderAt(<BillingOverview />);
-    const planPanel = await screen.findByText("Premium plan");
-    expect(planPanel).toBeInTheDocument();
-    expect(screen.getByTestId("overview-plan")).toHaveTextContent("$23/month, billed yearly ($276)");
-    expect(screen.getByTestId("overview-card")).toHaveTextContent("Visa •••• 4081");
+
+    // The plan card answers what you're on, what it costs and when it renews,
+    // in one region — the shape borrowed from ChatGPT's billing panel.
+    const planCard = await screen.findByTestId("plan-card");
+    expect(planCard).toHaveTextContent("Premium plan");
+    expect(planCard).toHaveTextContent("$23");
+    expect(planCard).toHaveTextContent("Renews");
+    expect(planCard).toHaveTextContent("Automatic");
+
+    expect(screen.getByTestId("payment-method")).toHaveTextContent("Visa ending in 4081");
+    expect(screen.getByTestId("invoices-section")).toHaveTextContent("RVL-202611-3F2A9C1E");
+
     fireEvent.click(screen.getByRole("button", { name: /Open invoice RVL-202611-3F2A9C1E/ }));
     expect(await screen.findByTestId("invoice-detail")).toBeInTheDocument();
   });
 
   it("never invents a plan or usage when there is no data", async () => {
-    serve({ "/billing/subscription": null, "/billing/payment-methods": { default: null, last_payment_at: null }, "/billing/invoices": [] });
+    serve({
+      "/billing/subscription": null,
+      "/billing/payment-methods": { default: null, last_payment_at: null },
+      "/billing/invoices": [],
+      "/billing/billing-information": { profile: null, fallback: { name: null, email: null }, country_hint: null },
+    });
     renderAt(<BillingOverview />);
-    expect(await screen.findByText("No plan yet")).toBeInTheDocument();
+    const planCard = await screen.findByTestId("plan-card");
+    expect(planCard).toHaveTextContent("No plan yet");
+    // Nothing invented: no phantom plan, plan price, or usage numbers.
     expect(screen.queryByText(/Free Plan|Tracked Visitors|API Requests/)).not.toBeInTheDocument();
-    expect(screen.getByTestId("overview-invoice")).toHaveTextContent("No invoices yet");
+    expect(screen.getByTestId("invoices-empty")).toHaveTextContent("No invoices yet");
+    expect(screen.getByTestId("card-empty")).toHaveTextContent("No card on file yet");
   });
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FC } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowDown, ChevronRight, FileSpreadsheet, Printer, ReceiptText, RefreshCw, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { BillingPageHeader } from "@/components/billing/BillingPageHeader";
@@ -88,6 +88,7 @@ function RowSkeleton() {
 }
 
 export const InvoiceHistory: FC = () => {
+  const { pathname } = useLocation();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);

@@ -4,6 +4,8 @@ import { AlertCircle, ArrowRight, Check, Loader2, LockKeyhole, RefreshCw } from 
 import { toast } from "sonner";
 import { BillingPageHeader, brandSurface, panelClass } from "@/components/billing/BillingPageHeader";
 import { PlanEmblem } from "@/components/billing/PlanEmblem";
+import { PlanChangeConfirm } from "@/components/billing/PlanChangeConfirm";
+import { useLocation } from "react-router-dom";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
   ENTERPRISE_CONTACT_HREF, PLAN_CATALOG, TRIAL_DAYS, YEARLY_SAVING_LABEL, fetchSubscription, formatBillingDate,
@@ -347,6 +349,8 @@ export const Subscription: FC = () => {
   const [error, setError] = useState(false);
   const [cycle, setCycle] = useState<BillingCycle>("monthly");
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ plan: PlanDefinition; direction: "upgrade" | "downgrade" | "same" } | null>(null);
+  const { pathname } = useLocation();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -378,30 +382,15 @@ export const Subscription: FC = () => {
      * The one exception is a card that insists on 3-D Secure for a repeat charge:
      * that comes back as a URL and is a redirect, not an error.
      */
+    /**
+     * A live plan changes through a quote, never straight to a charge.
+     *
+     * Upgrades are charged the prorated difference immediately, so the merchant
+     * sees the exact amount — tax included — before they commit. The number
+     * comes from the server; the browser never does this arithmetic.
+     */
     if (cta.kind === "change" && plan.id !== "enterprise") {
-      setBusyPlan(plan.id);
-      try {
-        const result = await changePlan(plan.id, cycle);
-        toast.success(
-          result.due_today_minor > 0
-            ? `You're on ${plan.name}. We charged ${formatMoney(result.due_today_minor, "USD")} today and your renewal date is unchanged.`
-            : `You're on ${plan.name}. Your renewal date is unchanged.`,
-        );
-        if (!result.recurring) {
-          // Honest: the plan is active, but nothing will renew it automatically.
-          toast.error("Your plan is active, but we could not set up automatic renewal. Please contact support.");
-        }
-        void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
-        await load();
-      } catch (error) {
-        if (error instanceof PlanChangePaymentRequired && error.authorizationUrl) {
-          window.location.assign(error.authorizationUrl);
-          return;
-        }
-        toast.error(error instanceof Error ? error.message : "We couldn't change your plan.");
-      } finally {
-        setBusyPlan(null);
-      }
+      setPending({ plan, direction: cta.direction });
       return;
     }
     if (cta.kind !== "trial" || plan.id === "enterprise") return;
@@ -418,6 +407,36 @@ export const Subscription: FC = () => {
       toast.error("We couldn't start the trial. It may already have been used on this workspace.");
     } finally {
       setBusyPlan(null);
+    }
+  };
+
+  /** Runs only after the merchant has seen and accepted the quoted amount. */
+  const confirmChange = async () => {
+    if (!pending) return;
+    const { plan } = pending;
+    setBusyPlan(plan.id);
+    try {
+      const result = await changePlan(plan.id, cycle);
+      toast.success(
+        result.due_today_minor > 0
+          ? `You're on ${plan.name}. We charged ${formatMoney(result.due_today_minor, "USD")} today and your renewal date is unchanged.`
+          : `You're on ${plan.name}. Your renewal date is unchanged.`,
+      );
+      if (!result.recurring) {
+        // Honest: the plan is active, but nothing will renew it automatically.
+        toast.error("Your plan is active, but we could not set up automatic renewal. Please contact support.");
+      }
+      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+      await load();
+    } catch (error) {
+      if (error instanceof PlanChangePaymentRequired && error.authorizationUrl) {
+        window.location.assign(error.authorizationUrl);
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : "We couldn't change your plan.");
+    } finally {
+      setBusyPlan(null);
+      setPending(null);
     }
   };
 
@@ -456,6 +475,15 @@ export const Subscription: FC = () => {
           {(["visa", "mastercard", "verve", "amex"] as const).map((brand) => <PaymentBrandLogo key={brand} brand={brand} size="sm" labelled />)}
         </div>
       </footer>
+
+      <PlanChangeConfirm
+        open={pending !== null}
+        plan={pending?.plan ?? null}
+        direction={pending?.direction ?? "same"}
+        cycle={cycle}
+        onCancel={() => setPending(null)}
+        onConfirm={confirmChange}
+      />
     </div>
   );
 };

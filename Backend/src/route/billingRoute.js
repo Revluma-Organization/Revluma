@@ -16,4 +16,8 @@ router.get('/invoices/:id/pdf', authenticateToken, billingController.getInvoiceP
 router.get('/plan-change/quote', authenticateToken, billingController.getPlanChangeQuote);
 router.get('/payment-methods', authenticateToken, billingController.getPaymentMethods);
 
+// The invoicing identity: legal name, address, tax registration.
+router.get('/billing-information', authenticateToken, billingController.getBillingInformation);
+router.put('/billing-information', authenticateToken, billingController.updateBillingInformation);
+
 module.exports = router;

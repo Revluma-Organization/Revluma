@@ -42,9 +42,11 @@ describe("plan actions", () => {
     // A live plan changes in place: `/plan-change` charges the prorated
     // difference against the saved card. Routing these to `/checkout` — as this
     // did — hits the server's "already on an active plan" 409 and goes nowhere.
-    expect(planCta(plan("starter"), active, "yearly")).toEqual({ kind: "change", label: "Switch to yearly" });
-    expect(planCta(plan("premium"), active, "monthly")).toEqual({ kind: "change", label: "Upgrade to Premium" });
-    expect(planCta(plan("starter"), sub({ plan: "premium" }), "monthly")).toEqual({ kind: "change", label: "Switch to Starter", quiet: true });
+    expect(planCta(plan("starter"), active, "yearly")).toEqual({ kind: "change", label: "Switch to yearly", direction: "same" });
+    expect(planCta(plan("premium"), active, "monthly")).toEqual({ kind: "change", label: "Upgrade to Premium", direction: "upgrade" });
+    expect(planCta(plan("starter"), sub({ plan: "premium" }), "monthly")).toEqual({
+      kind: "change", label: "Switch to Starter", quiet: true, direction: "downgrade",
+    });
     expect(planCta(plan("premium"), sub({ plan: "premium", status: "trialing" }), "monthly")).toEqual({ kind: "checkout", label: "Subscribe now" });
     expect(planCta(plan("premium"), sub({ plan: "premium", status: "cancelled" }), "monthly").label).toBe("Resubscribe");
   });

@@ -181,21 +181,39 @@ function renderInvoicePdf(invoice = {}, { seller = SELLER, issuedAt = null } = {
 
   c.line(MARGIN, 140, PAGE_WIDTH - MARGIN, 140);
 
-  // Bill to
+  // Bill to. Every line is conditional: a merchant who has entered only a VAT
+  // number gets a name and a VAT number, never blank ruled lines pretending to
+  // be an address.
   c.text('BILLED TO', { y: 165, size: 8, bold: true, color: [0.5, 0.53, 0.58] });
   c.text(invoice.bill_to?.name || '—', { y: 182, size: 11, bold: true, color: [0.06, 0.09, 0.16] });
-  if (invoice.bill_to?.email) {
-    c.text(invoice.bill_to.email, { y: 197, size: 9, color: [0.35, 0.38, 0.43] });
+  let billY = 197;
+  const billLines = [
+    invoice.bill_to?.email,
+    invoice.bill_to?.address,
+    invoice.bill_to?.address2,
+    invoice.bill_to?.country,
+  ].filter(Boolean);
+  for (const line of billLines) {
+    c.text(String(line), { y: billY, size: 9, color: [0.35, 0.38, 0.43] });
+    billY += 13;
+  }
+  if (invoice.bill_to?.tax_id) {
+    const label = invoice.bill_to.tax_id_type ? String(invoice.bill_to.tax_id_type).toUpperCase() : 'TAX ID';
+    c.text(`${label}: ${invoice.bill_to.tax_id}`, { y: billY, size: 9, color: [0.35, 0.38, 0.43] });
+    billY += 13;
   }
 
   const period = [shortDate(invoice.period_start), shortDate(invoice.period_end)].filter(Boolean).join(' – ');
+  // Billing details can run to five lines, so the period header follows them
+  // rather than sitting at a fixed offset that they would overlap.
+  const detailY = Math.max(225, billY + 14);
   if (period) {
-    c.text('PERIOD', { y: 225, size: 8, bold: true, color: [0.5, 0.53, 0.58] });
-    c.text(period, { y: 242, size: 10, color: [0.25, 0.28, 0.33] });
+    c.text('PERIOD', { y: detailY, size: 8, bold: true, color: [0.5, 0.53, 0.58] });
+    c.text(period, { y: detailY + 17, size: 10, color: [0.25, 0.28, 0.33] });
   }
 
   // Line items
-  let y = 285;
+  let y = Math.max(285, detailY + 60);
   c.rect(MARGIN, y - 16, CONTENT_WIDTH, 24);
   c.text('DESCRIPTION', { x: MARGIN + 8, y: y - 8, size: 8, bold: true, color: [0.35, 0.38, 0.43] });
   c.right('AMOUNT', { x: PAGE_WIDTH - MARGIN - 8, y: y - 8, size: 8, bold: true, color: [0.35, 0.38, 0.43] });

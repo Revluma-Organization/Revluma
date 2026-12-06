@@ -115,7 +115,18 @@ async function call(handler, params = {}) {
   assert.equal(error, null);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(res.body.data.map((row) => row.id), [ROW_ID, '11111111-2222-4333-8444-555555555555']);
-  assert.deepEqual(res.body.data[0].bill_to, { name: 'Test Store', email: 'owner@example.test' });
+  // With no saved billing profile the block falls back to the workspace name and
+  // the account email, and every address/tax field is null rather than an empty
+  // string pretending to be data.
+  assert.deepEqual(res.body.data[0].bill_to, {
+    name: 'Test Store',
+    email: 'owner@example.test',
+    address: null,
+    address2: null,
+    country: null,
+    tax_id: null,
+    tax_id_type: null,
+  });
   assert.ok(queries.every((where) => where.organization_id === ORG), 'every query is scoped to the caller org');
 
   // GET /billing/invoices/:id
