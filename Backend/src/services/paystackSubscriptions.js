@@ -221,6 +221,36 @@ async function emailManageLink({ subscriptionCode, env = process.env, http = axi
   return { sent: true };
 }
 
+/** The Paystack public key, for the browser-side Inline checkout.
+ *
+ * This is not a secret — it is safe to ship to the client — but which one is
+ * correct depends on the environment (test vs live), so the server hands it to
+ * the frontend rather than the frontend hard-coding a key at build time. Returns
+ * null when unset, in which case the client falls back to the hosted redirect.
+ */
+function paystackPublicKey(env = process.env) {
+  const key = String(env.PAYSTACK_PUBLIC_KEY || '').trim();
+  // Never leak a secret key if someone misconfigures PAYSTACK_PUBLIC_KEY.
+  if (!key || key.startsWith('sk_')) return null;
+  return key;
+}
+
+/**
+ * Refund a transaction, in full or in part.
+ *
+ * Used by the in-app card-replacement flow: the customer pays a small
+ * verification amount to tokenize a new card, and that amount is returned. The
+ * hosted manage link does the same thing internally; doing it here keeps the
+ * two paths behaviourally identical.
+ */
+async function refundTransaction({ reference, amount = null, env = process.env, http = axios } = {}) {
+  if (!reference) throw Object.assign(new Error('A transaction reference is required'), { code: 'BAD_REFUND_INPUT' });
+  const body = { transaction: reference };
+  if (amount != null) body.amount = Number(amount);
+  const data = await call('post', '/refund', body, { env, http });
+  return { refunded: true, amount: data?.amount != null ? Number(data.amount) : null };
+}
+
 /** Read a subscription back from Paystack; used to reconcile our row. */
 async function fetchPaystackSubscription({ subscriptionCode, env = process.env, http = axios } = {}) {
   const data = await call('get', `/subscription/${encodeURIComponent(subscriptionCode)}`, undefined, { env, http });
@@ -242,4 +272,6 @@ module.exports = {
   createManageLink,
   emailManageLink,
   fetchPaystackSubscription,
+  paystackPublicKey,
+  refundTransaction,
 };

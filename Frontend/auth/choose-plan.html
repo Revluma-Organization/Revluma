@@ -12,6 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=Schibsted+Grotesk:wght@400..900&display=swap" rel="stylesheet" />
   <script src="../assets/js/apiConfig.js"></script>
   <script src="../assets/js/auth-client.js"></script>
+  <script src="https://js.paystack.co/v2/inline.js" defer></script>
   <style>
     /* Plan picker, mirroring the landing page pricing section
        (Frontend/Landing/src/components/pricing/pricing.css). */
@@ -292,10 +293,12 @@
     }
 
     // Pay now through Paystack (subscriptionController.initialize).
+    // Uses Paystack Inline v2 in-app when available, with hosted redirect fallback.
+    let inlinePopupInstance = null;
     async function startPayment(plan, button) {
       if (busy) return;
       showError('');
-      setBusy(button, 'Redirecting to Paystack…');
+      setBusy(button, 'Opening Paystack…');
       try {
         const result = await request('/subscriptions/initialize', { plan, billing_cycle: billing, currency: 'USD' });
         if (!result) return;
@@ -303,12 +306,61 @@
         if (res.status === 401) { window.location.href = '/auth/login.html'; return; }
         if (res.status === 409) {
           showError((data.error || 'You already have an active subscription.').replace(/</g, '&lt;') + ' <a href="/dashboard/overview">Go to your dashboard</a>.');
-        } else if (!data.success || !data.data || !data.data.authorization_url) {
+        } else if (!data.success || !data.data || (!data.data.authorization_url && !data.data.access_code)) {
           showError((data.error || 'We could not start the payment. Please try again.').replace(/</g, '&lt;'));
         } else {
           sessionStorage.setItem('paystack_reference', data.data.reference);
-          window.location.href = data.data.authorization_url;
-          return;
+          const fallbackUrl = data.data.authorization_url;
+          if (window.PaystackPop && data.data.access_code && data.data.public_key) {
+            let loaded = false;
+            let handled = false;
+            try {
+              if (!inlinePopupInstance) inlinePopupInstance = new window.PaystackPop();
+              await inlinePopupInstance.checkout({
+                accessCode: data.data.access_code,
+                key: data.data.public_key,
+                onLoad: () => { loaded = true; },
+                onSuccess: (tx) => {
+                  if (handled) return;
+                  handled = true;
+                  const ref = (tx && (tx.reference || tx.trxref)) || data.data.reference;
+                  window.location.href = '/auth/payment-success.html?reference=' + encodeURIComponent(ref);
+                },
+                onBankTransferConfirmationPending: () => {
+                  if (handled) return;
+                  handled = true;
+                  window.location.href = '/auth/payment-success.html?reference=' + encodeURIComponent(data.data.reference);
+                },
+                onCancel: () => {
+                  if (handled) return;
+                  handled = true;
+                  showError('Payment cancelled — you were not charged. Try again whenever you are ready.');
+                  setBusy(button, null);
+                },
+                onError: (err) => {
+                  if (handled) return;
+                  handled = true;
+                  if (!loaded && fallbackUrl) {
+                    window.location.href = fallbackUrl;
+                    return;
+                  }
+                  showError(((err && err.message) || 'Could not complete payment. Please try again.').replace(/</g, '&lt;'));
+                  setBusy(button, null);
+                },
+              });
+              return;
+            } catch (_) {
+              if (!handled && fallbackUrl) {
+                window.location.href = fallbackUrl;
+                return;
+              }
+            }
+          }
+          if (fallbackUrl) {
+            window.location.href = fallbackUrl;
+            return;
+          }
+          showError('Could not open payment form. Please try again.');
         }
       } catch (err) {
         showError('Network error. Check your connection and try again.');

@@ -108,6 +108,7 @@
       showState('error');
     }
 
+    let verifyPollCount = 0;
     async function verifyPayment() {
       // Paystack appends ?reference=xxx to the callback URL.
       const params = new URLSearchParams(window.location.search);
@@ -128,6 +129,14 @@
           credentials: 'include',
         });
         const data = await res.json();
+
+        if ((res.status === 202 || data.pending) && verifyPollCount < 15) {
+          verifyPollCount += 1;
+          const statusNote = document.querySelector('#state-verifying p');
+          if (statusNote) statusNote.textContent = 'Waiting for bank confirmation. Checking again shortly…';
+          setTimeout(verifyPayment, 4000);
+          return;
+        }
 
         if (data.success) {
           sessionStorage.removeItem('paystack_reference');

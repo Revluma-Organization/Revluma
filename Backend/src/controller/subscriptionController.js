@@ -5,7 +5,12 @@ const webhookEvents = require('../services/webhookEvents');
 const { guardCheckout } = require('../services/checkoutGuards');
 const { computeTax } = require('../services/tax');
 const lifecycle = require('../services/billingLifecycle');
-const { ensurePaystackPlan } = require('../services/paystackSubscriptions');
+const {
+  ensurePaystackPlan,
+  paystackPublicKey,
+  disablePaystackSubscription,
+  refundTransaction,
+} = require('../services/paystackSubscriptions');
 
 /** Billing country for tax, read from the workspace rather than the request. */
 async function billingCountryFor(organizationId) {
@@ -371,9 +376,14 @@ exports.initialize = async (req, res, next) => {
     try {
       paystackRes = await paystackRequest('post', '/transaction/initialize', {
         email:        user.email,
-        // `plan` overrides `amount` at Paystack, so both are sent only when the
-        // plan could not be created; otherwise the code is authoritative.
-        ...(paystackPlanCode ? { plan: paystackPlanCode } : { amount: amountKobo }),
+        // Always charge the server-computed first-period amount (includes tax
+        // and any workspace credit) and keep all Paystack-supported channels
+        // enabled (card, Apple Pay, Google Pay, bank, USSD, bank transfer,
+        // mobile money). Attaching `plan` here would bypass tax/credit and
+        // hide one-off channels; recurring subscriptions are created on verify
+        // via `lifecycle.startRecurringSubscription` when the authorization
+        // is reusable.
+        amount:       amountKobo,
         currency:     currency,
         reference:    reference,
         callback_url: `${process.env.FRONTEND_URL}/auth/payment-success.html`,
@@ -404,7 +414,7 @@ exports.initialize = async (req, res, next) => {
       return res.status(502).json({ success: false, error: 'Payment provider unavailable. Please try again.' });
     }
 
-    if (!paystackRes?.status || !paystackRes?.data?.authorization_url) {
+    if (!paystackRes?.status || (!paystackRes?.data?.authorization_url && !paystackRes?.data?.access_code)) {
       logger.error('paystack_bad_response', { orgId: org.id, response: paystackRes?.message });
       return res.status(502).json({ success: false, error: 'Could not initialize payment. Try again.' });
     }
@@ -454,11 +464,17 @@ exports.initialize = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       data: {
-        authorization_url: paystackRes.data.authorization_url,
+        // `authorization_url` is the hosted-page fallback. `access_code` opens
+        // the same transaction in the in-app Paystack Inline form, so the
+        // merchant never leaves Revluma. The amount stays server-controlled:
+        // it was fixed at initialize time and the client cannot change it.
+        authorization_url: paystackRes.data.authorization_url || null,
+        access_code:       paystackRes.data.access_code || null,
+        public_key:        paystackPublicKey(),
         reference:         reference,
         plan,
         billing_cycle,
-        // Do NOT return amount or access_code to client
+        // The secret key and the amount are never returned.
       },
     });
   } catch (error) {
@@ -506,21 +522,37 @@ exports.verify = async (req, res, next) => {
       const sub = await prisma.subscriptions.findUnique({ where: { organization_id: org.id } });
       return res.status(200).json({
         success: true,
-        data: { plan: sub?.plan || pendingTx.plan, status: 'active', already_verified: true },
+        data: {
+          plan: sub?.plan || pendingTx.plan,
+          billing_cycle: sub?.billing_cycle || pendingTx.metadata?.billing_cycle || 'monthly',
+          status: 'active',
+          already_verified: true,
+          recurring: Boolean(sub?.paystack_subscription_code),
+        },
       });
     }
 
     // Verify directly with Paystack — do NOT trust frontend redirect as proof of payment
     let paystackRes;
     try {
-      paystackRes = await paystackRequest('get', `/transaction/verify/${reference}`);
+      paystackRes = await paystackRequest('get', `/transaction/verify/${encodeURIComponent(reference)}`);
     } catch (paystackError) {
       logger.error('paystack_verify_failed', { reference, error: paystackError.message });
       return res.status(502).json({ success: false, error: 'Could not reach payment provider. Try again.' });
     }
 
-    if (!paystackRes?.status || paystackRes?.data?.status !== 'success') {
-      logger.warn('payment_verification_failed', { reference, status: paystackRes?.data?.status });
+    const txStatus = paystackRes?.data?.status;
+    if (paystackRes?.status && (txStatus === 'pending' || txStatus === 'ongoing')) {
+      return res.status(202).json({
+        success: false,
+        pending: true,
+        status: txStatus,
+        error: 'Payment is awaiting bank confirmation. This usually takes a few seconds.',
+      });
+    }
+
+    if (!paystackRes?.status || txStatus !== 'success') {
+      logger.warn('payment_verification_failed', { reference, status: txStatus });
       await prisma.payment_transactions.updateMany({
         where: { paystack_reference: reference },
         data:  { status: 'failed' },
@@ -859,6 +891,32 @@ exports.webhook = async (req, res) => {
           checkoutTx = initiated;
         }
 
+        // Card-update verification charges ($1) tokenize a replacement card;
+        // they must never grant/extend subscription dates or emit a $1 invoice.
+        const isCardUpdateCharge = checkoutTx?.metadata?.purpose === 'card_update' || meta?.purpose === 'card_update';
+        if (isCardUpdateCharge) {
+          const cardSummary = safeCardFromAuthorization(data.authorization);
+          if (checkoutTx && !['card_updated', 'card_update_refunded'].includes(checkoutTx.status)) {
+            await prisma.payment_transactions.updateMany({
+              where: {
+                paystack_reference: data.reference,
+                status: { notIn: ['card_updated', 'card_update_refunded'] },
+              },
+              data: {
+                status: 'card_verify_paid',
+                paystack_event: 'charge.success',
+                metadata: {
+                  ...(checkoutTx.metadata && typeof checkoutTx.metadata === 'object' ? checkoutTx.metadata : {}),
+                  purpose: 'card_update',
+                  webhook_confirmed: true,
+                  ...(cardSummary ? { card: cardSummary } : {}),
+                },
+              },
+            });
+          }
+          break;
+        }
+
         const now     = new Date();
         const billing = meta.billing_cycle || 'monthly';
         const end     = new Date(now);
@@ -885,6 +943,31 @@ exports.webhook = async (req, res) => {
                 metadata:       paidMetadata(checkoutTx.metadata, data, billing, now, end),
               },
             });
+          }
+          // If the webhook settled the initial checkout before /verify ran (or
+          // the merchant closed the tab), still attach recurring billing when
+          // the payment returned a reusable authorization.
+          const authCode = reusableAuthorization(data);
+          if (authCode) {
+            const existingSub = await prisma.subscriptions.findUnique({
+              where: { organization_id: orgId },
+              select: { paystack_subscription_code: true, plan: true, billing_cycle: true },
+            });
+            if (existingSub && !existingSub.paystack_subscription_code) {
+              const targetPlan = existingSub.plan || meta.plan || 'starter';
+              const targetCycle = existingSub.billing_cycle || billing;
+              await lifecycle.startRecurringSubscription(prisma, {
+                organizationId: orgId,
+                plan: targetPlan,
+                billingCycle: targetCycle,
+                amountMinor: resolveAmount(targetPlan, targetCycle),
+                customerCode: data.customer?.customer_code || null,
+                authorizationCode: authCode,
+                startDate: end,
+              }).catch((err) => {
+                logger.warn('webhook_recurring_start_failed', { orgId, error_type: err?.code || 'recurring_error' });
+              });
+            }
           }
           break;
         }
@@ -1332,7 +1415,6 @@ exports.planChange = async (req, res, next) => {
             reference: result.reference,
             authorization_url: result.authorization_url || null,
             due_today_minor: result.quote?.due_today_minor ?? null,
-            authorization_url: result.authorization_url || null,
           },
         });
       }
@@ -1381,6 +1463,292 @@ exports.cardUpdateLink = async (req, res, next) => {
       });
     }
     return res.status(200).json({ success: true, data: { url: result.link } });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/v1/subscriptions/card-update-initialize
+ *
+ * Start an in-app card replacement. The merchant pays a small verification
+ * amount ($1) with their new card inside the Paystack Inline form; that charge
+ * tokenizes the card and yields a reusable authorization. `cardUpdateComplete`
+ * then moves the subscription onto it.
+ *
+ * This is the in-app equivalent of the hosted manage link, which does the same
+ * $1 tokenization internally. The amount is fixed here, server-side.
+ */
+exports.cardUpdateInitialize = async (req, res, next) => {
+  try {
+    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+
+    const sub = await prisma.subscriptions.findUnique({
+      where: { organization_id: org.id },
+      select: { plan: true, paystack_subscription_code: true, status: true },
+    });
+    if (!sub?.paystack_subscription_code) {
+      return res.status(409).json({
+        success: false,
+        code: 'NO_RECURRING_SUBSCRIPTION',
+        error: 'There is no recurring subscription to update yet.',
+      });
+    }
+
+    const user = await prisma.users.findUnique({
+      where: { id: req.user.id },
+      select: { id: true, email: true },
+    });
+    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+
+    // $1 — Paystack's recommended minimum to tokenize a card reliably across
+    // brands and banks. Refunded once the new card is on the subscription.
+    const VERIFICATION_MINOR = 100;
+    const randomSuffix = crypto.randomBytes(3).toString('hex');
+    const reference = `rev_card_${org.id.slice(0, 8)}_${Date.now()}_${randomSuffix}`;
+    const frontendBase = String(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
+
+    let paystackRes;
+    try {
+      paystackRes = await paystackRequest('post', '/transaction/initialize', {
+        email:    user.email,
+        amount:   VERIFICATION_MINOR,
+        currency: BILLING_CURRENCY,
+        reference,
+        // Card-backed tokenization only: a subscription cannot renew on
+        // one-off channels (bank transfer, USSD, mobile money). InlineJS
+        // `checkout()` surfaces Apple Pay / Google Pay inside the card view.
+        channels: ['card'],
+        ...(frontendBase ? { callback_url: `${frontendBase}/dashboard/settings/payment-methods?card_update=1` } : {}),
+        metadata: {
+          organization_id: org.id,
+          user_id: user.id,
+          purpose: 'card_update',
+        },
+      });
+    } catch (paystackError) {
+      logger.error('card_update_initialize_failed', {
+        orgId: org.id,
+        error_type: paystackError?.code || paystackError?.name || 'paystack_error',
+      });
+      return res.status(502).json({ success: false, error: 'Payment provider unavailable. Please try again.' });
+    }
+
+    if (!paystackRes?.status || (!paystackRes?.data?.access_code && !paystackRes?.data?.authorization_url)) {
+      return res.status(502).json({ success: false, error: 'Could not start card update. Try again.' });
+    }
+
+    await prisma.payment_transactions.create({
+      data: {
+        organization_id: org.id,
+        paystack_reference: reference,
+        paystack_event: 'card_update.initialize',
+        plan: sub.plan || 'card_update',
+        amount_kobo: VERIFICATION_MINOR,
+        currency: BILLING_CURRENCY,
+        status: 'pending',
+        metadata: { purpose: 'card_update' },
+      },
+    }).catch((dbError) => {
+      if (dbError.code !== 'P2002') throw dbError;
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        access_code: paystackRes.data.access_code || null,
+        public_key: paystackPublicKey(),
+        reference,
+        // Hosted fallback, mirroring checkout.
+        authorization_url: paystackRes.data.authorization_url || null,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/v1/subscriptions/card-update-complete
+ *
+ * Finish an in-app card replacement. Paystack cannot re-point an existing
+ * subscription at a new card, so the move is: create a new subscription on the
+ * same plan carrying the new authorization, starting on the next payment date,
+ * then disable the old one. Billing continues on the same date; only the card
+ * changes. The $1 verification charge is refunded.
+ */
+exports.cardUpdateComplete = async (req, res, next) => {
+  try {
+    const { reference } = req.body || {};
+    if (!reference || typeof reference !== 'string' || reference.length > 100) {
+      return res.status(400).json({ success: false, error: 'Invalid payment reference.' });
+    }
+
+    const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
+
+    const pendingTx = await prisma.payment_transactions.findUnique({
+      where: { paystack_reference: reference },
+      select: { organization_id: true, status: true, amount_kobo: true, currency: true, metadata: true },
+    });
+    if (!pendingTx) return res.status(404).json({ success: false, error: 'Payment reference not found.' });
+    if (pendingTx.organization_id !== org.id) {
+      return res.status(403).json({ success: false, error: 'Not authorized to update this card.' });
+    }
+    if (pendingTx.metadata?.purpose !== 'card_update') {
+      return res.status(400).json({ success: false, error: 'This reference is not a card update.' });
+    }
+
+    // Idempotent replay: if this reference has already migrated the card,
+    // return the stored summary instead of creating a duplicate subscription.
+    if (
+      pendingTx.status === 'card_updated' ||
+      pendingTx.status === 'card_update_refunded' ||
+      pendingTx.metadata?.completed === true
+    ) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          updated: true,
+          already_completed: true,
+          card: pendingTx.metadata?.card || null,
+          old_subscription_disabled: Boolean(pendingTx.metadata?.old_subscription_disabled),
+          refunded: Boolean(pendingTx.metadata?.refunded),
+        },
+      });
+    }
+
+    const sub = await prisma.subscriptions.findUnique({
+      where: { organization_id: org.id },
+      select: {
+        plan: true, billing_cycle: true, status: true,
+        paystack_customer_id: true, paystack_subscription_code: true, paystack_email_token: true,
+        next_payment_at: true, current_period_end: true,
+      },
+    });
+    if (!sub?.paystack_subscription_code) {
+      return res.status(409).json({ success: false, code: 'NO_RECURRING_SUBSCRIPTION', error: 'There is no recurring subscription to update.' });
+    }
+
+    // Verify the verification charge with Paystack — never trust the popup.
+    let paystackRes;
+    try {
+      paystackRes = await paystackRequest('get', `/transaction/verify/${encodeURIComponent(reference)}`);
+    } catch (paystackError) {
+      logger.error('card_update_verify_failed', { orgId: org.id, error_type: paystackError?.code || 'paystack_error' });
+      return res.status(502).json({ success: false, error: 'Could not reach payment provider. Try again.' });
+    }
+    if (!paystackRes?.status || paystackRes?.data?.status !== 'success') {
+      await prisma.payment_transactions.updateMany({ where: { paystack_reference: reference }, data: { status: 'failed' } });
+      return res.status(402).json({ success: false, error: 'Card verification was not confirmed.' });
+    }
+
+    const txData = paystackRes.data;
+    if (!chargeMatches(pendingTx, txData)) {
+      logger.error('card_update_charge_mismatch', {
+        orgId: org.id,
+        reference,
+        expected: { amount: pendingTx.amount_kobo, currency: pendingTx.currency },
+        charged: { amount: txData.amount, currency: txData.currency },
+      });
+      await prisma.payment_transactions.updateMany({ where: { paystack_reference: reference }, data: { status: 'failed' } });
+      return res.status(402).json({ success: false, error: 'Verification payment amount did not match.' });
+    }
+
+    const newAuthorization = reusableAuthorization(txData);
+    if (!newAuthorization) {
+      // Refund the verification charge immediately so the merchant is never out $1.
+      await refundTransaction({ reference }).catch((refundError) => {
+        logger.warn('card_update_nonreusable_refund_failed', { orgId: org.id, error_type: refundError?.code || 'refund_error' });
+      });
+      await prisma.payment_transactions.updateMany({
+        where: { paystack_reference: reference },
+        data: { status: 'card_update_failed' },
+      });
+      // A card that cannot be charged again cannot carry a subscription.
+      return res.status(422).json({
+        success: false,
+        code: 'CARD_NOT_REUSABLE',
+        error: 'That card cannot be used for recurring billing. Try a different card.',
+      });
+    }
+
+    const oldSubscriptionCode = sub.paystack_subscription_code;
+    const oldEmailToken = sub.paystack_email_token;
+    const now = new Date();
+    const rawNextPayment = sub.next_payment_at || sub.current_period_end || null;
+    const parsedNextPayment = rawNextPayment ? new Date(rawNextPayment) : null;
+    // Paystack rejects past `start_date` values (e.g. past_due workspaces);
+    // omit `startDate` when the renewal date is already in the past.
+    const startDate = parsedNextPayment && !Number.isNaN(parsedNextPayment.getTime()) && parsedNextPayment > now
+      ? parsedNextPayment
+      : null;
+
+    // Create the replacement subscription on the new card, starting where the
+    // old one would next have charged. This also rewrites our local records to
+    // point at the new subscription and the new (encrypted) authorization.
+    const recurring = await lifecycle.startRecurringSubscription(prisma, {
+      organizationId: org.id,
+      plan: sub.plan,
+      billingCycle: sub.billing_cycle,
+      amountMinor: resolveAmount(sub.plan, sub.billing_cycle),
+      customerCode: txData.customer?.customer_code || sub.paystack_customer_id || null,
+      authorizationCode: newAuthorization,
+      startDate,
+    });
+    if (!recurring.started) {
+      return res.status(502).json({ success: false, error: 'Could not move your subscription to the new card. Try again.' });
+    }
+
+    // Stop the old subscription so the old card is never charged again. If this
+    // fails the merchant could be charged on both; it is logged at error level
+    // and retried by reconciliation, but it must not fail the update — the new
+    // card is already live.
+    const disabled = await disablePaystackSubscription({
+      subscriptionCode: oldSubscriptionCode,
+      emailToken: oldEmailToken,
+    }).catch((disableError) => {
+      logger.error('card_update_disable_old_failed', {
+        orgId: org.id,
+        error_type: disableError?.code || 'disable_error',
+      });
+      return { disabled: false };
+    });
+
+    // Return the verification charge, and record the new card's display details.
+    const refundRes = await refundTransaction({ reference }).catch((refundError) => {
+      logger.warn('card_update_refund_failed', { orgId: org.id, error_type: refundError?.code || 'refund_error' });
+      return { refunded: false };
+    });
+
+    const card = safeCardFromAuthorization(txData.authorization);
+    await prisma.payment_transactions.updateMany({
+      where: { paystack_reference: reference },
+      data: {
+        status: 'card_updated',
+        paystack_event: 'card.updated',
+        metadata: {
+          ...(pendingTx.metadata && typeof pendingTx.metadata === 'object' ? pendingTx.metadata : {}),
+          purpose: 'card_update',
+          completed: true,
+          refunded: Boolean(refundRes?.refunded),
+          old_subscription_disabled: disabled.disabled,
+          ...(card ? { card } : {}),
+        },
+      },
+    });
+
+    logger.info('card_updated_in_app', { orgId: org.id, old_disabled: disabled.disabled, refunded: Boolean(refundRes?.refunded) });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        updated: true,
+        // Display-safe details of the card now on file.
+        card,
+        old_subscription_disabled: disabled.disabled,
+        refunded: Boolean(refundRes?.refunded),
+      },
+    });
   } catch (error) {
     next(error);
   }

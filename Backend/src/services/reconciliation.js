@@ -147,6 +147,11 @@ async function runReconciliationPass(prisma, {
 
   for (const row of pending) {
     if (!row.paystack_reference) continue;
+    const rowMeta = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata) ? row.metadata : {};
+    // Card-replacement verification charges ($1) must never grant/extend a
+    // subscription period or appear as a $1 subscription invoice.
+    if (rowMeta.purpose === 'card_update') continue;
+
     const verified = await verify(row.paystack_reference, { env, http });
     const verdict = canSettle(row, verified);
 

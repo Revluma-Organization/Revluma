@@ -323,7 +323,10 @@ async function applyRefund(prisma, reversal, { now = new Date() } = {}) {
 
   const previous = previousReversal(row);
   const isTotal = refundIsTotal(reversal, previous.refunded_total);
-  const nextStatus = rowStatusForRefund(reversal, isTotal);
+  const isCardUpdate = row.metadata && typeof row.metadata === 'object' && row.metadata.purpose === 'card_update';
+  const nextStatus = isCardUpdate
+    ? (reversal.status === REFUND_STATES.PROCESSED ? 'card_update_refunded' : (row.status || 'card_updated'))
+    : rowStatusForRefund(reversal, isTotal);
 
   await prisma.payment_transactions.update({
     where: { id: row.id },
@@ -332,6 +335,14 @@ async function applyRefund(prisma, reversal, { now = new Date() } = {}) {
       metadata: refundMetadata(row.metadata, reversal),
     },
   });
+
+  if (isCardUpdate) {
+    logger.info('card_update_refund_recorded', {
+      reference: reversal.reference,
+      status: reversal.status,
+    });
+    return { applied: true, revoked: false, status: nextStatus, card_update: true };
+  }
 
   if (reversal.status === REFUND_STATES.NEEDS_ATTENTION) {
     // Paystack cannot complete the refund without a bank account. It will sit
@@ -397,17 +408,22 @@ async function applyDispute(prisma, reversal) {
   }
 
   const outcome = disputeOutcome(reversal);
+  const isCardUpdate = row.metadata && typeof row.metadata === 'object' && row.metadata.purpose === 'card_update';
   await prisma.payment_transactions.update({
     where: { id: row.id },
     data: {
       // A lost dispute is money gone, exactly like a refund; a merely open one
       // is not, so the invoice keeps showing `paid` until it is decided.
-      status: outcome === 'lost' ? 'refunded' : row.status,
+      status: outcome === 'lost' ? (isCardUpdate ? 'card_update_refunded' : 'refunded') : row.status,
       metadata: disputeMetadata(row.metadata, reversal, outcome),
     },
   });
 
   if (outcome === 'lost') {
+    if (isCardUpdate) {
+      logger.warn('card_update_dispute_lost', { reference: reversal.reference });
+      return { applied: true, revoked: false, outcome, card_update: true };
+    }
     await prisma.subscriptions.updateMany({
       where: { organization_id: row.organization_id, status: { in: ['active', 'trialing', 'past_due'] } },
       data: { status: 'refunded', updated_at: new Date() },

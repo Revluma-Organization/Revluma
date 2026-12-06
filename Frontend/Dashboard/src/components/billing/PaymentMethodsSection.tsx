@@ -1,29 +1,41 @@
-import { useState, type FC } from "react";
-import { AlertTriangle, ArrowRight, BadgeCheck, CreditCard, LockKeyhole, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FC } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  BadgeCheck,
+  CheckCircle2,
+  CreditCard,
+  ExternalLink,
+  Loader2,
+  LockKeyhole,
+  ShieldCheck,
+} from "lucide-react";
 import { toast } from "sonner";
 import { BillingSection } from "@/components/billing/BillingSurface";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
+import { ApiError } from "@/lib/api";
 import {
-  brandLabel, channelLabel, expiryStatus, fetchCardUpdateLink, formatBillingDate, formatExpiry, type CardOnFile,
+  brandLabel,
+  channelLabel,
+  completeCardUpdate,
+  expiryStatus,
+  fetchCardUpdateLink,
+  formatBillingDate,
+  formatExpiry,
+  initializeCardUpdate,
+  type CardOnFile,
 } from "@/lib/billing";
+import { openPaystackCheckout } from "@/lib/paystackInline";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
 
 /**
- * Payment methods — one card, and the truth about how it is managed.
+ * Payment methods — one card, replaced right inside Revluma.
  *
- * This is where copying ChatGPT would have produced a lie. Its screen shows
- * several cards, each with a ••• menu for *Set as default* and *Remove*, and it
- * even documents the ordering that keeps you safe ("add the new card before
- * removing the old one").
- *
- * Revluma has none of that. Paystack holds the card; all we can read is brand,
- * last four and expiry from the latest payment. There is exactly one card, it
- * cannot be deleted from here, and replacing it happens on Paystack's hosted
- * page. So the screen says that, and gives one honest control that works.
- *
- * A fake ••• menu with a disabled "Remove" would look more complete and be
- * worse: the merchant would try to use it and find nothing behind it.
+ * Paystack holds the card; all Revluma stores is brand, last four digits, and
+ * expiry. Replacing the card opens Paystack's Inline form here for a temporary
+ * $1 verification charge (immediately refunded) to tokenize the new card and
+ * move the recurring subscription without changing the renewal date.
  */
 
 export interface PaymentMethodsSectionProps {
@@ -31,6 +43,7 @@ export interface PaymentMethodsSectionProps {
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
+  onUpdated?: () => void | Promise<void>;
 }
 
 const Fact: FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
@@ -68,27 +81,165 @@ const CardFace: FC<{ card: CardOnFile }> = ({ card }) => {
   );
 };
 
-export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({ card, loading, failed, onRetry }) => {
-  const [opening, setOpening] = useState(false);
+export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
+  card,
+  loading,
+  failed,
+  onRetry,
+  onUpdated,
+}) => {
+  const [phase, setPhase] = useState<"idle" | "opening" | "modal_open" | "saving">("idle");
+  const [feedback, setFeedback] = useState<{
+    kind: "success" | "notice" | "error";
+    message: string;
+    fallbackUrl?: string | null;
+  } | null>(null);
+  const mountedRef = useRef(true);
+  const handledQueryRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const finishCardUpdate = useCallback(
+    async (reference: string, fallbackUrl: string | null = null) => {
+      setPhase("saving");
+      try {
+        const result = await completeCardUpdate(reference);
+        if (!mountedRef.current) return;
+        await onUpdated?.();
+        if (!mountedRef.current) return;
+
+        const summary = result.card?.last4
+          ? `${brandLabel(result.card.brand)} ending in ${result.card.last4}`
+          : "your new card";
+        const msg = `Card updated to ${summary}. The temporary $1 verification charge has been refunded.`;
+        setFeedback({ kind: "success", message: msg });
+        toast.success("Payment method updated.");
+      } catch (err) {
+        if (!mountedRef.current) return;
+        const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
+        const message =
+          code === "CARD_NOT_REUSABLE"
+            ? "That card can't be used for recurring billing. We refunded the temporary $1 verification charge — try a different card."
+            : err instanceof Error
+              ? err.message
+              : "Could not complete card replacement. Please try again.";
+        setFeedback({ kind: "error", message, fallbackUrl });
+        toast.error(message);
+      } finally {
+        if (mountedRef.current) setPhase("idle");
+      }
+    },
+    [onUpdated],
+  );
+
+  // If the merchant completed card replacement via the hosted redirect
+  // fallback (?card_update=1&reference=...), finalize it automatically here.
+  useEffect(() => {
+    if (handledQueryRef.current || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("card_update") !== "1") return;
+    const ref = params.get("reference") || params.get("trxref");
+    if (!ref) return;
+    handledQueryRef.current = true;
+    params.delete("card_update");
+    params.delete("reference");
+    params.delete("trxref");
+    const nextSearch = params.toString();
+    const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanUrl);
+    void finishCardUpdate(ref);
+  }, [finishCardUpdate]);
+
+  const fallbackToHosted = async (fallbackUrl: string | null): Promise<boolean> => {
+    const url = fallbackUrl || (await fetchCardUpdateLink());
+    if (url) {
+      window.location.assign(url);
+      return true;
+    }
+    return false;
+  };
 
   const updateCard = async () => {
-    setOpening(true);
+    setFeedback(null);
+    setPhase("opening");
+    let fallbackUrl: string | null = null;
     try {
-      const url = await fetchCardUpdateLink();
-      if (url) {
-        window.location.assign(url);
+      const init = await initializeCardUpdate();
+      if (!mountedRef.current) return;
+      fallbackUrl = init.authorization_url;
+
+      if (!init.access_code || !init.public_key) {
+        if (await fallbackToHosted(fallbackUrl)) return;
+        setFeedback({
+          kind: "error",
+          message: "We couldn't open the secure card form. Email support@getrevluma.com and we'll replace the card for you.",
+        });
+        toast.error("We couldn't open the secure card form.");
+        setPhase("idle");
         return;
       }
-      // No hosted page available. Saying "try again" would be a loop; name the
-      // route that actually exists.
-      toast.error("We couldn't open the secure card form. Email support@getrevluma.com and we'll replace the card for you.");
-    } finally {
-      setOpening(false);
+
+      setPhase("modal_open");
+      await openPaystackCheckout({
+        accessCode: init.access_code,
+        publicKey: init.public_key,
+        reference: init.reference,
+        onLoad: () => {
+          if (mountedRef.current) setPhase("modal_open");
+        },
+        onSuccess: (confirmedRef) => {
+          if (!mountedRef.current) return;
+          void finishCardUpdate(confirmedRef, fallbackUrl);
+        },
+        onCancel: () => {
+          if (!mountedRef.current) return;
+          setPhase("idle");
+          setFeedback({
+            kind: "notice",
+            message: "Card replacement cancelled — your existing card is still on file.",
+          });
+        },
+        onError: ({ loaded, message }) => {
+          if (!mountedRef.current) return;
+          if (!loaded && fallbackUrl) {
+            window.location.assign(fallbackUrl);
+            return;
+          }
+          setPhase("idle");
+          setFeedback({
+            kind: "error",
+            message: message || "We couldn't verify that card. Try another card or use Paystack's hosted form.",
+            fallbackUrl,
+          });
+        },
+      });
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (err instanceof ApiError && err.status === 409) {
+        setPhase("idle");
+        setFeedback({
+          kind: "error",
+          message: err.message || "There is no active recurring subscription to update yet.",
+        });
+        toast.error(err.message);
+        return;
+      }
+      if (await fallbackToHosted(fallbackUrl)) return;
+      setPhase("idle");
+      const msg = "We couldn't open the secure card form. Email support@getrevluma.com and we'll replace the card for you.";
+      setFeedback({ kind: "error", message: msg });
+      toast.error(msg);
     }
   };
 
   const status = card ? expiryStatus(card) : null;
   const needsCard = !loading && (status === "expired" || status === "expiring");
+  const busy = phase !== "idle";
 
   return (
     <BillingSection
@@ -144,12 +295,70 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({ card, lo
                 <Fact label="Type">{channelLabel(card.channel) ?? "Card"}</Fact>
                 <Fact label="Last used">{formatBillingDate(card.last_used_at) ?? "Not recorded"}</Fact>
               </dl>
-              <button type="button" onClick={() => void updateCard()} disabled={opening} className={cn(ui.secondaryButton, "mt-4")}>
-                <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                {opening ? "Opening…" : "Replace card"}
-              </button>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void updateCard()}
+                  disabled={busy}
+                  className={ui.secondaryButton}
+                >
+                  {busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {phase === "opening"
+                    ? "Opening…"
+                    : phase === "modal_open"
+                      ? "Waiting for card…"
+                      : phase === "saving"
+                        ? "Saving card…"
+                        : "Replace card"}
+                </button>
+                <span className="text-[12px] text-ink-muted">
+                  Temporary $1 check, refunded immediately
+                </span>
+              </div>
             </div>
           </div>
+
+          {feedback?.kind === "success" ? (
+            <p
+              role="status"
+              data-testid="card-update-success"
+              className="flex items-start gap-2 border-t border-success-line bg-success-soft px-5 py-3 text-[12.5px] leading-5 text-success sm:px-6"
+            >
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{feedback.message}</span>
+            </p>
+          ) : null}
+
+          {feedback?.kind === "notice" ? (
+            <p
+              role="status"
+              className="border-t border-line bg-subtle px-5 py-3 text-[12.5px] leading-5 text-ink-muted sm:px-6"
+            >
+              {feedback.message}
+            </p>
+          ) : null}
+
+          {feedback?.kind === "error" ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-danger-line bg-danger-soft px-5 py-3 text-[12.5px] leading-5 text-danger sm:px-6"
+            >
+              <span>{feedback.message}</span>
+              {feedback.fallbackUrl ? (
+                <a
+                  href={feedback.fallbackUrl}
+                  className="inline-flex items-center gap-1 font-semibold underline underline-offset-4"
+                >
+                  Open Paystack page
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              ) : null}
+            </div>
+          ) : null}
 
           {/* Only surfaced when it is actionable; a permanent warning is noise. */}
           {needsCard ? (
@@ -161,8 +370,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({ card, lo
         </>
       )}
 
-      {/* The honest footnote. It is the difference between "we didn't build it"
-          and "the payment provider doesn't allow it". */}
+      {/* The honest footnote. */}
       <div className="grid grid-cols-1 border-t border-line sm:grid-cols-2">
         <p className="flex items-start gap-2 px-5 py-3.5 text-[12px] leading-5 text-ink-muted sm:px-6">
           <LockKeyhole className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -170,7 +378,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({ card, lo
         </p>
         <p className="flex items-start gap-2 border-t border-line px-5 py-3.5 text-[12px] leading-5 text-ink-muted sm:border-l sm:border-t-0 sm:px-6">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Replacing your card opens Paystack&rsquo;s own secure form. Your plan and renewal date stay exactly as they are.
+          Replacing your card opens Paystack&rsquo;s secure form right here for a refundable $1 check. Your plan and renewal date stay exactly as they are.
         </p>
       </div>
     </BillingSection>

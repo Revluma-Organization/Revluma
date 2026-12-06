@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { invoice } from "@/lib/billing.fixtures";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
-vi.mock("@/lib/api", () => ({ api: apiMock, ApiError: class extends Error {} }));
+const openPaystackCheckoutMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ api: apiMock, ApiError: class extends Error { status: number; body: unknown; constructor(s: number, m: string, b?: unknown) { super(m); this.status = s; this.body = b; } } }));
+vi.mock("@/lib/paystackInline", () => ({ openPaystackCheckout: (...args: unknown[]) => openPaystackCheckoutMock(...args) }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import Subscription from "./Subscription";
@@ -42,6 +44,7 @@ function renderAt(element: React.ReactElement, path = "/") {
 
 beforeEach(() => {
   Object.values(apiMock).forEach((fn) => fn.mockReset());
+  openPaystackCheckoutMock.mockReset();
 });
 
 describe("Plan tab", () => {
@@ -140,6 +143,70 @@ describe("Payment methods tab", () => {
     renderAt(<PaymentMethods />);
     // Typography-agnostic: the copy uses a typographic apostrophe (’).
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t load/i);
+  });
+
+  it("replaces the card in-app via Paystack Inline and refreshes the card on file", async () => {
+    const newCard = { ...card, brand: "mastercard", last4: "9012", exp_month: 4, exp_year: 2031 };
+    let currentCard = card;
+    apiMock.get.mockImplementation(async (url: string) => {
+      if (url === "/billing/payment-methods") return { data: { success: true, data: { default: currentCard, last_payment_at: currentCard.last_used_at } } };
+      throw new Error(`unexpected GET ${url}`);
+    });
+    apiMock.post.mockImplementation(async (url: string) => {
+      if (url === "/subscriptions/card-update-initialize") {
+        return {
+          data: {
+            success: true,
+            data: { access_code: "acc_card_1", public_key: "pk_test_card", reference: "rev_card_1", authorization_url: "https://checkout.paystack.com/rev_card_1" },
+          },
+        };
+      }
+      if (url === "/subscriptions/card-update-complete") {
+        currentCard = newCard;
+        return {
+          data: {
+            success: true,
+            data: { updated: true, card: { brand: "mastercard", last4: "9012", exp_month: 4, exp_year: 2031 }, old_subscription_disabled: true, refunded: true },
+          },
+        };
+      }
+      throw new Error(`unexpected POST ${url}`);
+    });
+    openPaystackCheckoutMock.mockImplementation(async (args: { onLoad?: () => void; onSuccess: (ref: string) => void }) => {
+      args.onLoad?.();
+      args.onSuccess("rev_card_1");
+    });
+
+    renderAt(<PaymentMethods />);
+    expect(await screen.findByText("Visa ending in 4081")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Replace card/i }));
+
+    expect(await screen.findByTestId("card-update-success")).toHaveTextContent(/Mastercard ending in 9012/);
+    expect(screen.getByTestId("card-update-success")).toHaveTextContent(/\$1 verification charge has been refunded/i);
+    expect(await screen.findByText("Mastercard ending in 9012")).toBeInTheDocument();
+    expect(apiMock.post).toHaveBeenCalledWith("/subscriptions/card-update-initialize", {}, expect.anything());
+    expect(apiMock.post).toHaveBeenCalledWith("/subscriptions/card-update-complete", { reference: "rev_card_1" }, expect.anything());
+  });
+
+  it("handles Paystack popup cancel cleanly when replacing a card", async () => {
+    serve({ "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at } });
+    apiMock.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: { access_code: "acc_card_cancel", public_key: "pk_test_card", reference: "rev_card_cancel", authorization_url: "https://checkout.paystack.com/rev_card_cancel" },
+      },
+    });
+    openPaystackCheckoutMock.mockImplementation(async (args: { onCancel: () => void }) => {
+      args.onCancel();
+    });
+
+    renderAt(<PaymentMethods />);
+    await screen.findByText("Visa ending in 4081");
+    fireEvent.click(screen.getByRole("button", { name: /Replace card/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(/Card replacement cancelled/i);
+    expect(screen.getByText("Visa ending in 4081")).toBeInTheDocument();
   });
 });
 
