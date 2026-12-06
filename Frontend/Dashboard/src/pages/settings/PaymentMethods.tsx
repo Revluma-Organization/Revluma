@@ -76,7 +76,7 @@ export const PaymentMethods: FC = () => {
           {[
             { icon: ShieldCheck, title: "PCI DSS Level 1", body: "Cards are processed by Paystack, certified to the highest payment security standard." },
             { icon: CreditCard, title: "Never stored by Revluma", body: "We keep only the brand, last four digits and expiry, so you can see which card is charged." },
-            { icon: Wallet, title: "One card, replaced in place", body: "Replacing your card opens Paystack's secure form right here with a temporary $1 verification charge that is refunded right away. Your plan and renewal date don't change." },
+            { icon: Wallet, title: "One card, replaced in place", body: "Replacing your card opens Paystack's secure form right here with a temporary $2 verification charge that is refunded right away. Your plan and renewal date don't change." },
           ].map(({ icon: Icon, title, body }) => (
             <div key={title} className="px-5 py-5 sm:px-6">
               <div className={cn("flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand-deep")}>

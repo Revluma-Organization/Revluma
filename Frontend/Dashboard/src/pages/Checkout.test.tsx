@@ -109,7 +109,7 @@ describe("Checkout", () => {
     } as never);
 
     renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 now/ }));
 
     await waitFor(() => expect(screen.getByTestId("checkout-success")).toBeInTheDocument());
     expect(checkSessionMock).toHaveBeenCalledTimes(1);
@@ -162,7 +162,7 @@ describe("Checkout", () => {
     } as never);
 
     renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 now/ }));
 
     expect(await screen.findByTestId("checkout-transfer-pending")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Check payment status/ }));
@@ -171,7 +171,7 @@ describe("Checkout", () => {
     expect(screen.getByTestId("checkout-success")).toHaveTextContent("One-off payment methods do not auto-renew");
   });
 
-  it("returns calmly to idle when the user cancels the Paystack form", async () => {
+  it("returns calmly to idle when cancelled and reuses access_code on retry", async () => {
     post.mockResolvedValue({
       data: {
         success: true,
@@ -184,15 +184,33 @@ describe("Checkout", () => {
       },
     } as never);
 
-    openPaystackCheckoutMock.mockImplementation(async (args: { onCancel: () => void }) => {
-      args.onCancel();
-    });
+    openPaystackCheckoutMock
+      .mockImplementationOnce(async (args: { onCancel: () => void }) => {
+        args.onCancel();
+      })
+      .mockImplementationOnce(async (args: { onSuccess: (ref: string) => void }) => {
+        args.onSuccess("rev_cancel");
+      });
+
+    get.mockResolvedValue({
+      status: 200,
+      data: {
+        success: true,
+        data: { plan: "starter", billing_cycle: "monthly", status: "active", recurring: true },
+      },
+    } as never);
 
     renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 now/ }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(/cancelled/i);
-    expect(screen.getByRole("button", { name: /Pay \$19 with Paystack/ })).toBeEnabled();
+    const retryBtn = screen.getByRole("button", { name: /Pay \$19 now/ });
+    expect(retryBtn).toBeEnabled();
+
+    fireEvent.click(retryBtn);
+    await waitFor(() => expect(screen.getByTestId("checkout-success")).toBeInTheDocument());
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(openPaystackCheckoutMock).toHaveBeenCalledTimes(2);
   });
 
   it("falls back to hosted authorization_url when access_code or public_key is omitted", async () => {
@@ -211,7 +229,7 @@ describe("Checkout", () => {
     } as never);
 
     renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 now/ }));
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.paystack.com/abc"));
     expect(openPaystackCheckoutMock).not.toHaveBeenCalled();
@@ -243,7 +261,7 @@ describe("Checkout", () => {
     });
 
     renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 now/ }));
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.paystack.com/fallback"));
     Object.defineProperty(window, "location", { configurable: true, value: original });
@@ -252,8 +270,8 @@ describe("Checkout", () => {
   it("shows the server error and lets the merchant retry", async () => {
     post.mockRejectedValue(new Error("Owner access required."));
     renderAt("/dashboard/checkout");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 now/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Owner access required.");
-    expect(screen.getByRole("button", { name: /Pay \$19 with Paystack/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Pay \$19 now/ })).toBeEnabled();
   });
 });

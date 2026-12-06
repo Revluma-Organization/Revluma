@@ -10,6 +10,8 @@ const {
   paystackPublicKey,
   disablePaystackSubscription,
   refundTransaction,
+  paystackHeaders,
+  describePaystackError,
 } = require('../services/paystackSubscriptions');
 
 /** Billing country for tax, read from the workspace rather than the request. */
@@ -87,7 +89,8 @@ if (!process.env.FRONTEND_URL) {
 
 // ── Paystack API helper ───────────────────────────────────────────────────────
 async function paystackRequest(method, path, data = {}) {
-  if (!process.env.PAYSTACK_SECRET_KEY) {
+  const secretKey = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
+  if (!secretKey) {
     throw new Error('Paystack not configured. PAYSTACK_SECRET_KEY is missing.');
   }
   const res = await axios({
@@ -95,13 +98,41 @@ async function paystackRequest(method, path, data = {}) {
     url:     `${PAYSTACK_BASE}${path}`,
     data:    method !== 'get' ? data : undefined,
     params:  method === 'get'  ? data : undefined,
-    headers: {
-      Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
-      'Content-Type': 'application/json',
-    },
+    headers: paystackHeaders(secretKey),
     timeout: 12000,
   });
   return res.data;
+}
+
+function sendPaystackInitializeError(res, logEvent, context, paystackError) {
+  const diag = describePaystackError(paystackError);
+  logger.error(logEvent, {
+    ...context,
+    ...diag,
+    error: paystackError?.message,
+  });
+
+  if (
+    (diag.status === 400 || diag.status === 403 || diag.status === 422) &&
+    diag.providerMessage &&
+    /currency/i.test(diag.providerMessage)
+  ) {
+    return res.status(422).json({
+      success: false,
+      code: 'CURRENCY_NOT_SUPPORTED',
+      error: 'USD payments are not enabled on the Paystack account yet. Enable USD in Paystack Settings → Preferences or contact support@getrevluma.com.',
+    });
+  }
+
+  if (diag.status === 401 || diag.status === 403) {
+    return res.status(502).json({
+      success: false,
+      code: 'PAYMENT_PROVIDER_REJECTED',
+      error: 'Payment provider rejected this request. Check that your Paystack secret key and account permissions match Live/Test mode.',
+    });
+  }
+
+  return res.status(502).json({ success: false, error: 'Payment provider unavailable. Please try again.' });
 }
 
 /** Narrow coercion: a Date, a parseable string, or null. Never a guess. */
@@ -363,13 +394,14 @@ exports.initialize = async (req, res, next) => {
       logger.error('paystack_plan_unavailable', {
         orgId: org.id,
         plan,
-        error_type: planError?.code || planError?.name || 'plan_error',
+        ...describePaystackError(planError),
       });
     }
 
     // Generate a unique reference — org prefix + timestamp + 6 random chars
     const randomSuffix = crypto.randomBytes(3).toString('hex');
     const reference = `rev_${org.id.slice(0, 8)}_${Date.now()}_${randomSuffix}`;
+    const frontendBase = String(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
 
     // Initialize with Paystack
     let paystackRes;
@@ -386,7 +418,7 @@ exports.initialize = async (req, res, next) => {
         amount:       amountKobo,
         currency:     currency,
         reference:    reference,
-        callback_url: `${process.env.FRONTEND_URL}/auth/payment-success.html`,
+        ...(frontendBase ? { callback_url: `${frontendBase}/auth/payment-success.html` } : {}),
         metadata: {
           organization_id: org.id,
           user_id:         user.id,
@@ -406,12 +438,7 @@ exports.initialize = async (req, res, next) => {
         },
       });
     } catch (paystackError) {
-      logger.error('paystack_initialize_failed', {
-        orgId: org.id,
-        plan,
-        error: paystackError.message,
-      });
-      return res.status(502).json({ success: false, error: 'Payment provider unavailable. Please try again.' });
+      return sendPaystackInitializeError(res, 'paystack_initialize_failed', { orgId: org.id, plan }, paystackError);
     }
 
     if (!paystackRes?.status || (!paystackRes?.data?.authorization_url && !paystackRes?.data?.access_code)) {
@@ -1501,9 +1528,10 @@ exports.cardUpdateInitialize = async (req, res, next) => {
     });
     if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
 
-    // $1 — Paystack's recommended minimum to tokenize a card reliably across
-    // brands and banks. Refunded once the new card is on the subscription.
-    const VERIFICATION_MINOR = 100;
+    // $2 — Paystack's documented USD transaction minimum in Nigeria/Kenya to
+    // tokenize a card reliably across brands and banks. Refunded once the new
+    // card is on the subscription.
+    const VERIFICATION_MINOR = 200;
     const randomSuffix = crypto.randomBytes(3).toString('hex');
     const reference = `rev_card_${org.id.slice(0, 8)}_${Date.now()}_${randomSuffix}`;
     const frontendBase = String(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '');
@@ -1527,11 +1555,7 @@ exports.cardUpdateInitialize = async (req, res, next) => {
         },
       });
     } catch (paystackError) {
-      logger.error('card_update_initialize_failed', {
-        orgId: org.id,
-        error_type: paystackError?.code || paystackError?.name || 'paystack_error',
-      });
-      return res.status(502).json({ success: false, error: 'Payment provider unavailable. Please try again.' });
+      return sendPaystackInitializeError(res, 'card_update_initialize_failed', { orgId: org.id }, paystackError);
     }
 
     if (!paystackRes?.status || (!paystackRes?.data?.access_code && !paystackRes?.data?.authorization_url)) {
@@ -1575,7 +1599,7 @@ exports.cardUpdateInitialize = async (req, res, next) => {
  * subscription at a new card, so the move is: create a new subscription on the
  * same plan carrying the new authorization, starting on the next payment date,
  * then disable the old one. Billing continues on the same date; only the card
- * changes. The $1 verification charge is refunded.
+ * changes. The $2 verification charge is refunded.
  */
 exports.cardUpdateComplete = async (req, res, next) => {
   try {

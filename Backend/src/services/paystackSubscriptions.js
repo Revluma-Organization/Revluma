@@ -36,6 +36,43 @@ const logger = require('../utils/logger');
 
 const PAYSTACK_BASE = 'https://api.paystack.co';
 const TIMEOUT_MS = 12000;
+// Paystack sits behind Cloudflare, which intermittently returns HTTP 403 to
+// default HTTP library User-Agents from shared cloud hosts (e.g. Render).
+const PAYSTACK_USER_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+function paystackHeaders(secretKey) {
+  const key = String(secretKey || '').trim();
+  return {
+    Authorization: `Bearer ${key}`,
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'User-Agent': PAYSTACK_USER_AGENT,
+  };
+}
+
+/** Extract safe diagnostic metadata from a Paystack / Cloudflare Axios error without leaking secrets. */
+function describePaystackError(error) {
+  const status = error?.response?.status ?? error?.httpStatus ?? null;
+  const data = error?.response?.data;
+  const providerMessage =
+    typeof data?.message === 'string' && data.message.trim()
+      ? data.message.trim().slice(0, 200)
+      : null;
+  const cfRayHeader = error?.response?.headers?.['cf-ray'] || error?.response?.headers?.['CF-Ray'] || null;
+  const cfRay = typeof cfRayHeader === 'string' ? cfRayHeader.slice(0, 64) : null;
+  let bodySnippet = null;
+  if (!providerMessage && typeof data === 'string' && data.trim()) {
+    bodySnippet = data.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) || null;
+  }
+  return {
+    status,
+    code: error?.code || error?.name || 'paystack_error',
+    providerMessage,
+    cfRay,
+    bodySnippet,
+  };
+}
 
 /** Paystack interval strings for each of our billing cycles. */
 const INTERVAL_FOR_CYCLE = Object.freeze({ monthly: 'monthly', annual: 'annually' });
@@ -48,7 +85,7 @@ async function call(method, path, data, { env = process.env, http = axios } = {}
     method,
     url: `${PAYSTACK_BASE}${path}`,
     data: method === 'get' ? undefined : data,
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers: paystackHeaders(key),
     timeout: TIMEOUT_MS,
   });
 
@@ -266,6 +303,9 @@ async function fetchPaystackSubscription({ subscriptionCode, env = process.env, 
 module.exports = {
   INTERVAL_FOR_CYCLE,
   PAYSTACK_BASE,
+  PAYSTACK_USER_AGENT,
+  paystackHeaders,
+  describePaystackError,
   ensurePaystackPlan,
   createPaystackSubscription,
   disablePaystackSubscription,

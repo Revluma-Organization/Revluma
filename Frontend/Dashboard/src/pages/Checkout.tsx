@@ -12,7 +12,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { PaymentBrandLogo, type PaymentBrand } from "@/components/billing/PaymentBrandLogo";
-import { initializeCheckout, verifyCheckoutPayment } from "@/lib/billing";
+import {
+  initializeCheckout,
+  verifyCheckoutPayment,
+  type CheckoutInitializeResult,
+} from "@/lib/billing";
 import { openPaystackCheckout } from "@/lib/paystackInline";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
@@ -85,6 +89,7 @@ export const Checkout: FC = () => {
   const [stage, setStage] = useState<CheckoutStage>({ kind: "idle" });
   const mountedRef = useRef(true);
   const pollTimerRef = useRef<number | null>(null);
+  const initCacheRef = useRef<{ key: string; data: CheckoutInitializeResult } | null>(null);
 
   const clearPollTimer = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -154,9 +159,15 @@ export const Checkout: FC = () => {
     clearPollTimer();
     setStage({ kind: "opening" });
     let fallbackUrl: string | null = null;
+    const selectionKey = `${selection.plan}:${selection.cycle}`;
     try {
-      const init = await initializeCheckout(selection.plan, selection.cycle);
+      const cached =
+        initCacheRef.current?.key === selectionKey ? initCacheRef.current.data : null;
+      const init = cached ?? (await initializeCheckout(selection.plan, selection.cycle));
       if (!mountedRef.current) return;
+      if (init.access_code && init.public_key) {
+        initCacheRef.current = { key: selectionKey, data: init };
+      }
       fallbackUrl = init.authorization_url;
 
       if (!init.access_code || !init.public_key) {
@@ -181,11 +192,13 @@ export const Checkout: FC = () => {
           if (mountedRef.current) setStage({ kind: "modal_open" });
         },
         onSuccess: (confirmedRef) => {
+          initCacheRef.current = null;
           if (!mountedRef.current) return;
           setStage({ kind: "verifying", reference: confirmedRef });
           void verifyReference(confirmedRef, fallbackUrl, 0);
         },
         onBankTransferConfirmationPending: (pendingRef) => {
+          initCacheRef.current = null;
           if (!mountedRef.current) return;
           setStage({
             kind: "bank_transfer_pending",
@@ -206,6 +219,7 @@ export const Checkout: FC = () => {
           });
         },
         onError: ({ loaded, message }) => {
+          if (loaded) initCacheRef.current = null;
           if (!mountedRef.current) return;
           if (!loaded && fallbackUrl) {
             window.location.href = fallbackUrl;
@@ -449,8 +463,8 @@ export const Checkout: FC = () => {
                 </>
               ) : (
                 <>
-                  Pay {usd(selection.total)} with Paystack
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <Lock className="h-4 w-4" aria-hidden="true" />
+                  Pay {usd(selection.total)} now
                 </>
               )}
             </button>

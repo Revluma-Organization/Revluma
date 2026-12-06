@@ -33,6 +33,7 @@
 const axios = require('axios');
 const logger = require('../utils/logger');
 const { raiseAlert } = require('../utils/engineeringAlert');
+const { paystackHeaders } = require('./paystackSubscriptions');
 
 const PAYSTACK_BASE = 'https://api.paystack.co';
 const DEFAULT_TIMEOUT_MS = 12000;
@@ -51,7 +52,7 @@ async function paystackVerify(reference, { env = process.env, http = axios } = {
     const res = await http({
       method: 'get',
       url: `${PAYSTACK_BASE}/transaction/verify/${encodeURIComponent(reference)}`,
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      headers: paystackHeaders(key),
       timeout: DEFAULT_TIMEOUT_MS,
     });
     const data = res?.data?.data;

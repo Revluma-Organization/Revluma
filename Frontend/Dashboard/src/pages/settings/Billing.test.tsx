@@ -183,7 +183,7 @@ describe("Payment methods tab", () => {
     fireEvent.click(screen.getByRole("button", { name: /Replace card/i }));
 
     expect(await screen.findByTestId("card-update-success")).toHaveTextContent(/Mastercard ending in 9012/);
-    expect(screen.getByTestId("card-update-success")).toHaveTextContent(/\$1 verification charge has been refunded/i);
+    expect(screen.getByTestId("card-update-success")).toHaveTextContent(/\$2 verification charge has been refunded/i);
     expect(await screen.findByText("Mastercard ending in 9012")).toBeInTheDocument();
     expect(apiMock.post).toHaveBeenCalledWith("/subscriptions/card-update-initialize", {}, expect.anything());
     expect(apiMock.post).toHaveBeenCalledWith("/subscriptions/card-update-complete", { reference: "rev_card_1" }, expect.anything());

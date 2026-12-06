@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
  *
  * Paystack holds the card; all Revluma stores is brand, last four digits, and
  * expiry. Replacing the card opens Paystack's Inline form here for a temporary
- * $1 verification charge (immediately refunded) to tokenize the new card and
+ * $2 verification charge (immediately refunded) to tokenize the new card and
  * move the recurring subscription without changing the renewal date.
  */
 
@@ -116,7 +116,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
         const summary = result.card?.last4
           ? `${brandLabel(result.card.brand)} ending in ${result.card.last4}`
           : "your new card";
-        const msg = `Card updated to ${summary}. The temporary $1 verification charge has been refunded.`;
+        const msg = `Card updated to ${summary}. The temporary $2 verification charge has been refunded.`;
         setFeedback({ kind: "success", message: msg });
         toast.success("Payment method updated.");
       } catch (err) {
@@ -124,7 +124,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
         const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
         const message =
           code === "CARD_NOT_REUSABLE"
-            ? "That card can't be used for recurring billing. We refunded the temporary $1 verification charge — try a different card."
+            ? "That card can't be used for recurring billing. We refunded the temporary $2 verification charge — try a different card."
             : err instanceof Error
               ? err.message
               : "Could not complete card replacement. Please try again.";
@@ -316,7 +316,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
                         : "Replace card"}
                 </button>
                 <span className="text-[12px] text-ink-muted">
-                  Temporary $1 check, refunded immediately
+                  Temporary $2 check, refunded immediately
                 </span>
               </div>
             </div>
@@ -378,7 +378,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
         </p>
         <p className="flex items-start gap-2 border-t border-line px-5 py-3.5 text-[12px] leading-5 text-ink-muted sm:border-l sm:border-t-0 sm:px-6">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Replacing your card opens Paystack&rsquo;s secure form right here for a refundable $1 check. Your plan and renewal date stay exactly as they are.
+          Replacing your card opens Paystack&rsquo;s secure form right here for a refundable $2 check. Your plan and renewal date stay exactly as they are.
         </p>
       </div>
     </BillingSection>

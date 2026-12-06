@@ -38,10 +38,12 @@ function createHarness() {
     ],
     txs: [],
     alerts: [],
+    logs: [],
     paystackCalls: [],
   };
 
   let nextPaystackVerify = null;
+  let nextInitError = null;
   let nextRefundOk = true;
   let nextDisableOk = true;
 
@@ -158,8 +160,9 @@ function createHarness() {
     const method = String(cfg.method || 'get').toUpperCase();
     const url = cfg.url || '';
     const data = cfg.data;
-    state.paystackCalls.push({ method, url, data });
+    state.paystackCalls.push({ method, url, data, headers: cfg.headers });
     if (url.endsWith('/transaction/initialize')) {
+      if (nextInitError) throw nextInitError;
       return {
         data: {
           status: true,
@@ -185,7 +188,7 @@ function createHarness() {
     }
     if (url.endsWith('/refund')) {
       if (!nextRefundOk) throw new Error('refund failed');
-      return { data: { status: true, data: { amount: 100 } } };
+      return { data: { status: true, data: { amount: 200 } } };
     }
     if (url.endsWith('/plan')) {
       return { data: { status: true, data: { plan_code: 'PLN_starter_m' } } };
@@ -202,7 +205,13 @@ function createHarness() {
   Module._load = function load(request, parent, isMain) {
     if (request === '../configs/database' || request === '../../configs/database') return { prisma };
     if (request === 'axios') return axiosMock;
-    if (request.endsWith('logger')) return { info() {}, warn() {}, error() {} };
+    if (request.endsWith('logger')) {
+      return {
+        info: (evt, meta) => state.logs.push({ level: 'info', evt, meta }),
+        warn: (evt, meta) => state.logs.push({ level: 'warn', evt, meta }),
+        error: (evt, meta) => state.logs.push({ level: 'error', evt, meta }),
+      };
+    }
     if (request.endsWith('engineeringAlert')) {
       return {
         raiseAlert: (alert, payload) => state.alerts.push({ alert, ...payload }),
@@ -255,6 +264,7 @@ function createHarness() {
     paystackSvc,
     mockRes,
     setVerify(data) { nextPaystackVerify = data; },
+    setInitError(err) { nextInitError = err; },
     setDisableOk(v) { nextDisableOk = v; },
     setRefundOk(v) { nextRefundOk = v; },
   };
@@ -349,7 +359,7 @@ test('cardUpdateInitialize + cardUpdateComplete replaces card, refunds $1, isola
   const txRow = h.state.txs.find((t) => t.paystack_reference === ref);
   assert.equal(txRow.paystack_event, 'card_update.initialize');
   assert.equal(txRow.plan, 'starter');
-  assert.equal(txRow.amount_kobo, 100);
+  assert.equal(txRow.amount_kobo, 200);
 
   const initCall = h.state.paystackCalls.find((c) => c.url.endsWith('/transaction/initialize'));
   assert.equal(initCall.data.callback_url, 'https://app.revluma.test/dashboard/settings/payment-methods?card_update=1');
@@ -357,7 +367,7 @@ test('cardUpdateInitialize + cardUpdateComplete replaces card, refunds $1, isola
   // 2. Non-reusable card is rejected with 422 AND refunded
   h.setVerify({
     status: 'success',
-    amount: 100,
+    amount: 200,
     currency: 'USD',
     reference: ref,
     authorization: { authorization_code: 'AUTH_once', reusable: false, brand: 'visa', last4: '1111' },
@@ -366,7 +376,7 @@ test('cardUpdateInitialize + cardUpdateComplete replaces card, refunds $1, isola
   await h.subCtrl.cardUpdateComplete({ user: { id: USER, tenantId: ORG }, body: { reference: ref } }, nonReuseRes, (e) => { throw e; });
   assert.equal(nonReuseRes.statusCode, 422);
   assert.equal(nonReuseRes.body.code, 'CARD_NOT_REUSABLE');
-  assert.ok(h.state.paystackCalls.some((c) => c.url.endsWith('/refund')), 'non-reusable $1 charge must be refunded');
+  assert.ok(h.state.paystackCalls.some((c) => c.url.endsWith('/refund')), 'non-reusable $2 charge must be refunded');
 
   // Reset status to pending for valid reusable card completion
   txRow.status = 'pending';
@@ -375,7 +385,7 @@ test('cardUpdateInitialize + cardUpdateComplete replaces card, refunds $1, isola
   // 3. Valid reusable card completes card update
   h.setVerify({
     status: 'success',
-    amount: 100,
+    amount: 200,
     currency: 'USD',
     reference: ref,
     customer: { customer_code: 'CUS_new' },
@@ -425,22 +435,22 @@ test('cardUpdateInitialize + cardUpdateComplete replaces card, refunds $1, isola
   assert.equal(replayRes.body.data.already_completed, true);
   assert.equal(h.state.paystackCalls.length, 0);
 
-  // 5. $1 refund webhook does NOT revoke active subscription or alert
+  // 5. $2 refund webhook does NOT revoke active subscription or alert
   const reversalOutcome = await h.reversals.applyRefund(h.prisma, {
     reference: ref,
     status: 'processed',
-    amount: 100,
+    amount: 200,
     currency: 'USD',
     reason: 'Verification refund',
     refundId: 'rf_1',
   });
   assert.equal(reversalOutcome.applied, true);
   assert.equal(reversalOutcome.revoked, false);
-  assert.equal(h.state.subs[0].status, 'active', 'subscription must stay active after $1 card verification refund');
+  assert.equal(h.state.subs[0].status, 'active', 'subscription must stay active after $2 card verification refund');
   assert.equal(h.state.alerts.length, 0);
   assert.equal(txRow.status, 'card_update_refunded');
 
-  // 6. Payment methods returns the new card even after $1 refund; invoices exclude $1 verification
+  // 6. Payment methods returns the new card even after $2 refund; invoices exclude $2 verification
   const pmRes = h.mockRes();
   await h.billingCtrl.getPaymentMethods({ user: { id: USER, tenantId: ORG } }, pmRes, (e) => { throw e; });
   assert.equal(pmRes.statusCode, 200);
@@ -450,7 +460,7 @@ test('cardUpdateInitialize + cardUpdateComplete replaces card, refunds $1, isola
   const invRes = h.mockRes();
   await h.billingCtrl.listInvoices({ user: { id: USER, tenantId: ORG }, query: {} }, invRes, (e) => { throw e; });
   assert.equal(invRes.statusCode, 200);
-  assert.equal(invRes.body.data.length, 0, '$1 verification charge must not appear as an invoice');
+  assert.equal(invRes.body.data.length, 0, '$2 verification charge must not appear as an invoice');
 });
 
 test('cardUpdateComplete omits startDate when subscription next payment date is already in the past (past_due recovery)', async () => {
@@ -465,7 +475,7 @@ test('cardUpdateComplete omits startDate when subscription next payment date is 
     paystack_reference: 'rev_card_pd_1',
     paystack_event: 'card_update.initialize',
     plan: 'starter',
-    amount_kobo: 100,
+    amount_kobo: 200,
     currency: 'USD',
     status: 'pending',
     metadata: { purpose: 'card_update' },
@@ -474,7 +484,7 @@ test('cardUpdateComplete omits startDate when subscription next payment date is 
 
   h.setVerify({
     status: 'success',
-    amount: 100,
+    amount: 200,
     currency: 'USD',
     reference: 'rev_card_pd_1',
     customer: { customer_code: 'CUS_pd' },
@@ -498,7 +508,7 @@ test('webhook charge.success and reconciliation skip subscription period mutatio
     paystack_reference: 'rev_card_wh_1',
     paystack_event: 'card_update.initialize',
     plan: 'starter',
-    amount_kobo: 100,
+    amount_kobo: 200,
     currency: 'USD',
     status: 'pending',
     metadata: { purpose: 'card_update' },
@@ -508,7 +518,7 @@ test('webhook charge.success and reconciliation skip subscription period mutatio
   // Reconciliation pass must skip card_update rows
   const recResults = await h.reconciliation.runReconciliationPass(h.prisma, {
     now: new Date(),
-    verify: async () => ({ status: 'success', amount: 100, currency: 'USD', paidAt: new Date().toISOString() }),
+    verify: async () => ({ status: 'success', amount: 200, currency: 'USD', paidAt: new Date().toISOString() }),
   });
   assert.equal(recResults.settled, 0);
   assert.equal(h.state.subs[0].current_period_end.getTime(), originalEnd.getTime());
@@ -519,7 +529,7 @@ test('webhook charge.success and reconciliation skip subscription period mutatio
     data: {
       id: 'evt_card_wh_1',
       reference: 'rev_card_wh_1',
-      amount: 100,
+      amount: 200,
       currency: 'USD',
       status: 'success',
       metadata: { organization_id: ORG, purpose: 'card_update' },
@@ -534,3 +544,73 @@ test('webhook charge.success and reconciliation skip subscription period mutatio
   assert.equal(h.state.subs[0].current_period_end.getTime(), originalEnd.getTime());
   assert.notEqual(h.state.txs[0].status, 'success');
 });
+
+test('Paystack HTTP helper sets User-Agent/Accept, trims keys, and surfaces 403/currency diagnostics without leaking secrets', async () => {
+  const h = createHarness();
+  const prevFrontend = process.env.FRONTEND_URL;
+  const prevSecret = process.env.PAYSTACK_SECRET_KEY;
+
+  try {
+    // 1. Headers trim secret keys and include User-Agent + Accept
+    const hdrs = h.paystackSvc.paystackHeaders('  sk_live_trimmed \n');
+    assert.equal(hdrs.Authorization, 'Bearer sk_live_trimmed');
+    assert.equal(hdrs.Accept, 'application/json');
+    assert.match(hdrs['User-Agent'], /^Mozilla\/5\.0/);
+
+    // 2. initialize sends User-Agent/Accept headers and omits callback_url when FRONTEND_URL is blank
+    h.state.subs[0].status = 'cancelled';
+    process.env.FRONTEND_URL = '   ';
+    process.env.PAYSTACK_SECRET_KEY = ` ${SECRET}\n`;
+
+    const okRes = h.mockRes();
+    await h.subCtrl.initialize({ user: { id: USER, tenantId: ORG }, body: { plan: 'starter', billing_cycle: 'monthly' } }, okRes, (e) => { throw e; });
+    assert.equal(okRes.statusCode, 200);
+    const okCall = h.state.paystackCalls.find((c) => c.url.endsWith('/transaction/initialize'));
+    assert.equal(okCall.headers.Authorization, `Bearer ${SECRET}`);
+    assert.equal(okCall.headers.Accept, 'application/json');
+    assert.match(okCall.headers['User-Agent'], /^Mozilla\/5\.0/);
+    assert.equal(okCall.data.callback_url, undefined);
+
+    // 3. Currency not supported returns actionable 422
+    const currencyErr = Object.assign(new Error('Request failed with status code 400'), {
+      code: 'ERR_BAD_REQUEST',
+      response: {
+        status: 400,
+        headers: { 'cf-ray': 'ray-usd-400' },
+        data: { status: false, message: 'Currency not supported by merchant' },
+      },
+    });
+    h.setInitError(currencyErr);
+    const currRes = h.mockRes();
+    await h.subCtrl.initialize({ user: { id: USER, tenantId: ORG }, body: { plan: 'starter', billing_cycle: 'monthly' } }, currRes, (e) => { throw e; });
+    assert.equal(currRes.statusCode, 422);
+    assert.equal(currRes.body.code, 'CURRENCY_NOT_SUPPORTED');
+    assert.match(currRes.body.error, /USD/i);
+
+    // 4. 403 logs Cloudflare/provider diagnostics safely without leaking secret keys
+    const forbiddenErr = Object.assign(new Error('Request failed with status code 403'), {
+      code: 'ERR_BAD_REQUEST',
+      response: {
+        status: 403,
+        headers: { 'cf-ray': '9ab1234-LHR' },
+        data: { status: false, message: 'This restricted key is not permitted to perform this action' },
+      },
+    });
+    h.setInitError(forbiddenErr);
+    const errRes = h.mockRes();
+    await h.subCtrl.initialize({ user: { id: USER, tenantId: ORG }, body: { plan: 'starter', billing_cycle: 'monthly' } }, errRes, (e) => { throw e; });
+    assert.equal(errRes.statusCode, 502);
+    assert.equal(errRes.body.code, 'PAYMENT_PROVIDER_REJECTED');
+
+    const failLog = h.state.logs.filter((l) => l.evt === 'paystack_initialize_failed').at(-1);
+    assert.ok(failLog);
+    assert.equal(failLog.meta.status, 403);
+    assert.equal(failLog.meta.cfRay, '9ab1234-LHR');
+    assert.match(failLog.meta.providerMessage, /restricted key/i);
+    assert.ok(!JSON.stringify(failLog).includes(SECRET), 'secret key must never appear in error logs');
+  } finally {
+    process.env.FRONTEND_URL = prevFrontend;
+    process.env.PAYSTACK_SECRET_KEY = prevSecret;
+  }
+});
+

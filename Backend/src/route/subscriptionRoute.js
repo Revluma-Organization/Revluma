@@ -60,8 +60,8 @@ router.post('/plan-change', authenticateToken, checkoutLimiter, subscriptionCont
 // link here, because a fresh checkout is blocked by the active-plan guard.
 router.get('/card-update-link', authenticateToken, subscriptionController.cardUpdateLink);
 
-// In-app card replacement: a $1 verification charge tokenizes the new card in
-// the Paystack Inline form, then the subscription is moved onto it. Limited
+// In-app card replacement: a $2 refundable verification charge tokenizes the new
+// card in Paystack Inline, then the subscription is moved onto it. Limited
 // like any other checkout because it initializes a transaction.
 router.post('/card-update-initialize', authenticateToken, checkoutLimiter, subscriptionController.cardUpdateInitialize);
 router.post('/card-update-complete', authenticateToken, verifyLimiter, subscriptionController.cardUpdateComplete);
