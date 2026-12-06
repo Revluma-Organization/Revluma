@@ -49,7 +49,11 @@ const NODE_BUILD = (() => {
       .execSync('git rev-parse --short=12 HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] })
       .toString().trim();
   } catch {
-    return process.env.RENDER_GIT_COMMIT_SHA || 'unknown';
+    // Render exposes the deployed commit as RENDER_GIT_COMMIT. The old
+    // RENDER_GIT_COMMIT_SHA never existed, so a service without git metadata
+    // reported 'unknown' -- and 'unknown' is indistinguishable from 'no deploy
+    // has landed since the last one that worked'.
+    return (process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || '').slice(0, 12) || 'unknown';
   }
 })();
 
@@ -160,8 +164,9 @@ app.get('/health', (req, res) => {
     timestamp: new Date().toISOString(),
     // Which build is serving. Without this, "is the fix live?" can only be
     // answered by guessing from deploy times — the question that made the
-    // invisible-banner bug take a week to close.
-    release: process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || null,
+    // invisible-banner bug take a week to close. Same marker `/ready` reports,
+    // so the two probes cannot disagree.
+    release: NODE_BUILD,
   });
 });
 
