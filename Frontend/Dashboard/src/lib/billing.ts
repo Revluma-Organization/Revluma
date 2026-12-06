@@ -637,13 +637,130 @@ export async function retryFailedPayment(): Promise<{ paid: boolean; authorizati
 /** The hosted page where a live subscription's card can actually be replaced. */
 export async function fetchCardUpdateLink(): Promise<string | null> {
   try {
-    const res = await api.get<Envelope<{ url: string }>>("/billing/subscriptions/card-update-link", undefined, quiet);
+    const res = await api.get<Envelope<{ url: string }>>("/subscriptions/card-update-link", undefined, quiet);
     return res.data?.data?.url ?? null;
   } catch {
     // No recurring subscription, or Paystack is down. The caller falls back to
     // support; an error toast here would be noise on a page they can still use.
     return null;
   }
+}
+
+export interface CheckoutInitializeResult {
+  authorization_url: string | null;
+  access_code: string | null;
+  public_key: string | null;
+  reference: string;
+  plan: string;
+  billing_cycle: string;
+}
+
+export type CheckoutVerifyResult =
+  | {
+      pending: false;
+      plan: string;
+      billing_cycle: string;
+      status: string;
+      recurring: boolean;
+      already_verified?: boolean;
+    }
+  | {
+      pending: true;
+      message: string;
+    };
+
+export async function initializeCheckout(
+  plan: "starter" | "premium",
+  billingCycle: "monthly" | "annual",
+): Promise<CheckoutInitializeResult> {
+  const res = await api.post<{ success?: boolean; data?: CheckoutInitializeResult; error?: string }>(
+    "/subscriptions/initialize",
+    { plan, billing_cycle: billingCycle, currency: "USD" },
+    { skipAuthRedirect: true },
+  );
+  if (!res.data?.data) {
+    throw new Error(res.data?.error || "Could not start checkout. Please try again.");
+  }
+  return res.data.data;
+}
+
+export async function verifyCheckoutPayment(reference: string): Promise<CheckoutVerifyResult> {
+  const res = await api.get<{
+    success?: boolean;
+    pending?: boolean;
+    error?: string;
+    message?: string;
+    data?: {
+      plan?: string;
+      billing_cycle?: string;
+      status?: string;
+      recurring?: boolean;
+      already_verified?: boolean;
+    };
+  }>(`/subscriptions/verify/${encodeURIComponent(reference)}`, undefined, { skipAuthRedirect: true });
+
+  if (res.status === 202 || res.data?.pending) {
+    return {
+      pending: true,
+      message:
+        res.data?.error ||
+        res.data?.message ||
+        "Waiting for bank confirmation. We will activate your plan as soon as Paystack confirms it.",
+    };
+  }
+
+  const data = res.data?.data;
+  if (!res.data?.success || !data) {
+    throw new Error(res.data?.error || "Payment could not be verified. Please contact support@getrevluma.com.");
+  }
+
+  return {
+    pending: false,
+    plan: data.plan || "starter",
+    billing_cycle: data.billing_cycle || "monthly",
+    status: data.status || "active",
+    recurring: data.recurring === true,
+    already_verified: data.already_verified,
+  };
+}
+
+export interface CardUpdateInitializeResult {
+  access_code: string | null;
+  public_key: string | null;
+  reference: string;
+  authorization_url: string | null;
+}
+
+export interface CardUpdateCompleteResult {
+  updated: boolean;
+  already_completed?: boolean;
+  card: CardSummary | null;
+  old_subscription_disabled: boolean;
+  refunded?: boolean;
+}
+
+export async function initializeCardUpdate(): Promise<CardUpdateInitializeResult> {
+  const res = await api.post<Envelope<CardUpdateInitializeResult>>(
+    "/subscriptions/card-update-initialize",
+    {},
+    quiet,
+  );
+  if (!res.data?.data) {
+    throw new Error("Could not initialize card replacement.");
+  }
+  return res.data.data;
+}
+
+export async function completeCardUpdate(reference: string): Promise<CardUpdateCompleteResult> {
+  const res = await api.post<Envelope<CardUpdateCompleteResult>>(
+    "/subscriptions/card-update-complete",
+    { reference },
+    quiet,
+  );
+  if (!res.data?.data) {
+    throw new Error("Could not finish replacing your card.");
+  }
+  return res.data.data;
 }
 
 // ── Billing details (the invoicing identity) ────────────────────────────────

@@ -238,7 +238,7 @@ exports.getPaymentMethods = async (req, res, next) => {
   try {
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
     const rows = await prisma.payment_transactions.findMany({
-      where:   { organization_id: org.id, status: 'success' },
+      where:   { organization_id: org.id, status: { in: ['success', 'card_updated', 'card_update_refunded'] } },
       orderBy: { created_at: 'desc' },
       take:    12,
       select:  { id: true, metadata: true, created_at: true },

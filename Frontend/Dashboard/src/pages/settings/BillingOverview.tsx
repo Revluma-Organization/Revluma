@@ -55,6 +55,7 @@ export const BillingOverview: FC = () => {
         loading={loading}
         failed={Boolean(failed?.card)}
         onRetry={() => void reload()}
+        onUpdated={() => void reload()}
       />
 
       <InvoicesSection

@@ -20,4 +20,8 @@ router.get('/payment-methods', authenticateToken, billingController.getPaymentMe
 router.get('/billing-information', authenticateToken, billingController.getBillingInformation);
 router.put('/billing-information', authenticateToken, billingController.updateBillingInformation);
 
+// Merchant subscription endpoints also reachable under /billing/subscriptions/*
+// to match dashboard API helpers cleanly alongside /subscriptions/*.
+router.use('/subscriptions', require('./subscriptionRoute'));
+
 module.exports = router;

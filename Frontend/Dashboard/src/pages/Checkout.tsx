@@ -1,15 +1,26 @@
-import { FC, useState } from "react";
-import { motion } from "framer-motion";
+import { useCallback, useEffect, useRef, useState, type FC } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { api } from "@/lib/api";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  Loader2,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { PaymentBrandLogo, type PaymentBrand } from "@/components/billing/PaymentBrandLogo";
+import { initializeCheckout, verifyCheckoutPayment } from "@/lib/billing";
+import { openPaystackCheckout } from "@/lib/paystackInline";
+import { settingsUi as ui } from "@/lib/settingsStyles";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
-import { ArrowLeft, Lock, ShieldCheck, CheckCircle2, Loader2, ExternalLink } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
-// Card details are never collected here. "Continue to Paystack" asks the
-// backend for a Paystack checkout (amount decided server-side, always USD)
-// and sends the merchant to Paystack's hosted page to pay.
-// Prices mirror the backend PLANS in subscriptionController.js.
+// Card details are never collected here. Paystack's Inline form opens right
+// inside this page for a server-initialized USD access_code (or redirects to
+// Paystack's hosted URL as a fallback when no public key is configured).
 export const CHECKOUT_PLANS = {
   starter: { name: "Starter", monthly: 19, annualPerMonth: 15 },
   premium: { name: "Premium", monthly: 29, annualPerMonth: 23 },
@@ -26,140 +37,431 @@ export function resolveCheckoutSelection(rawPlan: string | null | undefined, raw
   const cycle: Cycle = rawCycle === "annual" || rawCycle === "yearly" ? "annual" : "monthly";
   const config = CHECKOUT_PLANS[plan];
   const total = cycle === "annual" ? config.annualPerMonth * 12 : config.monthly;
-  return { plan, cycle, name: config.name, perMonth: cycle === "annual" ? config.annualPerMonth : config.monthly, total };
+  return {
+    plan,
+    cycle,
+    name: config.name,
+    perMonth: cycle === "annual" ? config.annualPerMonth : config.monthly,
+    total,
+  };
 }
 
 const usd = (amount: number) => `$${amount.toLocaleString("en-US")}`;
+
+const ACCEPTED_CHECKOUT_BRANDS: PaymentBrand[] = [
+  "visa",
+  "mastercard",
+  "verve",
+  "amex",
+  "applepay",
+  "googlepay",
+];
+
+type CheckoutStage =
+  | { kind: "idle"; notice?: string }
+  | { kind: "opening" }
+  | { kind: "modal_open" }
+  | { kind: "verifying"; reference: string }
+  | { kind: "bank_transfer_pending"; reference: string; message: string; checks: number }
+  | { kind: "succeeded"; plan: string; billingCycle: string; recurring: boolean }
+  | { kind: "error"; message: string; fallbackUrl: string | null };
+
+const MAX_TRANSFER_POLLS = 30;
+const TRANSFER_POLL_MS = 4000;
 
 export const Checkout: FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
+  const checkSession = useAuthStore((state) => state.checkSession);
 
-  // Plan and cycle come from the Subscription page (router state) or the
-  // upgrade modal (?plan=&interval= query string).
   const query = new URLSearchParams(location.search);
   const state = (location.state || {}) as { plan?: string; cycle?: string };
-  const selection = resolveCheckoutSelection(state.plan || query.get("plan"), state.cycle || query.get("interval"));
+  const selection = resolveCheckoutSelection(
+    state.plan || query.get("plan"),
+    state.cycle || query.get("interval"),
+  );
 
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [stage, setStage] = useState<CheckoutStage>({ kind: "idle" });
+  const mountedRef = useRef(true);
+  const pollTimerRef = useRef<number | null>(null);
 
-  const handleContinue = async () => {
-    setIsSubmitting(true);
-    setErrorMsg(null);
+  const clearPollTimer = useCallback(() => {
+    if (pollTimerRef.current !== null) {
+      window.clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearPollTimer();
+    };
+  }, [clearPollTimer]);
+
+  const verifyReference = useCallback(
+    async (reference: string, fallbackUrl: string | null, pollCount = 0) => {
+      clearPollTimer();
+      try {
+        const verified = await verifyCheckoutPayment(reference);
+        if (!mountedRef.current) return;
+
+        if (verified.pending) {
+          const nextChecks = pollCount + 1;
+          setStage({
+            kind: "bank_transfer_pending",
+            reference,
+            message: verified.message,
+            checks: nextChecks,
+          });
+          if (nextChecks < MAX_TRANSFER_POLLS) {
+            pollTimerRef.current = window.setTimeout(() => {
+              void verifyReference(reference, fallbackUrl, nextChecks);
+            }, TRANSFER_POLL_MS);
+          }
+          return;
+        }
+
+        // Refresh user/subscription store so navigating to the dashboard shows
+        // the newly activated plan without requiring a full page reload.
+        await checkSession().catch(() => {});
+        if (!mountedRef.current) return;
+
+        setStage({
+          kind: "succeeded",
+          plan: verified.plan,
+          billingCycle: verified.billing_cycle,
+          recurring: verified.recurring,
+        });
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setStage({
+          kind: "error",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Could not confirm your payment yet. If you were charged, email support@getrevluma.com.",
+          fallbackUrl,
+        });
+      }
+    },
+    [checkSession, clearPollTimer],
+  );
+
+  const handlePay = async () => {
+    clearPollTimer();
+    setStage({ kind: "opening" });
+    let fallbackUrl: string | null = null;
     try {
-      const res = await api.post<{ success: boolean; data?: { authorization_url: string }; error?: string }>(
-        "/subscriptions/initialize",
-        { plan: selection.plan, billing_cycle: selection.cycle, currency: "USD" },
-        { skipAuthRedirect: true },
-      );
-      if (res.data.data?.authorization_url) {
-        window.location.href = res.data.data.authorization_url;
+      const init = await initializeCheckout(selection.plan, selection.cycle);
+      if (!mountedRef.current) return;
+      fallbackUrl = init.authorization_url;
+
+      if (!init.access_code || !init.public_key) {
+        if (init.authorization_url) {
+          window.location.href = init.authorization_url;
+          return;
+        }
+        setStage({
+          kind: "error",
+          message: "Could not start checkout. Please try again.",
+          fallbackUrl: null,
+        });
         return;
       }
-      setErrorMsg(res.data.error || "Could not start checkout. Please try again.");
+
+      setStage({ kind: "modal_open" });
+      await openPaystackCheckout({
+        accessCode: init.access_code,
+        publicKey: init.public_key,
+        reference: init.reference,
+        onLoad: () => {
+          if (mountedRef.current) setStage({ kind: "modal_open" });
+        },
+        onSuccess: (confirmedRef) => {
+          if (!mountedRef.current) return;
+          setStage({ kind: "verifying", reference: confirmedRef });
+          void verifyReference(confirmedRef, fallbackUrl, 0);
+        },
+        onBankTransferConfirmationPending: (pendingRef) => {
+          if (!mountedRef.current) return;
+          setStage({
+            kind: "bank_transfer_pending",
+            reference: pendingRef,
+            message:
+              "Waiting for your bank transfer to clear. We will activate your plan automatically once Paystack confirms it.",
+            checks: 0,
+          });
+          pollTimerRef.current = window.setTimeout(() => {
+            void verifyReference(pendingRef, fallbackUrl, 0);
+          }, TRANSFER_POLL_MS);
+        },
+        onCancel: () => {
+          if (!mountedRef.current) return;
+          setStage({
+            kind: "idle",
+            notice: "Payment cancelled — you weren't charged. You can try again whenever you're ready.",
+          });
+        },
+        onError: ({ loaded, message }) => {
+          if (!mountedRef.current) return;
+          if (!loaded && fallbackUrl) {
+            window.location.href = fallbackUrl;
+            return;
+          }
+          setStage({
+            kind: "error",
+            message: message || "Could not complete payment. Please try again.",
+            fallbackUrl,
+          });
+        },
+      });
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Network error. Check your connection and try again.");
+      if (!mountedRef.current) return;
+      setStage({
+        kind: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Network error. Check your connection and try again.",
+        fallbackUrl,
+      });
     }
-    setIsSubmitting(false);
   };
 
+  const busy =
+    stage.kind === "opening" ||
+    stage.kind === "modal_open" ||
+    stage.kind === "verifying";
+
   return (
-    <div className="min-h-screen w-full bg-slate-50 px-4 py-12 dark:bg-neutral-950 sm:px-6 lg:px-8">
-      <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="mx-auto max-w-xl">
+    <div className="h-full w-full overflow-y-auto bg-workspace px-4 py-10 text-ink sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-xl pb-12">
         <div className="mb-8 flex items-center justify-between">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white"
+            disabled={stage.kind === "verifying"}
+            className={cn(ui.ghostButton, "-ml-2 px-2")}
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back</span>
           </button>
-          <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-            <Lock className="h-4 w-4" />
-            <span className="text-sm font-semibold">Secure checkout</span>
+          <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-success">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+            <span>Secure checkout</span>
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Review your plan</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">You will pay on Paystack&apos;s secure page. Revluma never sees your card details.</p>
+        <h1 className="text-[1.625rem] font-semibold leading-tight tracking-[-0.025em] text-ink">
+          Review and pay
+        </h1>
+        <p className="mt-1 text-[13.5px] leading-5 text-ink-muted">
+          Paystack&apos;s secure payment form opens right here — you won&apos;t leave Revluma, and Revluma never sees your card details.
+        </p>
 
-        <section aria-label="Order summary" className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800 dark:bg-neutral-900/50">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-neutral-400">Plan</p>
-              <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white" data-testid="checkout-plan">
-                Revluma {selection.name}
-              </p>
-              <p className="text-sm text-slate-500 dark:text-neutral-400">
-                {selection.cycle === "annual" ? `${usd(selection.perMonth)}/month, billed yearly` : "Billed monthly"}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-2xl font-bold text-slate-900 dark:text-white" data-testid="checkout-total">
-                {usd(selection.total)}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-neutral-400">USD {selection.cycle === "annual" ? "per year" : "per month"}</p>
-            </div>
-          </div>
-
-          <dl className="mt-6 space-y-3 border-t border-slate-100 pt-5 text-sm dark:border-neutral-800">
-            {user?.email && (
-              <div className="flex justify-between gap-4">
-                <dt className="text-slate-500 dark:text-neutral-400">Account</dt>
-                <dd className="truncate font-medium text-slate-900 dark:text-white">{user.email}</dd>
+        {stage.kind === "succeeded" ? (
+          <section
+            aria-label="Payment confirmed"
+            data-testid="checkout-success"
+            className="mt-6 rounded-2xl border border-success-line bg-panel p-6 shadow-sm"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-soft text-success">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
               </div>
-            )}
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500 dark:text-neutral-400">Currency</dt>
-              <dd className="font-medium text-slate-900 dark:text-white">US dollars (USD)</dd>
+              <div className="min-w-0 flex-1">
+                <span className={ui.badgeSuccess}>Active</span>
+                <h2 className="mt-2 text-[18px] font-semibold text-ink">
+                  Revluma {CHECKOUT_PLANS[stage.plan as PlanId]?.name ?? selection.name} is active
+                </h2>
+                <p className="mt-1 text-[13.5px] leading-5 text-ink-muted">
+                  {stage.recurring
+                    ? `Billed ${stage.billingCycle === "annual" ? "yearly" : "monthly"} in USD. Automatic renewal is active and you can cancel anytime.`
+                    : `Your ${stage.billingCycle === "annual" ? "year" : "month"} is active in USD. One-off payment methods do not auto-renew — we will remind you before your period ends.`}
+                </p>
+              </div>
             </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500 dark:text-neutral-400">Renews</dt>
-              <dd className="font-medium text-slate-900 dark:text-white">{selection.cycle === "annual" ? "Every year" : "Every month"}, cancel anytime</dd>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/overview", { replace: true })}
+                className={ui.primaryButton}
+              >
+                Go to dashboard
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/settings/billing", { replace: true })}
+                className={ui.secondaryButton}
+              >
+                View billing
+              </button>
             </div>
-          </dl>
+          </section>
+        ) : (
+          <>
+            <section
+              aria-label="Order summary"
+              className="mt-6 rounded-2xl border border-line bg-panel p-6"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                    Plan
+                  </p>
+                  <p className="mt-1 text-[18px] font-semibold text-ink" data-testid="checkout-plan">
+                    Revluma {selection.name}
+                  </p>
+                  <p className="text-[13px] text-ink-muted">
+                    {selection.cycle === "annual"
+                      ? `${usd(selection.perMonth)}/month, billed yearly`
+                      : "Billed monthly"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[24px] font-semibold tabular-nums text-ink" data-testid="checkout-total">
+                    {usd(selection.total)}
+                  </p>
+                  <p className="text-[12px] text-ink-muted">
+                    USD {selection.cycle === "annual" ? "per year" : "per month"}
+                  </p>
+                </div>
+              </div>
 
-          <ul className="mt-5 space-y-2 text-sm text-slate-600 dark:text-neutral-300">
-            <li className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Pay by card on Paystack
-            </li>
-            <li className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Your plan is active as soon as payment is confirmed
-            </li>
-          </ul>
-        </section>
+              <dl className="mt-6 space-y-3 border-t border-line pt-5 text-[13.5px]">
+                {user?.email ? (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-ink-muted">Account</dt>
+                    <dd className="truncate font-medium text-ink">{user.email}</dd>
+                  </div>
+                ) : null}
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">Currency</dt>
+                  <dd className="font-medium text-ink">US dollars (USD)</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">Renews</dt>
+                  <dd className="font-medium text-ink">
+                    {selection.cycle === "annual" ? "Every year" : "Every month"}, cancel anytime
+                  </dd>
+                </div>
+              </dl>
 
-        {errorMsg && (
-          <div role="alert" className="mt-5 rounded-lg border border-red-500/20 bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-400">
-            {errorMsg}
-          </div>
+              <div className="mt-5 border-t border-line pt-5">
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                  Accepted payment methods
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {ACCEPTED_CHECKOUT_BRANDS.map((brand) => (
+                    <PaymentBrandLogo key={brand} brand={brand} size="md" labelled />
+                  ))}
+                </div>
+                <p className="mt-2.5 text-[12.5px] leading-5 text-ink-muted">
+                  Cards, Apple Pay, Google Pay, bank, USSD, bank transfer and mobile money are offered where Paystack supports them. Applicable tax and workspace credit are calculated server-side.
+                </p>
+              </div>
+            </section>
+
+            {stage.kind === "idle" && stage.notice ? (
+              <div
+                role="status"
+                className="mt-5 rounded-xl border border-line-strong bg-panel px-4 py-3 text-[13px] text-ink-soft"
+              >
+                {stage.notice}
+              </div>
+            ) : null}
+
+            {stage.kind === "bank_transfer_pending" ? (
+              <div
+                role="status"
+                data-testid="checkout-transfer-pending"
+                className="mt-5 rounded-xl border border-warning-line bg-warning-soft px-4 py-3.5 text-[13px] text-warning"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p className="font-semibold">Awaiting bank transfer confirmation</p>
+                    <p className="leading-5">{stage.message}</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => void verifyReference(stage.reference, null, stage.checks)}
+                        className={ui.secondaryButton}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Check payment status
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate("/dashboard/settings/billing")}
+                        className={ui.ghostButton}
+                      >
+                        Go to billing
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {stage.kind === "error" ? (
+              <div
+                role="alert"
+                className="mt-5 space-y-2.5 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-[13px] text-danger"
+              >
+                <p>{stage.message}</p>
+                {stage.fallbackUrl ? (
+                  <a
+                    href={stage.fallbackUrl}
+                    className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                  >
+                    Open Paystack hosted page instead
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => void handlePay()}
+              disabled={busy || stage.kind === "bank_transfer_pending"}
+              className={cn(ui.primaryButton, "mt-6 h-12 w-full rounded-xl text-[14.5px]")}
+            >
+              {stage.kind === "opening" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Preparing checkout…
+                </>
+              ) : stage.kind === "modal_open" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Complete payment in Paystack…
+                </>
+              ) : stage.kind === "verifying" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Confirming payment…
+                </>
+              ) : (
+                <>
+                  Pay {usd(selection.total)} with Paystack
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </>
+              )}
+            </button>
+
+            <div className="mt-4 flex items-center justify-center gap-2 text-[12.5px] text-ink-muted">
+              <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+              <span>Payments are processed and secured by Paystack (PCI DSS Level 1).</span>
+            </div>
+          </>
         )}
-
-        <Button
-          type="button"
-          onClick={handleContinue}
-          disabled={isSubmitting}
-          className="mt-6 flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 text-base font-bold text-white shadow-xl shadow-sky-600/20 transition-all hover:bg-sky-500 active:scale-[0.99]"
-        >
-          {isSubmitting ? (
-            <>
-              <Loader2 className="h-5 w-5 animate-spin" /> Opening Paystack...
-            </>
-          ) : (
-            <>
-              Continue to Paystack <ExternalLink className="h-4 w-4" />
-            </>
-          )}
-        </Button>
-
-        <div className="mt-4 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-neutral-400">
-          <ShieldCheck className="h-4 w-4 text-emerald-500" />
-          <span>Payments are processed and secured by Paystack.</span>
-        </div>
-      </motion.div>
+      </div>
     </div>
   );
 };
