@@ -20,6 +20,7 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   const isHydrated = useAuthStore((s) => s.isHydrated);
   const sessionUnavailable = useAuthStore((s) => s.sessionUnavailable);
   const loading = useAuthStore((s) => s.loading);
+  const shopifyBootstrapAttempted = useAuthStore((s) => s.shopifyBootstrapAttempted);
   const checkSession = useAuthStore((s) => s.checkSession);
   const exchangeShopifySession = useAuthStore((s) => s.exchangeShopifySession);
   const location = useLocation();
@@ -49,8 +50,17 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   }
 
   const isAuthenticated = Boolean(user && csrfToken);
+  const standaloneShopifyBootstrap =
+    !isAuthenticated &&
+    new URLSearchParams(location.search).get('shopify') === 'connected' &&
+    !shopifyBootstrapAttempted;
 
-  if (!isHydrated || (user && csrfToken && !sessionVerified) || (embeddedShopify && loading && !isAuthenticated)) {
+  if (
+    !isHydrated ||
+    (user && csrfToken && !sessionVerified) ||
+    (embeddedShopify && loading && !isAuthenticated) ||
+    standaloneShopifyBootstrap
+  ) {
     return (
       <div
         className="flex min-h-screen items-center justify-center bg-background"

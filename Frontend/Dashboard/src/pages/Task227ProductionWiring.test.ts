@@ -302,13 +302,13 @@ describe("T227 build, runtime and deployment configuration — 10 scenarios", ()
   it.each([
     "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security", "Content-Security-Policy",
   ])("deploys the %s baseline header", key => expect(baseline.some(header => header.key === key)).toBe(true));
-  it("keeps X-Frame-Options DENY on auth routes while permitting Shopify Admin embedding on /dashboard", () => {
+  it("keeps X-Frame-Options DENY on auth and standalone dashboard routes with frame-ancestors 'self'", () => {
     expect(authHeaders.some(header => header.key === "X-Frame-Options" && header.value === "DENY")).toBe(true);
+    expect(dashboardHeaders.some(header => header.key === "X-Frame-Options" && header.value === "DENY")).toBe(true);
     expect(baseline.some(header => header.key === "X-Frame-Options")).toBe(false);
     const csp = dashboardHeaders.find(header => header.key === "Content-Security-Policy")?.value ?? "";
-    expect(csp).toContain("frame-ancestors");
-    expect(csp).toContain("https://*.myshopify.com");
-    expect(csp).toContain("https://admin.shopify.com");
+    expect(csp).toContain("frame-ancestors 'self'");
+    expect(csp).not.toContain("myshopify.com");
   });
   it("builds the actual Dashboard package", () => expect(vercel.buildCommand).toContain("Frontend/Dashboard"));
   it("publishes the monorepo Frontend output", () => expect(vercel.outputDirectory).toBe("Frontend"));

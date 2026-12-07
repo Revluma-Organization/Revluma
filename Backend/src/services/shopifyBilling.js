@@ -377,6 +377,10 @@ async function createAppSubscription(
     });
   }
 
+  if (graphql === shopifyGraphql) {
+    void ensureBillingWebhookSubscription(store, { graphql }).catch(() => null);
+  }
+
   const chargeId = parseChargeIdFromGid(appSubscription.id);
   const periodEnd = appSubscription.currentPeriodEnd ? new Date(appSubscription.currentPeriodEnd) : null;
 
@@ -778,6 +782,75 @@ async function handleAppSubscriptionWebhook(
   return dedupeResult.result;
 }
 
+const LIST_WEBHOOK_SUBSCRIPTIONS_QUERY = `
+query BillingWebhookSubscriptions {
+  webhookSubscriptions(first: 250) {
+    nodes {
+      id
+      topic
+      uri
+    }
+  }
+}
+`;
+
+const CREATE_BILLING_WEBHOOK_MUTATION = `
+mutation CreateBillingWebhook($topic: WebhookSubscriptionTopic!, $subscription: WebhookSubscriptionInput!) {
+  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $subscription) {
+    webhookSubscription {
+      id
+      topic
+      uri
+    }
+    userErrors {
+      field
+      message
+    }
+  }
+}
+`;
+
+async function ensureBillingWebhookSubscription(store, { graphql = shopifyGraphql, env = process.env } = {}) {
+  const baseUrl = String(env.BACKEND_URL || '').trim().replace(/\/+$/, '');
+  if (!store?.access_token || !/^https:\/\//i.test(baseUrl)) {
+    return { skipped: true, reason: !store?.access_token ? 'missing_token' : 'backend_url_not_https' };
+  }
+  const targetUri = `${baseUrl}/api/v1/webhooks/shopify/app_subscriptions/update`;
+  try {
+    const existingData = await graphql(store, LIST_WEBHOOK_SUBSCRIPTIONS_QUERY, {});
+    const nodes = Array.isArray(existingData?.webhookSubscriptions?.nodes)
+      ? existingData.webhookSubscriptions.nodes
+      : [];
+    const existing = nodes.find((node) => node?.topic === 'APP_SUBSCRIPTIONS_UPDATE');
+    if (existing) {
+      return { ok: true, alreadyRegistered: true, uri: existing.uri || targetUri };
+    }
+    const createdData = await graphql(store, CREATE_BILLING_WEBHOOK_MUTATION, {
+      topic: 'APP_SUBSCRIPTIONS_UPDATE',
+      subscription: { uri: targetUri, format: 'JSON' },
+    });
+    const result = createdData?.webhookSubscriptionCreate;
+    if (result?.userErrors?.length || !result?.webhookSubscription) {
+      logger.warn('shopify_billing_webhook_registration_rejected', {
+        store_id: store.id,
+        errors: (result?.userErrors || []).slice(0, 3),
+      });
+      return { ok: false, reason: 'user_error' };
+    }
+    logger.info('shopify_billing_webhook_registered', {
+      store_id: store.id,
+      uri: result.webhookSubscription.uri || targetUri,
+    });
+    return { ok: true, alreadyRegistered: false, uri: result.webhookSubscription.uri || targetUri };
+  } catch (error) {
+    logger.warn('shopify_billing_webhook_registration_failed', {
+      store_id: store.id,
+      error_type: error?.code || error?.name || 'graphql_error',
+    });
+    return { ok: false, reason: error?.code || error?.name || 'graphql_error' };
+  }
+}
+
 function listBillingPlans(env = process.env) {
   return {
     billing_provider: 'shopify',
@@ -815,5 +888,6 @@ module.exports = {
   syncStoreSubscription,
   cancelAppSubscription,
   handleAppSubscriptionWebhook,
+  ensureBillingWebhookSubscription,
   listBillingPlans,
 };

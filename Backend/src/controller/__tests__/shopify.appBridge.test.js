@@ -88,28 +88,41 @@ test('verifyShopifySessionToken validates HS256 JWT signature, issuer, destinati
   assert.throws(() => verifyShopifySessionToken(wrongSecret), { code: 'SHOPIFY_SESSION_TOKEN_INVALID' });
 });
 
-test('launchShopify verifies HMAC and redirects to embedded /dashboard (or /dashboard/checkout when charge_id is present)', async () => {
+test('launchShopify verifies HMAC and handles standalone checkout, connected dashboard, and immediate OAuth install', async () => {
+  let mockStoreRow = null;
   const dbPath = require.resolve('../../configs/database');
   const prevDb = require.cache[dbPath];
-  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { prisma: {} } };
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prisma: {
+        stores: { findFirst: async () => mockStoreRow },
+      },
+    },
+  };
   const ctrlPath = require.resolve('../shopifyController');
   delete require.cache[ctrlPath];
   const { launchShopify } = require('../shopifyController');
   if (prevDb) require.cache[dbPath] = prevDb; else delete require.cache[dbPath];
 
-  const query = {
-    shop: 'demo-shop.myshopify.com',
-    host: 'YWRtaW4uc2hvcGlmeS5jb20vc3RvcmUvZGVtby1zaG9w',
-    timestamp: '1700000000',
-    charge_id: '123456',
-  };
-  const msg = Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join('&');
-  query.hmac = crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRET).update(msg).digest('hex');
+  function signedQuery(extra = {}) {
+    const query = {
+      shop: 'demo-shop.myshopify.com',
+      timestamp: '1700000000',
+      ...extra,
+    };
+    const msg = Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join('&');
+    query.hmac = crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRET).update(msg).digest('hex');
+    return query;
+  }
 
+  // 1. Billing charge_id routes directly to standalone /dashboard/checkout without embedded=1
   let redirected = null;
   let statusCode = null;
   await launchShopify(
-    { query },
+    { query: signedQuery({ charge_id: '123456' }), headers: {} },
     {
       redirect(url) { redirected = url; return this; },
       status(code) { statusCode = code; return { json() { return this; } }; },
@@ -117,16 +130,56 @@ test('launchShopify verifies HMAC and redirects to embedded /dashboard (or /dash
     (err) => { throw err; },
   );
   assert.equal(statusCode, null);
-  const parsed = new URL(redirected);
-  assert.equal(parsed.pathname, '/dashboard/checkout');
-  assert.equal(parsed.searchParams.get('shop'), 'demo-shop.myshopify.com');
-  assert.equal(parsed.searchParams.get('embedded'), '1');
-  assert.equal(parsed.searchParams.get('charge_id'), '123456');
+  const checkoutParsed = new URL(redirected);
+  assert.equal(checkoutParsed.pathname, '/dashboard/checkout');
+  assert.equal(checkoutParsed.searchParams.get('shop'), 'demo-shop.myshopify.com');
+  assert.equal(checkoutParsed.searchParams.get('embedded'), null);
+  assert.equal(checkoutParsed.searchParams.get('charge_id'), '123456');
 
-  // Bad HMAC returns 401
+  // 2. Fresh or uninstalled store immediately redirects to Shopify OAuth authorize URL
+  const oauthCookies = {};
+  let oauthRedirect = null;
+  await launchShopify(
+    { query: signedQuery(), headers: { host: 'api.example.test' } },
+    {
+      cookie(name, val, opts) { oauthCookies[name] = { val, opts }; },
+      redirect(url) { oauthRedirect = url; return this; },
+      status(code) { statusCode = code; return { json() { return this; } }; },
+    },
+    (err) => { throw err; },
+  );
+  const oauthParsed = new URL(oauthRedirect);
+  assert.equal(oauthParsed.origin, 'https://demo-shop.myshopify.com');
+  assert.equal(oauthParsed.pathname, '/admin/oauth/authorize');
+  assert.equal(oauthCookies.shopify_launch_install.val, '1');
+  assert.equal(oauthCookies.shopify_shop.val, 'demo-shop.myshopify.com');
+  assert.ok(oauthCookies.shopify_state.val);
+
+  // 3. Connected active store opens standalone /dashboard cleanly without embedded=1
+  mockStoreRow = {
+    id: 'store-1',
+    access_token: 'encrypted',
+    status: 'active',
+    integration_state: 'connected',
+  };
+  let connectedRedirect = null;
+  await launchShopify(
+    { query: signedQuery(), headers: {} },
+    {
+      redirect(url) { connectedRedirect = url; return this; },
+      status(code) { statusCode = code; return { json() { return this; } }; },
+    },
+    (err) => { throw err; },
+  );
+  const connectedParsed = new URL(connectedRedirect);
+  assert.equal(connectedParsed.pathname, '/dashboard');
+  assert.equal(connectedParsed.searchParams.get('shop'), 'demo-shop.myshopify.com');
+  assert.equal(connectedParsed.searchParams.get('embedded'), null);
+
+  // 4. Bad HMAC returns 401
   let rejectedStatus = null;
   await launchShopify(
-    { query: { ...query, hmac: 'deadbeef' } },
+    { query: { ...signedQuery(), hmac: 'deadbeef' }, headers: {} },
     {
       redirect() { throw new Error('must not redirect on bad HMAC'); },
       status(code) { rejectedStatus = code; return { json() { return this; } }; },
@@ -275,4 +328,143 @@ test('sessionExchange exchanges id_token and auto-provisions workspace + trial o
   assert.equal(state.subscriptions[0].billing_provider, 'shopify');
   assert.equal(state.subscriptions[0].status, 'trialing');
   assert.equal(state.users[0].email, 'shopify+fresh-apparel@shops.getrevluma.com');
+});
+
+test('shopifyCallback completes standalone launch install by provisioning workspace, setting refresh cookie, and redirecting to /dashboard', async () => {
+  const state = { users: [], organizations: [], memberships: [], subscriptions: [], stores: [], leases: new Set() };
+  const fakePrisma = {
+    stores: {
+      findMany: async () => state.stores,
+      update: async () => ({}),
+    },
+    users: {
+      findUnique: async ({ where }) => state.users.find((u) => u.id === where.id || u.email === where.email) || null,
+      create: async ({ data }) => {
+        const user = { id: 'user-launch-1', ...data };
+        state.users.push(user);
+        return user;
+      },
+    },
+    organizations: {
+      findUnique: async ({ where }) => state.organizations.find((o) => o.id === where.id) || null,
+      create: async ({ data }) => {
+        const org = { id: 'org-launch-1', ...data };
+        state.organizations.push(org);
+        return org;
+      },
+    },
+    organization_members: {
+      findFirst: async () => null,
+      create: async ({ data }) => {
+        state.memberships.push(data);
+        return data;
+      },
+    },
+    subscriptions: {
+      upsert: async ({ create }) => {
+        state.subscriptions.push(create);
+        return create;
+      },
+    },
+    store_profiles: { upsert: async () => ({}) },
+    coordination_leases: {
+      create: async ({ data }) => {
+        if (state.leases.has(data.lease_key)) throw Object.assign(new Error('dup'), { code: 'P2002' });
+        state.leases.add(data.lease_key);
+        return data;
+      },
+      updateMany: async () => ({ count: 0 }),
+      deleteMany: async () => ({ count: 0 }),
+    },
+    authorization_requests: { findMany: async () => [], updateMany: async () => ({ count: 0 }) },
+  };
+
+  const dbPath = require.resolve('../../configs/database');
+  const svcPath = require.resolve('../../services/shopifyService');
+  const secPath = require.resolve('../../services/sessionSecurity');
+  const authPath = require.resolve('../../services/shopifyAuthorization');
+  const whPath = require.resolve('../../services/shopifyWebhookService');
+  const lifePath = require.resolve('../../services/integrationLifecycleStore');
+  const billPath = require.resolve('../../services/shopifyBilling');
+  const gfxPath = require.resolve('../../services/shopifyGraphql');
+
+  let billingWebhookEnsured = false;
+  require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: { prisma: fakePrisma } };
+  require.cache[authPath] = { id: authPath, filename: authPath, loaded: true, exports: { verifyShopifyAuthorization: async () => ({ verified: true, grantedScopes: ['read_orders', 'read_products', 'read_inventory', 'read_checkouts'], verifiedAt: new Date() }) } };
+  require.cache[whPath] = { id: whPath, filename: whPath, loaded: true, exports: { REQUIRED_SUBSCRIPTIONS: require('../../services/shopifyWebhookTopics').REQUIRED_SUBSCRIPTIONS, reconcileShopifyWebhooks: async () => ({ required: 12, created: 0, failures: [] }) } };
+  require.cache[lifePath] = { id: lifePath, filename: lifePath, loaded: true, exports: { recordIntegrationEvent: async () => ({ accepted: true }) } };
+  require.cache[billPath] = { id: billPath, filename: billPath, loaded: true, exports: { ensureBillingWebhookSubscription: async () => { billingWebhookEnsured = true; return { ok: true }; } } };
+  require.cache[gfxPath] = { id: gfxPath, filename: gfxPath, loaded: true, exports: { shopifyGraphql: async () => ({ shop: { name: 'Standalone Shop', plan: { partnerDevelopment: true } } }) } };
+  require.cache[svcPath] = {
+    id: svcPath,
+    filename: svcPath,
+    loaded: true,
+    exports: {
+      exchangeAccessToken: async () => ({ accessToken: 'shpat_standalone', grantedScopes: 'read_orders,read_products,read_inventory,read_checkouts' }),
+      getOrganizationByUser: async () => null,
+      upsertStore: async ({ organizationId, shop }) => {
+        const store = { id: 'store-launch-1', organization_id: organizationId, shop_domain: shop, status: 'active' };
+        state.stores.push(store);
+        return store;
+      },
+      syncShopifyStore: async () => ({}),
+    },
+  };
+  require.cache[secPath] = {
+    id: secPath,
+    filename: secPath,
+    loaded: true,
+    exports: {
+      createSessionSecurity: () => ({
+        startSession: async () => ({ sessionId: 'sess-launch-1', refreshToken: 'a'.repeat(64), refreshMaxAgeMs: 604800000 }),
+      }),
+    },
+  };
+  delete require.cache[require.resolve('../shopifyController')];
+
+  const { shopifyCallback } = require('../shopifyController');
+  const oauthState = 'randomstatehex1234';
+  const query = {
+    code: 'oauth-code-123',
+    shop: 'standalone-shop.myshopify.com',
+    state: oauthState,
+    timestamp: '1700000000',
+  };
+  query.hmac = crypto
+    .createHmac('sha256', process.env.SHOPIFY_API_SECRET)
+    .update(Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join('&'))
+    .digest('hex');
+
+  const cookiesSet = {};
+  const cookiesCleared = [];
+  let redirectUrl = null;
+  await shopifyCallback(
+    {
+      query,
+      headers: { host: 'api.example.test' },
+      cookies: {},
+      signedCookies: {
+        shopify_state: oauthState,
+        shopify_shop: 'standalone-shop.myshopify.com',
+        shopify_launch_install: '1',
+      },
+    },
+    {
+      cookie(name, val, opts) { cookiesSet[name] = { val, opts }; },
+      clearCookie(name) { cookiesCleared.push(name); },
+      redirect(url) { redirectUrl = url; return this; },
+      status() { return { json() { return this; } }; },
+    },
+    (err) => { throw err; },
+  );
+
+  const parsed = new URL(redirectUrl);
+  assert.equal(parsed.pathname, '/dashboard');
+  assert.equal(parsed.searchParams.get('shopify'), 'connected');
+  assert.equal(parsed.searchParams.get('shop'), 'standalone-shop.myshopify.com');
+  assert.equal(cookiesSet.refresh_token.val, 'a'.repeat(64));
+  assert.equal(cookiesSet.refresh_token.opts.path, '/api/v1/auth');
+  assert.ok(cookiesCleared.includes('shopify_launch_install'));
+  assert.equal(billingWebhookEnsured, true);
+  assert.equal(state.subscriptions[0].billing_provider, 'shopify');
 });

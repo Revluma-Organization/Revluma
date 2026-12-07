@@ -55,6 +55,11 @@ interface AuthState {
   isHydrated: boolean;
   sessionVerified: boolean;
   /**
+   * True once a standalone Shopify OAuth callback bootstrap (`?shopify=connected`)
+   * has attempted `/auth/refresh` for this tab lifecycle.
+   */
+  shopifyBootstrapAttempted: boolean;
+  /**
    * The session could not be verified because Revluma was unreachable
    * (offline, timeout, cold start, 5xx). The merchant stays signed in and the
    * check is retried; only a confirmed 401 signs them out.
@@ -101,6 +106,7 @@ interface AuthActions {
   login: (email: string, password: string) => Promise<{ requires2FA: boolean; tempToken?: string } | void>;
   verify2FA: (code: string, tempToken: string, trustDevice: boolean) => Promise<void>;
   exchangeShopifySession: () => Promise<boolean>;
+  restoreCookieSession: () => Promise<boolean>;
   logout: (allSessions?: boolean) => Promise<void>;
   checkSession: (options?: CheckSessionOptions) => Promise<void>;
   selectWorkspace: (organizationId: string) => Promise<void>;
@@ -146,6 +152,7 @@ export const useAuthStore = create<AuthStore>()(
       csrfToken: null,
       isHydrated: false,
       sessionVerified: false,
+      shopifyBootstrapAttempted: false,
       sessionUnavailable: false,
 
       setUser: (user) => set({ user }),
@@ -159,7 +166,7 @@ export const useAuthStore = create<AuthStore>()(
         sessionRequest += 1;
         cancelSessionRetry();
         try { sessionStorage.removeItem('rv-auth'); } catch { /* Storage may be unavailable. */ }
-        set({ sessionVerified: false, sessionUnavailable: false, user: null, csrfToken: null, loading: false, error: null });
+        set({ sessionVerified: false, sessionUnavailable: false, shopifyBootstrapAttempted: true, user: null, csrfToken: null, loading: false, error: null });
       },
       synchroniseSession: () => {
         // The person's own sign-in changing in another tab does not affect a support view.
@@ -343,6 +350,47 @@ export const useAuthStore = create<AuthStore>()(
           return Boolean(get().sessionVerified);
         } catch {
           if (generation === currentSessionGeneration()) set({ loading: false });
+          return false;
+        }
+      },
+
+      restoreCookieSession: async () => {
+        const generation = currentSessionGeneration();
+        set({ loading: true, error: null });
+        try {
+          const response = await fetch(`${getApiBaseUrl()}/auth/refresh`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: '{}',
+          });
+          if (generation !== currentSessionGeneration()) return false;
+          const payload = await response.json().catch(() => null) as {
+            data?: { access_token?: string };
+          } | null;
+          const accessToken = payload?.data?.access_token;
+          if (!response.ok || !accessToken) {
+            set({ loading: false, shopifyBootstrapAttempted: true });
+            return false;
+          }
+          invalidateSession();
+          queryClient.clear();
+          storeRefreshToken();
+          broadcastLogin();
+          set({
+            csrfToken: accessToken,
+            loading: true,
+            error: null,
+          });
+          await get().checkSession();
+          if (generation === currentSessionGeneration()) {
+            set({ shopifyBootstrapAttempted: true });
+          }
+          return Boolean(get().sessionVerified);
+        } catch {
+          if (generation === currentSessionGeneration()) {
+            set({ loading: false, shopifyBootstrapAttempted: true });
+          }
           return false;
         }
       },

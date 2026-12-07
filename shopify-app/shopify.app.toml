@@ -1,4 +1,4 @@
-# Shopify CLI app configuration for Revluma (App Bridge v4 + Shopify Billing + Web Pixel).
+# Shopify CLI app configuration for Revluma (Standalone Web App + Shopify Billing + Web Pixel).
 #
 # WARNING: `shopify app deploy` releases a new app version built from THIS file
 # plus extensions/. Every setting below (scopes, redirect URLs, compliance
@@ -10,13 +10,13 @@
 client_id = "REPLACE_WITH_APP_CLIENT_ID"
 name = "Revluma"
 application_url = "https://api.getrevluma.com/api/v1/shopify/launch"
-embedded = true
+embedded = false
 
 [access_scopes]
 # Active read scopes + write_pixels (unused legacy scopes pruned for 2026 App Review).
 scopes = "read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_products,read_reports,read_returns,read_shipping,read_themes,write_pixels"
-# Shopify managed installation + RFC 8693 token exchange via App Bridge v4.
-use_legacy_install_flow = false
+# Standalone non-embedded Authorization Code OAuth flow.
+use_legacy_install_flow = true
 
 [auth]
 redirect_urls = [
@@ -35,8 +35,12 @@ allowed_sources = [
 api_version = "2026-10"
 
   [[webhooks.subscriptions]]
-  topics = ["app/uninstalled", "app_subscriptions/update"]
-  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify"
+  topics = ["app/uninstalled"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = ["app_subscriptions/update"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/app_subscriptions/update"
 
   [[webhooks.subscriptions]]
   compliance_topics = ["customers/data_request"]

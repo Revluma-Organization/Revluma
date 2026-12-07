@@ -59,6 +59,7 @@ function App() {
 
   useEffect(() => {
     if (automationPreviewPath || !isHydrated) return;
+    const params = new URLSearchParams(location.search);
     const shopifyCtx = readShopifyContext(location.search);
     if (shopifyCtx.embedded) {
       persistShopifyContext(shopifyCtx);
@@ -68,6 +69,10 @@ function App() {
         void useAuthStore.getState().exchangeShopifySession();
         return;
       }
+    }
+    if (!getAccessToken() && params.get('shopify') === 'connected') {
+      void useAuthStore.getState().restoreCookieSession();
+      return;
     }
     // Only hit the network when a token exists — avoids redirect loops for guests.
     if (getAccessToken()) {

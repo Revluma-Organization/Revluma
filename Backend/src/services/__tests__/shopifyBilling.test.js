@@ -17,6 +17,7 @@ const {
   syncStoreSubscription,
   cancelAppSubscription,
   handleAppSubscriptionWebhook,
+  ensureBillingWebhookSubscription,
 } = require('../shopifyBilling');
 
 function createFakeDb() {
@@ -290,4 +291,88 @@ test('compliance and billing webhooks return 200 on valid HMAC with unknown stor
 
   const normalMissing = await callWebhook('orders/create');
   assert.equal(normalMissing.statusCode, 404, 'commerce data topics still return 404 when store does not exist');
+});
+
+test('ensureBillingWebhookSubscription registers APP_SUBSCRIPTIONS_UPDATE via GraphQL when absent and skips when present', async () => {
+  const store = { id: 'store-1', access_token: 'shpat_encrypted' };
+  const calls = [];
+  const created = await ensureBillingWebhookSubscription(store, {
+    env: { BACKEND_URL: 'https://api.example.test' },
+    graphql: async (_s, query, vars) => {
+      calls.push({ query, vars });
+      if (query.includes('webhookSubscriptions')) {
+        return { webhookSubscriptions: { nodes: [] } };
+      }
+      return {
+        webhookSubscriptionCreate: {
+          webhookSubscription: { id: 'gid://shopify/WebhookSubscription/99', topic: vars.topic, uri: vars.subscription.uri },
+          userErrors: [],
+        },
+      };
+    },
+  });
+  assert.equal(created.ok, true);
+  assert.equal(created.alreadyRegistered, false);
+  assert.equal(created.uri, 'https://api.example.test/api/v1/webhooks/shopify/app_subscriptions/update');
+  assert.equal(calls.length, 2);
+
+  const existingCalls = [];
+  const existing = await ensureBillingWebhookSubscription(store, {
+    env: { BACKEND_URL: 'https://api.example.test' },
+    graphql: async (_s, query) => {
+      existingCalls.push(query);
+      return {
+        webhookSubscriptions: {
+          nodes: [{ id: 'gid://shopify/WebhookSubscription/99', topic: 'APP_SUBSCRIPTIONS_UPDATE', uri: 'https://api.example.test/api/v1/webhooks/shopify/app_subscriptions/update' }],
+        },
+      };
+    },
+  });
+  assert.equal(existing.ok, true);
+  assert.equal(existing.alreadyRegistered, true);
+  assert.equal(existingCalls.length, 1);
+});
+
+test('commerceWebhookRoute POST /:provider falls back to x-shopify-topic header when topic is omitted from path', async () => {
+  const dbPath = require.resolve('../../configs/database');
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: { prisma: { stores: { findMany: async () => [] } } },
+  };
+  for (const key of Object.keys(require.cache)) {
+    if (key.includes('commerceWebhook')) delete require.cache[key];
+  }
+  const webhookRouter = require('../../route/commerceWebhookRoute');
+
+  const raw = Buffer.from(JSON.stringify({ shop_id: 1, shop_domain: 'unknown.myshopify.com' }));
+  const sig = crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRET).update(raw).digest('base64');
+
+  let statusCode = null;
+  let body = null;
+  await new Promise((resolve, reject) => {
+    const req = {
+      method: 'POST',
+      url: '/shopify',
+      originalUrl: '/api/v1/webhooks/shopify',
+      body: raw,
+      params: {},
+      headers: {
+        'x-shopify-topic': 'app_subscriptions/update',
+        'x-shopify-shop-domain': 'unknown.myshopify.com',
+        'x-shopify-hmac-sha256': sig,
+      },
+    };
+    const res = {
+      status(code) { statusCode = code; return this; },
+      json(payload) { body = payload; resolve(); return this; },
+    };
+    webhookRouter.handle(req, res, (err) => (err ? reject(err) : resolve()));
+  });
+
+  assert.equal(statusCode, 200);
+  assert.equal(body.success, true);
+  assert.equal(body.acknowledged, true);
+  assert.equal(body.topic, 'app_subscriptions/update');
 });
