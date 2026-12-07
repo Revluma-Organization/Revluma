@@ -64,3 +64,21 @@ and the bank statement).
 ```bash
 python3 -m pytest tools/payout-report -q
 ```
+
+## Invoicing the merchant
+
+`invoice.py` makes a one-page PDF invoice in the same style. Seller details
+(including the bank account) go in `clients/seller.json` and each invoice in
+`clients/<store>/invoice_<number>.json`. Both stay in the git-ignored
+`clients/` folder, so bank details never reach the repo. See the docstring at
+the top of `invoice.py` for the JSON fields. The script refuses to run if the
+IBAN checksum fails.
+
+```bash
+python3 invoice.py --seller clients/seller.json \
+  --invoice clients/<store>/invoice_RV-2026-001.json \
+  --out out/Revluma_Invoice_RV-2026-001.pdf
+```
+
+No VAT is charged (supplier outside the EU, not VAT registered); the invoice
+carries a reverse-charge note so an EU business customer accounts for it.
