@@ -111,7 +111,7 @@ export const InvoiceDetailDialog: FC<InvoiceDetailDialogProps> = ({ invoice, ope
             </Field>
             <Field label="From">
               <span className="block font-medium">Revluma</span>
-              <span className="block text-ink-muted">Payments processed by Paystack</span>
+              <span className="block text-ink-muted">Billed via Shopify App Billing</span>
             </Field>
             <Field label="Date issued">{formatBillingDate(invoice.issued_at) ?? "Not recorded"}</Field>
             <Field label="Billing period">{period ?? "Not recorded"}</Field>

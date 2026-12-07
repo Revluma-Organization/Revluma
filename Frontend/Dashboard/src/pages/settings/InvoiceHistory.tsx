@@ -13,7 +13,7 @@ import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
 
 /**
- * Invoices: every successful Paystack payment for this workspace, newest
+ * Invoices: every Shopify App Billing payment recorded for this workspace, newest
  * first. A row opens the full invoice (also reachable at ?invoice=<id>), the
  * print button produces the PDF, and Export writes a CSV of the list.
  */

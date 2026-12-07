@@ -4,9 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { invoice } from "@/lib/billing.fixtures";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
-const openPaystackCheckoutMock = vi.hoisted(() => vi.fn());
+const navigateTopMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ api: apiMock, ApiError: class extends Error { status: number; body: unknown; constructor(s: number, m: string, b?: unknown) { super(m); this.status = s; this.body = b; } } }));
-vi.mock("@/lib/paystackInline", () => ({ openPaystackCheckout: (...args: unknown[]) => openPaystackCheckoutMock(...args) }));
+vi.mock("@/lib/shopify/appBridge", () => ({
+  navigateTopOrAppBridge: (...args: unknown[]) => navigateTopMock(...args),
+}));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import Subscription from "./Subscription";
@@ -44,7 +46,7 @@ function renderAt(element: React.ReactElement, path = "/") {
 
 beforeEach(() => {
   Object.values(apiMock).forEach((fn) => fn.mockReset());
-  openPaystackCheckoutMock.mockReset();
+  navigateTopMock.mockReset();
 });
 
 describe("Plan tab", () => {
@@ -87,7 +89,12 @@ describe("Plan tab", () => {
     apiMock.post.mockResolvedValue({
       data: {
         success: true,
-        data: { plan: "premium", billing_cycle: "monthly", direction: "upgrade", due_today_minor: 1000, credit_remaining_minor: 0, recurring: true },
+        data: {
+          requires_confirmation: true,
+          confirmation_url: "https://admin.shopify.com/store/demo/charges/999/confirm_recurring",
+          plan: "premium",
+          billing_cycle: "monthly",
+        },
       },
     });
 
@@ -97,116 +104,70 @@ describe("Plan tab", () => {
 
     fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Upgrade to Premium/ }));
 
-    // The click must NOT charge. It opens a quote, because an upgrade takes the
-    // prorated difference off the saved card immediately and the merchant is
-    // entitled to see that number — tax included — before it happens.
+    // The click must NOT change plans immediately. It opens a quote first.
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Upgrade to Premium");
     await waitFor(() => expect(dialog).toHaveTextContent("$10.00"));
-    expect(dialog).toHaveTextContent(/Charged today/i);
+    expect(dialog).toHaveTextContent(/Estimated today/i);
     expect(apiMock.post).not.toHaveBeenCalled();
 
-    // Only now does the charge go through, and through `/plan-change` — never a
-    // checkout page, which the server refuses while a plan is active.
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$10\.00 and switch/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue \(\$10\.00\)/i }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(
       "/billing/subscriptions/plan-change",
-      { plan: "premium", billing_cycle: "monthly" },
+      expect.objectContaining({ plan: "premium", billing_cycle: "monthly" }),
       expect.anything(),
     ));
-    expect(screen.queryByText("checkout page")).not.toBeInTheDocument();
+    expect(navigateTopMock).toHaveBeenCalledWith(
+      "https://admin.shopify.com/store/demo/charges/999/confirm_recurring",
+    );
   });
 });
 
 describe("Payment methods tab", () => {
-  it("shows the accepted brands and an empty state before the first payment", async () => {
-    serve({ "/billing/payment-methods": { default: null, last_payment_at: null } });
+  it("shows Shopify Billing management and accepted brands before any invoice", async () => {
+    serve({
+      "/billing/payment-methods": {
+        provider: "shopify",
+        managed_in_shopify: true,
+        shop_domain: "demo.myshopify.com",
+        manage_url: "https://admin.shopify.com/store/demo/settings/billing",
+        default: null,
+        last_payment_at: null,
+      },
+    });
     renderAt(<PaymentMethods />);
-    expect(await screen.findByTestId("card-empty")).toHaveTextContent("No card on file yet");
-    for (const name of ["Visa", "Mastercard", "Verve", "American Express", "Apple Pay", "Google Pay", "PayPal", "Stripe", "Paystack"]) {
-      expect(screen.getByRole("img", { name })).toBeInTheDocument();
+    expect(await screen.findByTestId("card-empty")).toHaveTextContent("Managed through Shopify Billing");
+    expect(screen.getByRole("button", { name: /Manage billing in Shopify Admin/i })).toBeInTheDocument();
+    for (const name of ["Shopify Billing", "Visa", "Mastercard", "American Express", "Apple Pay", "Google Pay", "PayPal"]) {
+      expect(screen.getAllByRole("img", { name }).length).toBeGreaterThan(0);
     }
   });
 
-  it("shows the real card on file without any card number", async () => {
-    serve({ "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at } });
+  it("shows historical card details alongside Shopify Admin management link", async () => {
+    serve({
+      "/billing/payment-methods": {
+        provider: "shopify",
+        managed_in_shopify: true,
+        manage_url: "https://admin.shopify.com/store/demo/settings/billing",
+        default: card,
+        last_payment_at: card.last_used_at,
+      },
+    });
     renderAt(<PaymentMethods />);
     const panel = await screen.findByTestId("payment-method");
     expect(panel).toHaveTextContent("Visa ending in 4081");
     expect(panel).toHaveTextContent("12/30");
     expect(panel).toHaveTextContent("Test Bank");
-    expect(panel).toHaveTextContent("Default");
+    expect(panel).toHaveTextContent("On file");
+
+    fireEvent.click(screen.getByRole("button", { name: /Update in Shopify Admin/i }));
+    expect(navigateTopMock).toHaveBeenCalledWith("https://admin.shopify.com/store/demo/settings/billing");
   });
 
   it("offers a retry when the request fails", async () => {
     serve({ "/billing/payment-methods": new Error("down") });
     renderAt(<PaymentMethods />);
-    // Typography-agnostic: the copy uses a typographic apostrophe (’).
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t load/i);
-  });
-
-  it("replaces the card in-app via Paystack Inline and refreshes the card on file", async () => {
-    const newCard = { ...card, brand: "mastercard", last4: "9012", exp_month: 4, exp_year: 2031 };
-    let currentCard = card;
-    apiMock.get.mockImplementation(async (url: string) => {
-      if (url === "/billing/payment-methods") return { data: { success: true, data: { default: currentCard, last_payment_at: currentCard.last_used_at } } };
-      throw new Error(`unexpected GET ${url}`);
-    });
-    apiMock.post.mockImplementation(async (url: string) => {
-      if (url === "/subscriptions/card-update-initialize") {
-        return {
-          data: {
-            success: true,
-            data: { access_code: "acc_card_1", public_key: "pk_test_card", reference: "rev_card_1", authorization_url: "https://checkout.paystack.com/rev_card_1" },
-          },
-        };
-      }
-      if (url === "/subscriptions/card-update-complete") {
-        currentCard = newCard;
-        return {
-          data: {
-            success: true,
-            data: { updated: true, card: { brand: "mastercard", last4: "9012", exp_month: 4, exp_year: 2031 }, old_subscription_disabled: true, refunded: true },
-          },
-        };
-      }
-      throw new Error(`unexpected POST ${url}`);
-    });
-    openPaystackCheckoutMock.mockImplementation(async (args: { onLoad?: () => void; onSuccess: (ref: string) => void }) => {
-      args.onLoad?.();
-      args.onSuccess("rev_card_1");
-    });
-
-    renderAt(<PaymentMethods />);
-    expect(await screen.findByText("Visa ending in 4081")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /Replace card/i }));
-
-    expect(await screen.findByTestId("card-update-success")).toHaveTextContent(/Mastercard ending in 9012/);
-    expect(screen.getByTestId("card-update-success")).toHaveTextContent(/\$2 verification charge has been refunded/i);
-    expect(await screen.findByText("Mastercard ending in 9012")).toBeInTheDocument();
-    expect(apiMock.post).toHaveBeenCalledWith("/subscriptions/card-update-initialize", {}, expect.anything());
-    expect(apiMock.post).toHaveBeenCalledWith("/subscriptions/card-update-complete", { reference: "rev_card_1" }, expect.anything());
-  });
-
-  it("handles Paystack popup cancel cleanly when replacing a card", async () => {
-    serve({ "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at } });
-    apiMock.post.mockResolvedValue({
-      data: {
-        success: true,
-        data: { access_code: "acc_card_cancel", public_key: "pk_test_card", reference: "rev_card_cancel", authorization_url: "https://checkout.paystack.com/rev_card_cancel" },
-      },
-    });
-    openPaystackCheckoutMock.mockImplementation(async (args: { onCancel: () => void }) => {
-      args.onCancel();
-    });
-
-    renderAt(<PaymentMethods />);
-    await screen.findByText("Visa ending in 4081");
-    fireEvent.click(screen.getByRole("button", { name: /Replace card/i }));
-
-    expect(await screen.findByRole("status")).toHaveTextContent(/Card replacement cancelled/i);
-    expect(screen.getByText("Visa ending in 4081")).toBeInTheDocument();
   });
 });
 
@@ -288,6 +249,6 @@ describe("Billing overview", () => {
     // Nothing invented: no phantom plan, plan price, or usage numbers.
     expect(screen.queryByText(/Free Plan|Tracked Visitors|API Requests/)).not.toBeInTheDocument();
     expect(screen.getByTestId("invoices-empty")).toHaveTextContent("No invoices yet");
-    expect(screen.getByTestId("card-empty")).toHaveTextContent("No card on file yet");
+    expect(screen.getByTestId("card-empty")).toHaveTextContent("Managed through Shopify Billing");
   });
 });

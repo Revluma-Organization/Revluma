@@ -107,7 +107,7 @@ describe('pre-authentication bootstrap', () => {
     const script = readFileSync('../assets/js/theme.js', 'utf8').trim();
     const html = readFileSync('index.html', 'utf8');
     expect(html).toContain(script);
-    for (const page of ['login', 'signup', 'verifyemail', 'forgottenpassword', 'onboarding', 'choose-plan', 'payment-success']) {
+    for (const page of ['login', 'signup', 'verifyemail', 'forgottenpassword', 'onboarding']) {
       const auth = readFileSync(`../auth/${page}.html`, 'utf8');
       expect(auth.indexOf('theme.js')).toBeLessThan(auth.indexOf('<style'));
       if (auth.includes('cdn.tailwindcss.com')) expect(auth.indexOf('theme.js')).toBeLessThan(auth.indexOf('cdn.tailwindcss.com'));

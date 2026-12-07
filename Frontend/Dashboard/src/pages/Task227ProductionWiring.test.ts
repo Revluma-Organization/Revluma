@@ -297,9 +297,19 @@ describe("T227 build, runtime and deployment configuration — 10 scenarios", ()
     redirects: Array<{ source: string; destination: string; permanent: boolean }>; cleanUrls: boolean;
   };
   const baseline = vercel.headers.find(item => item.source === "/(.*)")?.headers ?? [];
+  const authHeaders = vercel.headers.find(item => item.source === "/auth/:path*")?.headers ?? [];
+  const dashboardHeaders = vercel.headers.find(item => item.source === "/dashboard/:path*")?.headers ?? [];
   it.each([
-    "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security",
+    "X-Content-Type-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security", "Content-Security-Policy",
   ])("deploys the %s baseline header", key => expect(baseline.some(header => header.key === key)).toBe(true));
+  it("keeps X-Frame-Options DENY on auth routes while permitting Shopify Admin embedding on /dashboard", () => {
+    expect(authHeaders.some(header => header.key === "X-Frame-Options" && header.value === "DENY")).toBe(true);
+    expect(baseline.some(header => header.key === "X-Frame-Options")).toBe(false);
+    const csp = dashboardHeaders.find(header => header.key === "Content-Security-Policy")?.value ?? "";
+    expect(csp).toContain("frame-ancestors");
+    expect(csp).toContain("https://*.myshopify.com");
+    expect(csp).toContain("https://admin.shopify.com");
+  });
   it("builds the actual Dashboard package", () => expect(vercel.buildCommand).toContain("Frontend/Dashboard"));
   it("publishes the monorepo Frontend output", () => expect(vercel.outputDirectory).toBe("Frontend"));
   it("has one canonical /login route, a redirect to the static sign-in page", () => {

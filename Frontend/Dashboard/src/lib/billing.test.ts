@@ -92,7 +92,7 @@ describe("billing formatting", () => {
     expect(formatExpiry({ exp_month: null, exp_year: 2029 })).toBeNull();
     expect(describePayment(invoice.payment.card)).toBe("Mastercard •••• 5559");
     expect(describePayment(null, "bank_transfer")).toBe("Bank transfer");
-    expect(describePayment(null, null)).toBe("Paystack");
+    expect(describePayment(null, null)).toBe("Shopify Billing");
   });
 
   it("flags expired and soon-expiring cards", () => {

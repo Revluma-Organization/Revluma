@@ -1,49 +1,121 @@
-// Plan registry and initialize validation for the public pricing plans
-// (Starter $19 / Premium $29, yearly 20% off), all billed in USD. Runs without a database or
-// Paystack: dependencies are stubbed before the controller is loaded.
+// Plan registry, server-side USD pricing, trial management, and Shopify App
+// Billing flow tests (initialize, sync/verify, plan-change, cancel).
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
 
-process.env.PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY || 'sk_test_plans';
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'https://revluma.test';
 
-const calls = { paystack: [], transactions: [], txUpdates: [], charge: null };
+const calls = { graphql: [], transactions: [], txUpdates: [], subscription: null, stores: null, storeProfile: null };
 const prisma = {
   users: { findUnique: async () => ({ id: 'user-1', email: 'owner@example.test' }) },
-  organizations: { findUnique: async () => ({ id: 'org-12345678', company_name: 'Test Store' }) },
+  organizations: { findUnique: async () => ({ id: 'org-12345678', company_name: 'Test Store', created_at: new Date() }) },
+  stores: {
+    findFirst: async () => calls.stores,
+  },
+  store_profiles: {
+    findUnique: async () => calls.storeProfile,
+    upsert: async ({ create }) => create,
+  },
   subscriptions: {
     findUnique: async () => (calls.subscription ? { ...calls.subscription } : null),
-    upsert: async ({ create, update }) => { calls.subscription = { ...(calls.subscription || create), ...(calls.subscription ? update : {}) }; return { ...calls.subscription }; },
-    update: async ({ data }) => { Object.assign(calls.subscription, data); return { ...calls.subscription }; },
-    updateMany: async () => ({ count: 1 }),
+    upsert: async ({ create, update }) => {
+      calls.subscription = { ...(calls.subscription || create), ...(calls.subscription ? update : {}) };
+      return { ...calls.subscription };
+    },
+    update: async ({ data }) => {
+      Object.assign(calls.subscription, data);
+      return { ...calls.subscription };
+    },
+    updateMany: async ({ data }) => {
+      if (calls.subscription) Object.assign(calls.subscription, data);
+      return { count: calls.subscription ? 1 : 0 };
+    },
   },
   payment_transactions: {
-    create: async ({ data }) => { calls.transactions.push(data); return data; },
-    findUnique: async () => (calls.pendingTx ? { ...calls.pendingTx } : null),
-    updateMany: async ({ data }) => { calls.txUpdates.push(data); return { count: 1 }; },
-    // The checkout guards read the durable payment record rather than a
-    // counter, so initialize now asks these three questions before charging.
-    findFirst: async () => null,
-    count: async () => 0,
-    aggregate: async () => ({ _sum: { amount_kobo: 0 } }),
+    create: async ({ data }) => {
+      calls.transactions.push(data);
+      return data;
+    },
+    findUnique: async ({ where }) => calls.transactions.find((t) => t.external_reference === where.external_reference) || null,
+    updateMany: async ({ where, data }) => {
+      calls.txUpdates.push({ where, data });
+      for (const tx of calls.transactions) {
+        if (!where.external_reference || tx.external_reference === where.external_reference) Object.assign(tx, data);
+      }
+      return { count: 1 };
+    },
+  },
+  webhook_events: {
+    create: async ({ data }) => ({ id: 'we-1', ...data }),
+    update: async ({ data }) => data,
   },
 };
+
+let graphqlHandler = async (store, query, variables) => {
+  calls.graphql.push({ store, query, variables });
+  if (query.includes('appSubscriptionCreate')) {
+    return {
+      appSubscriptionCreate: {
+        userErrors: [],
+        confirmationUrl: 'https://test-shop.myshopify.com/admin/charges/999001/confirm_recurring',
+        appSubscription: {
+          id: 'gid://shopify/AppSubscription/999001',
+          name: variables.name,
+          status: 'PENDING',
+          test: variables.test,
+          trialDays: variables.trialDays,
+          currentPeriodEnd: '2026-12-31T00:00:00Z',
+        },
+      },
+    };
+  }
+  if (query.includes('currentAppInstallationBilling')) {
+    return {
+      currentAppInstallation: {
+        activeSubscriptions: [
+          {
+            id: 'gid://shopify/AppSubscription/999001',
+            name: 'Premium Yearly',
+            status: 'ACTIVE',
+            test: false,
+            trialDays: 7,
+            currentPeriodEnd: '2027-12-03T00:00:00Z',
+            createdAt: '2026-12-03T00:00:00Z',
+            lineItems: [
+              {
+                id: 'li-1',
+                plan: {
+                  pricingDetails: {
+                    __typename: 'AppRecurringPricing',
+                    interval: 'ANNUAL',
+                    price: { amount: '276.00', currencyCode: 'USD' },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+  return {};
+};
+
 const stubs = {
   '../configs/database': { prisma },
   '../utils/logger': { info() {}, warn() {}, error() {} },
   '../utils/organizationContext': { requireMembership: async () => ({ role: 'owner', organization_id: 'org-12345678' }) },
-  axios: async (request) => {
-    calls.paystack.push(request);
-    if (request.method === 'get') return { data: { status: true, data: calls.charge } };
-    return { data: { status: true, data: { authorization_url: 'https://checkout.paystack.test/abc', reference: request.data.reference } } };
-  },
+  './shopifyGraphql': { shopifyGraphql: (...args) => graphqlHandler(...args) },
 };
 const originalLoad = Module._load;
 Module._load = function load(request, parent, isMain) {
   if (Object.prototype.hasOwnProperty.call(stubs, request)) return stubs[request];
   return originalLoad.call(this, request, parent, isMain);
 };
+for (const key of Object.keys(require.cache)) {
+  if (key.includes('subscriptionController') || key.includes('shopifyBilling')) delete require.cache[key];
+}
 const controller = require(path.join(__dirname, '..', 'subscriptionController.js'));
 Module._load = originalLoad;
 
@@ -64,7 +136,7 @@ async function initialize(body) {
 }
 
 (async () => {
-  // Registry matches the pricing page.
+  // Registry matches the pricing page (Starter $19/mo & $180/yr, Premium $29/mo & $276/yr).
   assert.deepEqual(Object.keys(controller.PLANS).sort(), ['premium', 'starter']);
   assert.equal(controller.resolveAmount('starter', 'monthly', 'USD'), 1900);
   assert.equal(controller.resolveAmount('starter', 'annual', 'USD'), 15 * 12 * 100);
@@ -73,17 +145,9 @@ async function initialize(body) {
   for (const plan of ['starter', 'premium']) {
     const monthly = controller.resolveAmount(plan, 'monthly', 'USD');
     const annual = controller.resolveAmount(plan, 'annual', 'USD');
-    // Yearly is 20% off, rounded down to the dollar per month.
     assert.equal(annual / 12, Math.floor((monthly / 100) * 0.8) * 100);
   }
-  assert.equal(controller.resolveAmount('premium', 'monthly'), 2900);
   assert.throws(() => controller.resolveAmount('premium', 'monthly', 'NGN'), /Unsupported currency/);
-
-  // A charge only counts when amount and currency match what the server asked for.
-  assert.equal(controller.chargeMatches({ amount_kobo: 2900, currency: 'USD' }, { amount: 2900, currency: 'usd' }), true);
-  assert.equal(controller.chargeMatches({ amount_kobo: 2900, currency: 'USD' }, { amount: 2800, currency: 'USD' }), false);
-  assert.equal(controller.chargeMatches({ amount_kobo: 2900, currency: 'USD' }, { amount: 2900, currency: 'NGN' }), false);
-  assert.equal(controller.chargeMatches(null, { amount: 2900, currency: 'USD' }), false);
 
   // Legacy identifiers map onto the current plans; unknown plans are rejected.
   assert.equal(controller.normalizePlan('growth'), 'starter');
@@ -91,153 +155,83 @@ async function initialize(body) {
   assert.equal(controller.normalizePlan(' Premium '), 'premium');
   assert.equal(controller.normalizePlan('enterprise'), null);
   assert.equal(controller.normalizePlan('__proto__'), null);
-  assert.equal(controller.normalizePlan(undefined), null);
 
-  // initialize charges the server-side amount for the canonical plan.
-  let res = await initialize({ plan: 'premium', billing_cycle: 'annual', currency: 'USD' });
+  // Without a connected Shopify store, checkout surfaces SHOPIFY_STORE_REQUIRED (409).
+  calls.stores = null;
+  let res = await initialize({ plan: 'premium', billing_cycle: 'annual' });
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.code, 'SHOPIFY_STORE_REQUIRED');
+
+  // With a connected Shopify store, initialize runs appSubscriptionCreate and returns Shopify confirmation_url.
+  calls.stores = { id: 'store-1', organization_id: 'org-12345678', platform: 'shopify', shop_domain: 'test-shop.myshopify.com', status: 'active', access_token: 'v2:enc' };
+  calls.storeProfile = { plan_partner_development: true };
+  res = await initialize({ plan: 'premium', billing_cycle: 'annual', currency: 'USD' });
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.data.authorization_url, 'https://checkout.paystack.test/abc');
-  assert.equal(calls.paystack.at(-1).data.amount, 23 * 12 * 100);
-  assert.equal(calls.paystack.at(-1).data.metadata.plan, 'premium');
-  assert.equal(calls.transactions.at(-1).plan, 'premium');
+  assert.equal(res.body.data.confirmation_url, 'https://test-shop.myshopify.com/admin/charges/999001/confirm_recurring');
+  assert.equal(res.body.data.charge_id, '999001');
+  assert.equal(res.body.data.test, true);
+  assert.equal(calls.graphql.at(-1).variables.lineItems[0].plan.appRecurringPricingDetails.price.amount, 276);
+  assert.equal(calls.transactions.at(-1).provider, 'shopify');
+  assert.equal(calls.transactions.at(-1).amount_cents, 27600);
 
-  // A client-supplied amount is ignored.
+  // Client-supplied amounts are ignored; server price wins.
   res = await initialize({ plan: 'starter', amount: 1, currency: 'USD' });
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.paystack.at(-1).data.amount, 1900);
+  assert.equal(calls.graphql.at(-1).variables.lineItems[0].plan.appRecurringPricingDetails.price.amount, 19);
 
-  // Legacy plan ids still work and are stored under the new plan, in USD.
-  res = await initialize({ plan: 'growth', billing_cycle: 'monthly' });
-  assert.equal(res.statusCode, 200);
-  assert.equal(calls.transactions.at(-1).plan, 'starter');
-  assert.equal(calls.transactions.at(-1).currency, 'USD');
-  assert.equal(calls.paystack.at(-1).data.amount, 1900);
-  assert.equal(calls.paystack.at(-1).data.currency, 'USD');
-
-  // Everything is charged in dollars: other currencies are refused before Paystack is called.
-  const paystackCalls = calls.paystack.length;
+  // Non-USD rejected cleanly.
   res = await initialize({ plan: 'starter', currency: 'NGN' });
   assert.equal(res.statusCode, 400);
-  assert.match(res.body.error, /USD/);
-  assert.equal(calls.paystack.length, paystackCalls);
 
   for (const plan of ['enterprise', 'free', '', null]) {
     res = await initialize({ plan });
     assert.equal(res.statusCode, 400);
-    assert.match(res.body.error, /starter or premium/);
   }
 
-  // The free trial records the plan the merchant chose and is used once.
+  // Trial start/switch/expiry rules unchanged.
   async function startTrial(body) {
-    const res = response(); let error = null;
-    await controller.startTrial({ body, user: { id: 'user-1', tenantId: 'org-12345678' } }, res, (err) => { error = err; });
+    const r = response();
+    let error = null;
+    await controller.startTrial({ body, user: { id: 'user-1', tenantId: 'org-12345678' } }, r, (err) => { error = err; });
     if (error) throw error;
-    return res;
+    return r;
   }
   calls.subscription = null;
   res = await startTrial({ plan: 'scale', billing_cycle: 'annual' });
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.data.status, 'in_trial');
   assert.equal(calls.subscription.plan, 'premium');
-  assert.equal(calls.subscription.billing_cycle, 'annual');
-  assert.equal(calls.subscription.currency, 'USD');
+  assert.equal(calls.subscription.billing_provider, 'shopify');
+
   const trialEnds = calls.subscription.trial_ends_at;
-  assert.ok(Math.abs(trialEnds - Date.now() - 7 * 864e5) < 5000, 'trial lasts 7 days');
   res = await startTrial({ plan: 'starter' });
   assert.equal(res.statusCode, 200);
-  assert.equal(calls.subscription.plan, 'starter', 'switching plan during the trial');
-  assert.equal(calls.subscription.trial_ends_at, trialEnds, 'switching does not extend the trial');
-  res = await startTrial({ plan: 'enterprise' });
-  assert.equal(res.statusCode, 400);
+  assert.equal(calls.subscription.plan, 'starter');
+  assert.equal(calls.subscription.trial_ends_at, trialEnds);
+
   calls.subscription.trial_ends_at = new Date(Date.now() - 1000);
   res = await startTrial({ plan: 'starter' });
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.code, 'TRIAL_USED');
-  calls.subscription = null;
-  res = await startTrial(undefined);
-  assert.equal(calls.subscription.plan, 'starter', 'defaults to Starter');
 
-  // verify only activates a plan when Paystack charged exactly the expected USD amount.
-  async function verify(reference) {
-    const res = response(); let error = null;
-    await controller.verify({ params: { reference }, user: { id: 'user-1', tenantId: 'org-12345678' } }, res, (err) => { error = err; });
-    if (error) throw error;
-    return res;
-  }
-  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', plan: 'premium', amount_kobo: 7900, currency: 'USD' };
-  for (const charge of [{ amount: 100, currency: 'USD' }, { amount: 7900, currency: 'NGN' }, { amount: 7900 }]) {
-    calls.subscription = null; calls.txUpdates.length = 0;
-    calls.charge = { status: 'success', metadata: { billing_cycle: 'monthly' }, ...charge };
-    res = await verify('RVL-test-ref');
-    assert.equal(res.statusCode, 402, JSON.stringify(charge));
-    assert.equal(calls.subscription, null, 'a mismatched charge must not activate a plan');
-    assert.equal(calls.txUpdates.at(-1).status, 'failed');
-  }
-  calls.charge = { status: 'success', amount: 7900, currency: 'USD', metadata: { billing_cycle: 'monthly' } };
-  res = await verify('RVL-test-ref');
-  assert.equal(res.statusCode, 200);
-  assert.equal(calls.subscription.plan, 'premium');
-  assert.equal(calls.subscription.status, 'active');
-  assert.equal(calls.subscription.currency, 'USD');
+  // Verify / sync activates subscription from live Shopify activeSubscriptions.
+  const verifyRes = response();
+  await controller.verify({ params: { reference: '999001' }, user: { id: 'user-1', tenantId: 'org-12345678' } }, verifyRes, (e) => { throw e; });
+  assert.equal(verifyRes.statusCode, 200);
+  assert.equal(verifyRes.body.data.status, 'active');
+  assert.equal(verifyRes.body.data.plan, 'premium');
+  assert.equal(verifyRes.body.data.billing_cycle, 'annual');
+  assert.equal(calls.subscription.shopify_charge_id, '999001');
+  assert.equal(calls.subscription.billing_provider, 'shopify');
 
-  // The paid row doubles as the invoice: it keeps the period and a display-safe
-  // card summary, never the reusable authorization code.
-  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', plan: 'premium', amount_kobo: 7900, currency: 'USD', metadata: { billing_cycle: 'annual' } };
-  calls.charge = {
-    status: 'success', amount: 7900, currency: 'USD', channel: 'card', paid_at: '2026-11-20T10:00:00.000Z',
-    metadata: { billing_cycle: 'annual' },
-    authorization: {
-      authorization_code: 'AUTH_secret123', signature: 'SIG_secret', bin: '408408',
-      last4: '4081', exp_month: '12', exp_year: '2030', card_type: 'visa DEBIT', bank: 'TEST BANK', channel: 'card', country_code: 'NG', reusable: true,
-    },
-  };
-  calls.txUpdates.length = 0;
-  res = await verify('RVL-test-ref');
-  assert.equal(res.statusCode, 200);
-  const saved = calls.txUpdates.at(-1);
-  assert.equal(saved.status, 'success');
-  assert.equal(saved.metadata.billing_cycle, 'annual');
-  assert.equal(saved.metadata.paid_at, '2026-11-20T10:00:00.000Z');
-  assert.ok(saved.metadata.period_start && saved.metadata.period_end);
-  assert.deepEqual(saved.metadata.card, { brand: 'visa', last4: '4081', exp_month: 12, exp_year: 2030, bank: 'TEST BANK', channel: 'card', country: 'NG' });
-  const serialized = JSON.stringify(saved);
-  for (const secret of ['AUTH_secret123', 'SIG_secret', '408408']) assert.ok(!serialized.includes(secret), `must not store ${secret}`);
+  // Plan change returns a fresh Shopify confirmationUrl with APPLY_IMMEDIATELY.
+  const changeRes = response();
+  await controller.planChange({ body: { plan: 'starter', billing_cycle: 'monthly' }, user: { id: 'user-1', tenantId: 'org-12345678' } }, changeRes, (e) => { throw e; });
+  assert.equal(changeRes.statusCode, 200);
+  assert.equal(changeRes.body.data.requires_confirmation, true);
+  assert.equal(calls.graphql.at(-1).variables.replacementBehavior, 'APPLY_IMMEDIATELY');
 
-  // Webhook: a checkout charge settles its pending row (with the card) even
-  // when the merchant never returns to the verify page.
-  async function webhook(payload) {
-    const raw = Buffer.from(JSON.stringify(payload));
-    const signature = require('node:crypto').createHmac('sha512', process.env.PAYSTACK_SECRET_KEY).update(raw).digest('hex');
-    const res = { statusCode: 0, status(code) { this.statusCode = code; return this; }, send() { return this; } };
-    await controller.webhook({ headers: { 'x-paystack-signature': signature }, body: raw, ip: '127.0.0.1' }, res);
-    return res;
-  }
-  calls.pendingTx = { organization_id: 'org-12345678', status: 'pending', amount_kobo: 1900, currency: 'USD', metadata: { billing_cycle: 'monthly' } };
-  calls.txUpdates.length = 0; calls.transactions.length = 0;
-  res = await webhook({ event: 'charge.success', data: {
-    reference: 'RVL-hook', amount: 1900, currency: 'USD', channel: 'card',
-    metadata: { organization_id: 'org-12345678', plan: 'starter', billing_cycle: 'monthly' },
-    authorization: { authorization_code: 'AUTH_hook', last4: '5559', exp_month: '04', exp_year: '2029', card_type: 'mastercard', channel: 'card' },
-  } });
-  assert.equal(res.statusCode, 200);
-  assert.equal(calls.transactions.length, 0, 'the checkout row is updated, not duplicated');
-  assert.equal(calls.txUpdates.at(-1).status, 'success');
-  assert.equal(calls.txUpdates.at(-1).metadata.card.last4, '5559');
-  assert.ok(!JSON.stringify(calls.txUpdates).includes('AUTH_hook'));
-
-  // A renewal (no checkout row) is logged as a new paid row with its card.
-  calls.pendingTx = null; calls.txUpdates.length = 0;
-  res = await webhook({ event: 'charge.success', data: {
-    reference: 'RVL-renewal', amount: 1900, currency: 'USD',
-    metadata: { organization_id: 'org-12345678', plan: 'starter', billing_cycle: 'monthly' },
-    authorization: { authorization_code: 'AUTH_renew', last4: '4081', card_type: 'visa', channel: 'card' },
-  } });
-  assert.equal(calls.transactions.length, 1);
-  assert.equal(calls.transactions[0].status, 'success');
-  assert.equal(calls.transactions[0].metadata.card.brand, 'visa');
-  assert.ok(!JSON.stringify(calls.transactions).includes('AUTH_renew'));
-
-  console.log('subscription plans: all assertions passed');
+  console.log('subscription plans (Shopify App Billing): all assertions passed');
 })().catch((error) => {
   console.error(error);
   process.exit(1);

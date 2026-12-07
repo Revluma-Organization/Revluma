@@ -6,11 +6,11 @@ import { snapshotFromSubscription } from "@/lib/subscriptionState";
 /**
  * Billing model for the dashboard.
  *
- * Plans mirror the public pricing page (Landing `PRICING`) and the backend
- * registry (subscriptionController `PLANS`): Starter $19, Premium $29, yearly
- * 20% off, Enterprise sold by the team. Invoices and the card on file come
- * from real Paystack payments (`/billing/invoices`, `/billing/payment-methods`).
- * Revluma never sees card numbers: only brand, last 4 and expiry.
+ * Plans mirror the public pricing page and the backend registry
+ * (`shopifyBilling.js` `PLANS`): Starter $19, Premium $29, yearly 20% off,
+ * Enterprise sold by the team. All paid subscriptions, trials, upgrades, and
+ * invoices flow through Shopify App Billing (`/billing/subscription`,
+ * `/billing/invoices`, `/billing/payment-methods`, `/subscriptions/initialize`).
  */
 
 export type BillingCycle = "monthly" | "yearly";
@@ -118,6 +118,10 @@ export interface CardOnFile extends CardSummary {
 }
 
 export interface PaymentMethodsResponse {
+  provider?: "shopify";
+  managed_in_shopify?: boolean;
+  shop_domain?: string | null;
+  manage_url?: string | null;
   default: CardOnFile | null;
   last_payment_at: string | null;
 }
@@ -158,6 +162,10 @@ export interface SubscriptionSummary {
   trial_ends_at?: string | null;
   cancelled_at?: string | null;
   created_at?: string | null;
+  billing_provider?: "shopify" | string;
+  manage_url?: string | null;
+  shopify_shop_domain?: string | null;
+  test?: boolean;
   /** Computed server-side by `resolveSubscriptionState`; absent on older builds. */
   read_only?: boolean;
   days_remaining?: number | null;
@@ -391,6 +399,7 @@ export function brandLabel(brand: string | null | undefined): string {
 
 export function channelLabel(channel: string | null | undefined): string | null {
   const labels: Record<string, string> = {
+    shopify_billing: "Shopify Billing",
     card: "Card",
     bank: "Bank account",
     bank_transfer: "Bank transfer",
@@ -409,10 +418,10 @@ export function formatExpiry(card: Pick<CardSummary, "exp_month" | "exp_year">):
   return `${String(card.exp_month).padStart(2, "0")}/${String(card.exp_year).slice(-2)}`;
 }
 
-/** Short description for a payment: "Visa •••• 4081", "Bank transfer", ... */
+/** Short description for a payment: "Visa •••• 4081", "Shopify Billing", ... */
 export function describePayment(card: CardSummary | null | undefined, channel?: string | null): string {
   if (card?.last4) return `${brandLabel(card.brand)} •••• ${card.last4}`;
-  return channelLabel(card?.channel ?? channel) ?? "Paystack";
+  return channelLabel(card?.channel ?? channel) ?? "Shopify Billing";
 }
 
 /** Expired, expiring within 60 days, or fine. */
@@ -502,7 +511,7 @@ td{padding:14px 0;border-bottom:1px solid #f0f0f3;vertical-align:top}.num{text-a
 <div style="text-align:right"><h1>Invoice</h1><div class="muted">${escapeHtml(invoice.number)}</div><span class="badge ${invoice.status}">${status}</span></div></div>
 <div class="grid">
 <div><div class="label">Billed to</div><div><strong>${escapeHtml(invoice.bill_to.name ?? "Your workspace")}</strong></div><div class="muted">${escapeHtml(invoice.bill_to.email ?? "")}</div></div>
-<div><div class="label">From</div><div><strong>Revluma</strong></div><div class="muted">Payments processed by Paystack</div></div>
+<div><div class="label">From</div><div><strong>Revluma</strong></div><div class="muted">Billed via Shopify App Billing</div></div>
 <div><div class="label">Date issued</div><div>${escapeHtml(formatBillingDate(invoice.issued_at) ?? "-")}</div></div>
 <div><div class="label">Date paid</div><div>${escapeHtml(formatBillingDate(invoice.paid_at) ?? "-")}</div></div>
 <div><div class="label">Payment method</div><div>${escapeHtml(describePayment(invoice.payment.card, invoice.payment.channel))}</div></div>
@@ -540,14 +549,21 @@ export function printInvoice(invoice: Invoice): boolean {
 // 409 while a plan is active — so an upgrade had nowhere to go.
 
 export interface PlanChangeResult {
+  requires_confirmation?: boolean;
+  mode?: "graphql" | "managed_pricing";
+  confirmation_url?: string | null;
+  authorization_url?: string | null;
+  reference?: string;
+  subscription_gid?: string | null;
   plan: string;
   billing_cycle: string;
-  direction: "upgrade" | "downgrade" | "same";
-  due_today_minor: number;
-  credit_remaining_minor: number;
-  period_end: string | null;
-  recurring: boolean;
-  old_subscription_disabled: boolean;
+  shop_domain?: string;
+  test?: boolean;
+  direction?: "upgrade" | "downgrade" | "same";
+  due_today_minor?: number;
+  credit_remaining_minor?: number;
+  period_end?: string | null;
+  recurring?: boolean;
 }
 
 export class PlanChangePaymentRequired extends Error {
@@ -556,22 +572,30 @@ export class PlanChangePaymentRequired extends Error {
     readonly dueTodayMinor: number | null,
     readonly reference: string | null,
   ) {
-    super("Payment required to change plan");
+    super("Confirmation required in Shopify Admin to change plan");
     this.name = "PlanChangePaymentRequired";
   }
 }
 
 /**
- * Change plan.
+ * Change plan through Shopify App Billing.
  *
- * Resolves on success. Throws `PlanChangePaymentRequired` when Paystack wants the
- * merchant in a browser (3-D Secure on a repeat charge), carrying the URL — the
- * caller redirects rather than showing an error, because nothing has failed.
+ * Shopify requires merchant approval via a `confirmation_url` whenever the
+ * recurring AppSubscription changes. If the server returns `confirmation_url`
+ * (or `PAYMENT_REQUIRED`), the caller sends the merchant to Shopify Admin.
  */
-export async function changePlan(plan: PlanId, cycle: BillingCycle): Promise<PlanChangeResult> {
+export async function changePlan(
+  plan: PlanId,
+  cycle: BillingCycle,
+  returnUrl?: string,
+): Promise<PlanChangeResult> {
   const res = await api.post<Envelope<PlanChangeResult> & { data?: PlanChangeResult }>(
     "/billing/subscriptions/plan-change",
-    { plan, billing_cycle: toBackendCycle(cycle) },
+    {
+      plan,
+      billing_cycle: toBackendCycle(cycle),
+      ...(returnUrl ? { return_url: returnUrl } : {}),
+    },
     quiet,
   );
   const payload = res.data as unknown as {
@@ -593,14 +617,10 @@ export async function changePlan(plan: PlanId, cycle: BillingCycle): Promise<Pla
 }
 
 /**
- * Turn off auto-renewal.
- *
- * Returns whether Paystack actually stopped the debits. `needsAttention` means
- * the local record says cancelled but the card may still be chargeable — worth
- * telling the merchant, because the alternative is a charge they did not expect.
+ * Turn off auto-renewal via Shopify App Billing.
  */
-export async function cancelPlan(): Promise<{ periodEnd: string | null; paystackDisabled: boolean; needsAttention: boolean }> {
-  const res = await api.post<{ success?: boolean; data?: { period_end?: string | null; paystack_disabled?: boolean; needs_attention?: boolean } }>(
+export async function cancelPlan(): Promise<{ periodEnd: string | null; shopifyCancelled: boolean; needsAttention: boolean }> {
+  const res = await api.post<{ success?: boolean; data?: { period_end?: string | null; shopify_cancelled?: boolean; needs_attention?: boolean } }>(
     "/billing/subscriptions/cancel",
     {},
     quiet,
@@ -608,51 +628,48 @@ export async function cancelPlan(): Promise<{ periodEnd: string | null; paystack
   const data = res.data?.data;
   return {
     periodEnd: data?.period_end ?? null,
-    paystackDisabled: data?.paystack_disabled === true,
+    shopifyCancelled: data?.shopify_cancelled === true,
     needsAttention: data?.needs_attention === true,
   };
 }
 
-/**
- * Retry a failed payment.
- *
- * Paystack does not retry a failed subscription charge — it waits a month — so
- * this button is the retry. Returns the URL when the bank wants the merchant to
- * confirm before the charge completes.
- */
-export async function retryFailedPayment(): Promise<{ paid: boolean; authorizationUrl?: string | null; periodEnd?: string | null }> {
-  const res = await api.post<{ success?: boolean; code?: string; data?: { authorization_url?: string | null; period_end?: string | null }; reason?: string }>(
-    "/billing/subscriptions/retry-payment",
-    {},
-    quiet,
-  );
-  const payload = res.data;
-  if (payload?.code === "PAYMENT_REQUIRED") {
-    return { paid: false, authorizationUrl: payload.data?.authorization_url ?? null };
-  }
-  if (!payload?.success) throw new Error(payload?.reason || "The payment could not be completed.");
-  return { paid: true, periodEnd: payload.data?.period_end ?? null };
+export interface SyncBillingResult {
+  synced: boolean;
+  active?: boolean;
+  status?: string;
+  plan?: string;
+  billing_cycle?: string;
+  period_end?: string | null;
+  shop_domain?: string | null;
+  test?: boolean;
 }
 
-/** The hosted page where a live subscription's card can actually be replaced. */
-export async function fetchCardUpdateLink(): Promise<string | null> {
-  try {
-    const res = await api.get<Envelope<{ url: string }>>("/subscriptions/card-update-link", undefined, quiet);
-    return res.data?.data?.url ?? null;
-  } catch {
-    // No recurring subscription, or Paystack is down. The caller falls back to
-    // support; an error toast here would be noise on a page they can still use.
-    return null;
-  }
+export async function syncShopifyBilling(params?: {
+  chargeId?: string | null;
+  reference?: string | null;
+}): Promise<SyncBillingResult> {
+  const res = await api.post<Envelope<SyncBillingResult>>(
+    "/billing/subscriptions/sync",
+    {
+      ...(params?.chargeId ? { charge_id: params.chargeId } : {}),
+      ...(params?.reference ? { reference: params.reference } : {}),
+    },
+    quiet,
+  );
+  return res.data?.data ?? { synced: false };
 }
 
 export interface CheckoutInitializeResult {
+  mode?: "graphql" | "managed_pricing";
+  confirmation_url: string | null;
   authorization_url: string | null;
-  access_code: string | null;
-  public_key: string | null;
   reference: string;
+  subscription_gid?: string | null;
+  charge_id?: string | null;
   plan: string;
   billing_cycle: string;
+  shop_domain?: string;
+  test?: boolean;
 }
 
 export type CheckoutVerifyResult =
@@ -672,14 +689,20 @@ export type CheckoutVerifyResult =
 export async function initializeCheckout(
   plan: "starter" | "premium",
   billingCycle: "monthly" | "annual",
+  returnUrl?: string,
 ): Promise<CheckoutInitializeResult> {
   const res = await api.post<{ success?: boolean; data?: CheckoutInitializeResult; error?: string }>(
     "/subscriptions/initialize",
-    { plan, billing_cycle: billingCycle, currency: "USD" },
+    {
+      plan,
+      billing_cycle: billingCycle,
+      currency: "USD",
+      ...(returnUrl ? { return_url: returnUrl } : {}),
+    },
     { skipAuthRedirect: true },
   );
   if (!res.data?.data) {
-    throw new Error(res.data?.error || "Could not start checkout. Please try again.");
+    throw new Error(res.data?.error || "Could not start Shopify checkout. Please try again.");
   }
   return res.data.data;
 }
@@ -705,13 +728,13 @@ export async function verifyCheckoutPayment(reference: string): Promise<Checkout
       message:
         res.data?.error ||
         res.data?.message ||
-        "Waiting for bank confirmation. We will activate your plan as soon as Paystack confirms it.",
+        "Waiting for Shopify to confirm your subscription.",
     };
   }
 
   const data = res.data?.data;
   if (!res.data?.success || !data) {
-    throw new Error(res.data?.error || "Payment could not be verified. Please contact support@getrevluma.com.");
+    throw new Error(res.data?.error || "Shopify subscription could not be verified yet. Please try again.");
   }
 
   return {
@@ -719,48 +742,9 @@ export async function verifyCheckoutPayment(reference: string): Promise<Checkout
     plan: data.plan || "starter",
     billing_cycle: data.billing_cycle || "monthly",
     status: data.status || "active",
-    recurring: data.recurring === true,
+    recurring: data.recurring !== false,
     already_verified: data.already_verified,
   };
-}
-
-export interface CardUpdateInitializeResult {
-  access_code: string | null;
-  public_key: string | null;
-  reference: string;
-  authorization_url: string | null;
-}
-
-export interface CardUpdateCompleteResult {
-  updated: boolean;
-  already_completed?: boolean;
-  card: CardSummary | null;
-  old_subscription_disabled: boolean;
-  refunded?: boolean;
-}
-
-export async function initializeCardUpdate(): Promise<CardUpdateInitializeResult> {
-  const res = await api.post<Envelope<CardUpdateInitializeResult>>(
-    "/subscriptions/card-update-initialize",
-    {},
-    quiet,
-  );
-  if (!res.data?.data) {
-    throw new Error("Could not initialize card replacement.");
-  }
-  return res.data.data;
-}
-
-export async function completeCardUpdate(reference: string): Promise<CardUpdateCompleteResult> {
-  const res = await api.post<Envelope<CardUpdateCompleteResult>>(
-    "/subscriptions/card-update-complete",
-    { reference },
-    quiet,
-  );
-  if (!res.data?.data) {
-    throw new Error("Could not finish replacing your card.");
-  }
-  return res.data.data;
 }
 
 // ── Billing details (the invoicing identity) ────────────────────────────────
@@ -803,16 +787,12 @@ export async function saveBillingInformation(profile: BillingProfile): Promise<B
 
 /**
  * Everything the Billing surface needs, fetched once.
- *
- * The four tabs used to fetch independently — Overview pulled subscription, card
- * and invoices; Plan pulled the subscription again; Payment methods pulled the
- * card again — so opening Billing issued up to six requests for three facts and
- * each tab could show a different snapshot. One loader, one truth, and a single
- * retry that fixes all of them.
  */
 export interface BillingSnapshot {
   subscription: SubscriptionSummary | null;
   card: CardOnFile | null;
+  manageUrl: string | null;
+  shopDomain: string | null;
   invoices: Invoice[];
   /** Per-source failure, so one dead endpoint does not blank the whole page. */
   failed: { subscription: boolean; card: boolean; invoices: boolean };
@@ -827,6 +807,18 @@ export async function fetchBillingSnapshot(): Promise<BillingSnapshot> {
   return {
     subscription: sub.status === "fulfilled" ? sub.value : null,
     card: methods.status === "fulfilled" ? methods.value.default : null,
+    manageUrl:
+      methods.status === "fulfilled"
+        ? methods.value.manage_url ?? (sub.status === "fulfilled" ? sub.value?.manage_url ?? null : null)
+        : sub.status === "fulfilled"
+          ? sub.value?.manage_url ?? null
+          : null,
+    shopDomain:
+      methods.status === "fulfilled"
+        ? methods.value.shop_domain ?? (sub.status === "fulfilled" ? sub.value?.shopify_shop_domain ?? null : null)
+        : sub.status === "fulfilled"
+          ? sub.value?.shopify_shop_domain ?? null
+          : null,
     invoices: invoices.status === "fulfilled" ? invoices.value : [],
     failed: {
       subscription: sub.status === "rejected",

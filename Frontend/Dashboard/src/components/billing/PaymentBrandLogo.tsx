@@ -10,9 +10,9 @@ export { PAYMENT_BRAND_LABELS, type PaymentBrand } from "./paymentBrands";
  * Brand colours are the official ones and are intentionally fixed (marks keep
  * their identity in both themes, on a white acceptance tile, the way checkout
  * pages show them). Visa, American Express, Apple Pay, Google Pay, PayPal and
- * Stripe paths come from Simple Icons v16 (CC0); Mastercard, Verve and Paystack
- * are drawn from their published geometry. Marks are used only to show which
- * methods are accepted, which the brand guidelines allow.
+ * Stripe paths come from Simple Icons v16 (CC0); Mastercard, Verve and Shopify
+ * marks are drawn from their published geometry. Marks are used only to show
+ * accepted methods.
  */
 
 const PATHS = {
@@ -64,13 +64,12 @@ function Mark({ brand }: { brand: PaymentBrand }) {
           <svg x="5" y="4" width="14" height="16" viewBox={PATHS.stripe.viewBox}><path fill="#fff" d={PATHS.stripe.d} /></svg>
         </svg>
       );
-    case "paystack":
+    case "shopify":
       return (
-        <svg viewBox="0 0 22 22" className="h-[58%] w-auto" aria-hidden="true">
-          <rect x="1" y="1.5" width="20" height="3.4" rx="1.1" fill="#00C3F7" />
-          <rect x="1" y="6.6" width="20" height="3.4" rx="1.1" fill="#00C3F7" />
-          <rect x="1" y="11.7" width="20" height="3.4" rx="1.1" fill="#011B33" />
-          <rect x="1" y="16.8" width="11" height="3.4" rx="1.1" fill="#011B33" />
+        <svg viewBox="0 0 24 24" className="h-[64%] w-auto" aria-hidden="true">
+          <path fill="#95BF47" d="M18.6 6.2c-.1-.5-.5-.8-.9-.8h-1.8c-.2-1.9-1.4-3.4-3.1-3.4-.2 0-.4 0-.6.1C11.7 1.4 11 1 10.2 1 8.4 1 7.1 2.7 6.8 5.4H5.3c-.4 0-.8.3-.9.8L3 19.6c0 .2 0 .4.2.6.1.2.4.3.6.3h16.4c.2 0 .5-.1.6-.3.2-.2.2-.4.2-.6L18.6 6.2zm-5.8-2.9c1 0 1.7 1 1.9 2.1h-3.8c.2-1.1.9-2.1 1.9-2.1zm-2.6-.9c.3 0 .6.1.8.3-.7.6-1.2 1.6-1.4 2.7H8c.3-1.8 1.2-3 2.2-3z" />
+          <path fill="#5E8E3E" d="M17.7 5.4h-1.8c0 .2.1.4.1.6v14.5h4.2c.2 0 .5-.1.6-.3.2-.2.2-.4.2-.6L18.6 6.2c-.1-.5-.5-.8-.9-.8z" />
+          <path fill="#FFFFFF" d="M12.3 10.6c-.4-.2-.9-.3-1.3-.3-.9 0-1.6.5-1.6 1.3 0 .7.5 1.1 1.2 1.4.5.2.7.4.7.6 0 .3-.3.5-.7.5-.5 0-1-.2-1.4-.4l-.3 1.2c.4.2 1 .4 1.6.4 1.2 0 2-.6 2-1.5 0-.7-.4-1.1-1.3-1.5-.5-.2-.7-.3-.7-.6 0-.2.2-.4.6-.4.4 0 .8.1 1.1.3l.1-1z" />
         </svg>
       );
     case "discover":

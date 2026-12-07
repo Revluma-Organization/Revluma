@@ -1,7 +1,21 @@
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
 const { firstPartyApiHosts, requestHostname } = require("./publicApiHost");
 const { shopifyAppForShop } = require("./shopifyApps");
 const { REQUIRED_BASELINE_SCOPES } = require("../services/shopifyAuthorization");
+
+// Dead scopes removed during 2026 Shopify App Store scope hygiene: no active
+// readers or writers exist for these scopes in merged Revluma code.
+const UNUSED_REMOVED_SCOPES = new Set([
+  'read_analytics',
+  'read_assigned_fulfillment_orders',
+  'read_fulfillments',
+  'read_payment_terms',
+  'read_price_rules',
+  'read_shopify_payments_accounts',
+  'read_shopify_payments_disputes',
+  'read_shopify_payments_payouts',
+]);
 
 function getShopifyApiVersion() {
   const now = new Date();
@@ -213,7 +227,7 @@ function requestedScopes({ shop, scopePlan = null } = {}) {
   const configuredScopes = String(process.env.SHOPIFY_SCOPES || '')
     .split(',')
     .map((scope) => scope.trim())
-    .filter(Boolean);
+    .filter((scope) => scope && !UNUSED_REMOVED_SCOPES.has(scope));
   const preserved = Array.isArray(scopePlan?.preserved) ? scopePlan.preserved.map(String) : [];
   const added = Array.isArray(scopePlan?.added) ? scopePlan.added.map(String) : [];
   const invalid = added.filter((scope) => !observationScope(scope));
@@ -311,6 +325,92 @@ const verifyHmac = (query) => {
   }
 };
 
+/**
+ * Verify a Shopify App Bridge v4 session token (`id_token`).
+ *
+ * Extracts the candidate shop domain from `dest`, resolves that shop's app
+ * credentials via `shopifyAppForShop`, verifies the HS256 JWT signature and
+ * `aud === apiKey`, and checks `iss` / `dest` / `exp` / `nbf`.
+ */
+function verifyShopifySessionToken(idToken, { expectedShop = null } = {}) {
+  if (typeof idToken !== 'string' || !idToken.trim()) {
+    throw Object.assign(new Error('Shopify session token is required.'), {
+      statusCode: 401,
+      code: 'SHOPIFY_SESSION_TOKEN_MISSING',
+    });
+  }
+
+  const decodedUnverified = jwt.decode(idToken, { complete: true });
+  if (!decodedUnverified || decodedUnverified.header?.alg !== 'HS256') {
+    throw Object.assign(new Error('Invalid Shopify session token header.'), {
+      statusCode: 401,
+      code: 'SHOPIFY_SESSION_TOKEN_INVALID',
+    });
+  }
+
+  let destUrl;
+  let issUrl;
+  try {
+    destUrl = new URL(String(decodedUnverified.payload?.dest || ''));
+    issUrl = new URL(String(decodedUnverified.payload?.iss || ''));
+  } catch {
+    throw Object.assign(new Error('Invalid Shopify session token claims.'), {
+      statusCode: 401,
+      code: 'SHOPIFY_SESSION_TOKEN_INVALID',
+    });
+  }
+
+  const shopDomain = destUrl.hostname.toLowerCase();
+  if (destUrl.protocol !== 'https:' || !isValidShopDomain(shopDomain)) {
+    throw Object.assign(new Error('Invalid Shopify shop destination in session token.'), {
+      statusCode: 401,
+      code: 'SHOPIFY_SESSION_TOKEN_INVALID',
+    });
+  }
+
+  if (issUrl.protocol !== 'https:' || issUrl.hostname.toLowerCase() !== shopDomain) {
+    throw Object.assign(new Error('Shopify session token issuer mismatch.'), {
+      statusCode: 401,
+      code: 'SHOPIFY_SESSION_TOKEN_INVALID',
+    });
+  }
+
+  if (expectedShop && String(expectedShop).trim().toLowerCase() !== shopDomain) {
+    throw Object.assign(new Error('Shopify session token shop mismatch.'), {
+      statusCode: 401,
+      code: 'SHOPIFY_SESSION_TOKEN_SHOP_MISMATCH',
+    });
+  }
+
+  const app = shopifyAppForShop(shopDomain);
+  if (!app.apiKey || !app.apiSecret) {
+    throw Object.assign(new Error('Shopify app credentials are not configured.'), {
+      statusCode: 503,
+      code: 'SHOPIFY_OAUTH_CONFIG_MISSING',
+    });
+  }
+
+  let verified;
+  try {
+    verified = jwt.verify(idToken, app.apiSecret, {
+      algorithms: ['HS256'],
+      audience: app.apiKey,
+      clockTolerance: 10,
+    });
+  } catch (err) {
+    throw Object.assign(new Error('Shopify session token verification failed.'), {
+      statusCode: 401,
+      code: err?.name === 'TokenExpiredError' ? 'SHOPIFY_SESSION_TOKEN_EXPIRED' : 'SHOPIFY_SESSION_TOKEN_INVALID',
+    });
+  }
+
+  return {
+    shopDomain,
+    shopifyUserId: verified?.sub ? String(verified.sub) : null,
+    payload: verified,
+  };
+}
+
 module.exports = {
   isValidShopDomain,
   generateState,
@@ -322,8 +422,10 @@ module.exports = {
   getShopifyOAuthConfig,
   buildInstallUrl,
   OBSERVATION_WRITE_SCOPES,
+  UNUSED_REMOVED_SCOPES,
   requestedScopes,
   redirectUriForRequest,
   callbackHosts,
   verifyHmac,
+  verifyShopifySessionToken,
 };

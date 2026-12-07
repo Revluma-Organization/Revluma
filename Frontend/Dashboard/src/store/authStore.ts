@@ -2,9 +2,10 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { resolveProfileMembership, onSessionTokenChanged, invalidateSession, currentSessionGeneration, onSessionSynchronisation } from '@/lib/auth/organization';
 import { queryClient } from '@/lib/queryClient';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, getApiBaseUrl } from '@/lib/api';
 import { performLogout } from '@/lib/auth/logout';
 import { broadcastLogin, storeRefreshToken, getAccessToken } from '@/lib/auth/session';
+import { requestShopifySessionExchange } from '@/lib/shopify/appBridge';
 import { SUPPORT_AUTH_KEY, endSupportSession, isSupportTab } from '@/lib/support/supportMode';
 
 /**
@@ -99,6 +100,7 @@ interface AuthActions {
   setHydrated: (hydrated: boolean) => void;
   login: (email: string, password: string) => Promise<{ requires2FA: boolean; tempToken?: string } | void>;
   verify2FA: (code: string, tempToken: string, trustDevice: boolean) => Promise<void>;
+  exchangeShopifySession: () => Promise<boolean>;
   logout: (allSessions?: boolean) => Promise<void>;
   checkSession: (options?: CheckSessionOptions) => Promise<void>;
   selectWorkspace: (organizationId: string) => Promise<void>;
@@ -303,6 +305,46 @@ export const useAuthStore = create<AuthStore>()(
           throw err;
         }
         await get().checkSession();
+      },
+
+      exchangeShopifySession: async () => {
+        const generation = currentSessionGeneration();
+        set({ loading: true, error: null });
+        try {
+          const exchanged = await requestShopifySessionExchange(getApiBaseUrl());
+          if (generation !== currentSessionGeneration()) return false;
+          if (!exchanged?.access_token || !exchanged?.user) {
+            set({ loading: false });
+            return false;
+          }
+          invalidateSession();
+          queryClient.clear();
+          storeRefreshToken();
+          broadcastLogin();
+
+          set({
+            csrfToken: exchanged.access_token,
+            user: {
+              id: exchanged.user.id,
+              email: exchanged.user.email,
+              full_name: exchanged.user.full_name,
+              display_name: exchanged.user.full_name.split(' ')[0],
+              avatar_url: null,
+              profile_picture_url: exchanged.user.profile_picture_url || null,
+              role: exchanged.role || 'owner',
+              tenant_id: exchanged.active_organization_id || exchanged.user.active_organization_id || '',
+              email_verified: exchanged.user.email_verified === true,
+              onboarding_status: exchanged.user.onboarding_completed ? 'completed' : 'pending',
+            },
+            loading: false,
+            error: null,
+          });
+          await get().checkSession();
+          return Boolean(get().sessionVerified);
+        } catch {
+          if (generation === currentSessionGeneration()) set({ loading: false });
+          return false;
+        }
       },
 
       checkSession: async (options = {}) => {

@@ -1,45 +1,39 @@
-import { useCallback, useEffect, useRef, useState, type FC } from "react";
+import type { FC } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowRight,
   BadgeCheck,
-  CheckCircle2,
   CreditCard,
   ExternalLink,
-  Loader2,
   LockKeyhole,
   ShieldCheck,
 } from "lucide-react";
-import { toast } from "sonner";
 import { BillingSection } from "@/components/billing/BillingSurface";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
-import { ApiError } from "@/lib/api";
 import {
   brandLabel,
   channelLabel,
-  completeCardUpdate,
   expiryStatus,
-  fetchCardUpdateLink,
   formatBillingDate,
   formatExpiry,
-  initializeCardUpdate,
   type CardOnFile,
 } from "@/lib/billing";
-import { openPaystackCheckout } from "@/lib/paystackInline";
+import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
 
 /**
- * Payment methods — one card, replaced right inside Revluma.
+ * Payment methods — managed natively inside Shopify Admin → Settings → Billing.
  *
- * Paystack holds the card; all Revluma stores is brand, last four digits, and
- * expiry. Replacing the card opens Paystack's Inline form here for a temporary
- * $2 verification charge (immediately refunded) to tokenize the new card and
- * move the recurring subscription without changing the renewal date.
+ * Revluma never collects, processes, or stores credit card numbers. All
+ * subscription charges appear directly on the merchant's Shopify invoice.
  */
 
 export interface PaymentMethodsSectionProps {
   card: CardOnFile | null;
+  manageUrl?: string | null;
+  shopDomain?: string | null;
   loading: boolean;
   failed: boolean;
   onRetry: () => void;
@@ -83,173 +77,24 @@ const CardFace: FC<{ card: CardOnFile }> = ({ card }) => {
 
 export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
   card,
+  manageUrl,
+  shopDomain,
   loading,
   failed,
   onRetry,
-  onUpdated,
 }) => {
-  const [phase, setPhase] = useState<"idle" | "opening" | "modal_open" | "saving">("idle");
-  const [feedback, setFeedback] = useState<{
-    kind: "success" | "notice" | "error";
-    message: string;
-    fallbackUrl?: string | null;
-  } | null>(null);
-  const mountedRef = useRef(true);
-  const handledQueryRef = useRef(false);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const finishCardUpdate = useCallback(
-    async (reference: string, fallbackUrl: string | null = null) => {
-      setPhase("saving");
-      try {
-        const result = await completeCardUpdate(reference);
-        if (!mountedRef.current) return;
-        await onUpdated?.();
-        if (!mountedRef.current) return;
-
-        const summary = result.card?.last4
-          ? `${brandLabel(result.card.brand)} ending in ${result.card.last4}`
-          : "your new card";
-        const msg = `Card updated to ${summary}. The temporary $2 verification charge has been refunded.`;
-        setFeedback({ kind: "success", message: msg });
-        toast.success("Payment method updated.");
-      } catch (err) {
-        if (!mountedRef.current) return;
-        const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
-        const message =
-          code === "CARD_NOT_REUSABLE"
-            ? "That card can't be used for recurring billing. We refunded the temporary $2 verification charge — try a different card."
-            : err instanceof Error
-              ? err.message
-              : "Could not complete card replacement. Please try again.";
-        setFeedback({ kind: "error", message, fallbackUrl });
-        toast.error(message);
-      } finally {
-        if (mountedRef.current) setPhase("idle");
-      }
-    },
-    [onUpdated],
-  );
-
-  // If the merchant completed card replacement via the hosted redirect
-  // fallback (?card_update=1&reference=...), finalize it automatically here.
-  useEffect(() => {
-    if (handledQueryRef.current || typeof window === "undefined") return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("card_update") !== "1") return;
-    const ref = params.get("reference") || params.get("trxref");
-    if (!ref) return;
-    handledQueryRef.current = true;
-    params.delete("card_update");
-    params.delete("reference");
-    params.delete("trxref");
-    const nextSearch = params.toString();
-    const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-    window.history.replaceState(null, "", cleanUrl);
-    void finishCardUpdate(ref);
-  }, [finishCardUpdate]);
-
-  const fallbackToHosted = async (fallbackUrl: string | null): Promise<boolean> => {
-    const url = fallbackUrl || (await fetchCardUpdateLink());
-    if (url) {
-      window.location.assign(url);
-      return true;
-    }
-    return false;
-  };
-
-  const updateCard = async () => {
-    setFeedback(null);
-    setPhase("opening");
-    let fallbackUrl: string | null = null;
-    try {
-      const init = await initializeCardUpdate();
-      if (!mountedRef.current) return;
-      fallbackUrl = init.authorization_url;
-
-      if (!init.access_code || !init.public_key) {
-        if (await fallbackToHosted(fallbackUrl)) return;
-        setFeedback({
-          kind: "error",
-          message: "We couldn't open the secure card form. Email support@getrevluma.com and we'll replace the card for you.",
-        });
-        toast.error("We couldn't open the secure card form.");
-        setPhase("idle");
-        return;
-      }
-
-      setPhase("modal_open");
-      await openPaystackCheckout({
-        accessCode: init.access_code,
-        publicKey: init.public_key,
-        reference: init.reference,
-        onLoad: () => {
-          if (mountedRef.current) setPhase("modal_open");
-        },
-        onSuccess: (confirmedRef) => {
-          if (!mountedRef.current) return;
-          void finishCardUpdate(confirmedRef, fallbackUrl);
-        },
-        onCancel: () => {
-          if (!mountedRef.current) return;
-          setPhase("idle");
-          setFeedback({
-            kind: "notice",
-            message: "Card replacement cancelled — your existing card is still on file.",
-          });
-        },
-        onError: ({ loaded, message }) => {
-          if (!mountedRef.current) return;
-          if (!loaded && fallbackUrl) {
-            window.location.assign(fallbackUrl);
-            return;
-          }
-          setPhase("idle");
-          setFeedback({
-            kind: "error",
-            message: message || "We couldn't verify that card. Try another card or use Paystack's hosted form.",
-            fallbackUrl,
-          });
-        },
-      });
-    } catch (err) {
-      if (!mountedRef.current) return;
-      if (err instanceof ApiError && err.status === 409) {
-        setPhase("idle");
-        setFeedback({
-          kind: "error",
-          message: err.message || "There is no active recurring subscription to update yet.",
-        });
-        toast.error(err.message);
-        return;
-      }
-      if (await fallbackToHosted(fallbackUrl)) return;
-      setPhase("idle");
-      const msg = "We couldn't open the secure card form. Email support@getrevluma.com and we'll replace the card for you.";
-      setFeedback({ kind: "error", message: msg });
-      toast.error(msg);
-    }
-  };
-
   const status = card ? expiryStatus(card) : null;
   const needsCard = !loading && (status === "expired" || status === "expiring");
-  const busy = phase !== "idle";
 
   return (
     <BillingSection
       id="payment-method"
       title="Payment method"
-      description="The card Paystack charges for your plan."
+      description="All Revluma subscriptions are billed through your Shopify account."
       testId="payment-method"
     >
       {loading ? (
-        <div className="flex flex-col gap-6 p-5 sm:p-6 md:flex-row md:items-center" aria-busy="true" aria-label="Loading card">
+        <div className="flex flex-col gap-6 p-5 sm:p-6 md:flex-row md:items-center" aria-busy="true" aria-label="Loading payment method">
           <span className="aspect-[1.586] w-full max-w-[280px] animate-pulse rounded-2xl bg-skeleton" />
           <span className="flex-1 space-y-2">
             <span className="block h-4 w-44 animate-pulse rounded bg-skeleton" />
@@ -258,23 +103,35 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
         </div>
       ) : failed ? (
         <div role="alert" className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <p className="text-[13px] text-ink">We couldn&rsquo;t load your card on file.</p>
+          <p className="text-[13px] text-ink">We couldn&rsquo;t load your payment details.</p>
           <button type="button" onClick={onRetry} className={ui.secondaryButton}>Try again</button>
         </div>
       ) : !card ? (
         <div className="flex flex-col items-center px-6 py-10 text-center" data-testid="card-empty">
           <div className="flex h-[58px] w-[90px] items-center justify-center rounded-xl border border-dashed border-line-strong bg-subtle">
-            <CreditCard className="h-5 w-5 text-ink-muted" aria-hidden="true" />
+            <PaymentBrandLogo brand="shopify" size="lg" labelled />
           </div>
-          <h3 className="mt-4 text-[15px] font-semibold text-ink">No card on file yet</h3>
-          <p className="mt-1 max-w-sm text-[13px] leading-5 text-ink-muted">
-            Your card is saved securely by Paystack the first time you pay for a plan.
-            Nothing is stored before that.
+          <h3 className="mt-4 text-[15px] font-semibold text-ink">Managed through Shopify Billing</h3>
+          <p className="mt-1 max-w-md text-[13px] leading-5 text-ink-muted">
+            {shopDomain
+              ? `Subscriptions for ${shopDomain} are billed directly on your Shopify invoice. Update your payment method anytime in Shopify Admin.`
+              : "Revluma subscriptions are billed directly through Shopify App Billing on your Shopify invoice. Revluma never collects or stores card numbers."}
           </p>
-          <a href="/dashboard/settings/subscription" className={cn(ui.primaryButton, "mt-5")}>
-            Choose a plan
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </a>
+          {manageUrl ? (
+            <button
+              type="button"
+              onClick={() => navigateTopOrAppBridge(manageUrl)}
+              className={cn(ui.primaryButton, "mt-5")}
+            >
+              Manage billing in Shopify Admin
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            </button>
+          ) : (
+            <Link to="/dashboard/integrations" className={cn(ui.primaryButton, "mt-5")}>
+              Connect Shopify store
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          )}
         </div>
       ) : (
         <>
@@ -285,7 +142,7 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
                 <p className="text-[15px] font-semibold text-ink">
                   {brandLabel(card.brand)} ending in {card.last4 ?? "••••"}
                 </p>
-                <span className={ui.badgeBrand}><BadgeCheck className="h-3 w-3" aria-hidden="true" />Default</span>
+                <span className={ui.badgeBrand}><BadgeCheck className="h-3 w-3" aria-hidden="true" />On file</span>
                 {status === "expired" ? <span className={ui.badgeWarning}><AlertTriangle className="h-3 w-3" aria-hidden="true" />Expired</span> : null}
                 {status === "expiring" ? <span className={ui.badgeWarning}><AlertTriangle className="h-3 w-3" aria-hidden="true" />Expires soon</span> : null}
               </div>
@@ -295,90 +152,39 @@ export const PaymentMethodsSection: FC<PaymentMethodsSectionProps> = ({
                 <Fact label="Type">{channelLabel(card.channel) ?? "Card"}</Fact>
                 <Fact label="Last used">{formatBillingDate(card.last_used_at) ?? "Not recorded"}</Fact>
               </dl>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void updateCard()}
-                  disabled={busy}
-                  className={ui.secondaryButton}
-                >
-                  {busy ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                  ) : (
+              {manageUrl ? (
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigateTopOrAppBridge(manageUrl)}
+                    className={ui.secondaryButton}
+                  >
                     <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  {phase === "opening"
-                    ? "Opening…"
-                    : phase === "modal_open"
-                      ? "Waiting for card…"
-                      : phase === "saving"
-                        ? "Saving card…"
-                        : "Replace card"}
-                </button>
-                <span className="text-[12px] text-ink-muted">
-                  Temporary $2 check, refunded immediately
-                </span>
-              </div>
+                    Update in Shopify Admin
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
 
-          {feedback?.kind === "success" ? (
-            <p
-              role="status"
-              data-testid="card-update-success"
-              className="flex items-start gap-2 border-t border-success-line bg-success-soft px-5 py-3 text-[12.5px] leading-5 text-success sm:px-6"
-            >
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{feedback.message}</span>
-            </p>
-          ) : null}
-
-          {feedback?.kind === "notice" ? (
-            <p
-              role="status"
-              className="border-t border-line bg-subtle px-5 py-3 text-[12.5px] leading-5 text-ink-muted sm:px-6"
-            >
-              {feedback.message}
-            </p>
-          ) : null}
-
-          {feedback?.kind === "error" ? (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 border-t border-danger-line bg-danger-soft px-5 py-3 text-[12.5px] leading-5 text-danger sm:px-6"
-            >
-              <span>{feedback.message}</span>
-              {feedback.fallbackUrl ? (
-                <a
-                  href={feedback.fallbackUrl}
-                  className="inline-flex items-center gap-1 font-semibold underline underline-offset-4"
-                >
-                  Open Paystack page
-                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Only surfaced when it is actionable; a permanent warning is noise. */}
           {needsCard ? (
             <p role="status" className="flex items-start gap-2 border-t border-warning-line bg-warning-soft px-5 py-3 text-[12.5px] leading-5 text-warning sm:px-6">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              This card {status === "expired" ? "has expired" : "expires soon"}. Replace it before your next payment so your plan isn&rsquo;t interrupted.
+              This card {status === "expired" ? "has expired" : "expires soon"}. Update your billing method in Shopify Admin to prevent interruptions.
             </p>
           ) : null}
         </>
       )}
 
-      {/* The honest footnote. */}
       <div className="grid grid-cols-1 border-t border-line sm:grid-cols-2">
         <p className="flex items-start gap-2 px-5 py-3.5 text-[12px] leading-5 text-ink-muted sm:px-6">
           <LockKeyhole className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Revluma never sees or stores your card number. Paystack handles it, and we keep only the brand, last four digits and expiry so you know which card is charged.
+          Revluma never sees or stores your card number. Shopify handles payment collection on your regular Shopify bill.
         </p>
         <p className="flex items-start gap-2 border-t border-line px-5 py-3.5 text-[12px] leading-5 text-ink-muted sm:border-l sm:border-t-0 sm:px-6">
           <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Replacing your card opens Paystack&rsquo;s secure form right here for a refundable $2 check. Your plan and renewal date stay exactly as they are.
+          To change your card or billing tax details, visit Settings → Billing inside your Shopify Admin.
         </p>
       </div>
     </BillingSection>

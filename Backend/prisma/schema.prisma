@@ -1026,73 +1026,44 @@ model invite_tokens {
   @@index([token_hash], map: "idx_invite_tokens_hash")
 }
 
-/// Merchant subscription record — created after Paystack payment confirmed
+/// Merchant subscription record — managed via Shopify App Billing (or 7-day workspace trial)
 model subscriptions {
-  id                         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organization_id            String        @unique @db.Uuid
-  plan                       String        @default("free")
-  billing_cycle              String        @default("monthly")
-  status                     String        @default("trialing")
-  paystack_customer_id       String?
-  paystack_subscription_code String?
-  paystack_plan_code         String?
-  /// Email token Paystack issues with a subscription. Required by
-  /// /subscription/disable, and by the card-update manage link.
-  paystack_email_token       String?
-  amount_kobo                Int?
-  currency                   String?       @default("USD")
-  current_period_start       DateTime?     @db.Timestamptz(6)
-  current_period_end         DateTime?     @db.Timestamptz(6)
-  /// When Paystack will next debit the card. Null means no recurring
-  /// authorization is attached, which is the old state of every row.
-  next_payment_at            DateTime?     @db.Timestamptz(6)
-  /// Credit carried forward from a downgrade, in minor units.
-  credit_balance_minor       Int           @default(0)
-  /// The reusable AUTH_... code, AES-256-GCM encrypted (v2 format), used to
-  /// charge a saved card without a browser. Never stored or returned in plain
-  /// text; see services/paymentAuthorizations.js.
-  paystack_authorization     String?
-  trial_ends_at              DateTime?     @db.Timestamptz(6)
-  cancelled_at               DateTime?     @db.Timestamptz(6)
-  created_at                 DateTime?     @default(now()) @db.Timestamptz(6)
-  updated_at                 DateTime?     @default(now()) @db.Timestamptz(6)
-  organizations              organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_sub_org")
+  id                       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id          String        @unique @db.Uuid
+  plan                     String        @default("free")
+  billing_cycle            String        @default("monthly")
+  status                   String        @default("trialing")
+  billing_provider         String        @default("shopify")
+  shopify_subscription_gid String?
+  shopify_charge_id        String?
+  shopify_shop_domain      String?
+  shopify_plan_name        String?
+  test                     Boolean       @default(false)
+  amount_cents             Int?
+  currency                 String?       @default("USD")
+  current_period_start     DateTime?     @db.Timestamptz(6)
+  current_period_end       DateTime?     @db.Timestamptz(6)
+  trial_ends_at            DateTime?     @db.Timestamptz(6)
+  cancelled_at             DateTime?     @db.Timestamptz(6)
+  created_at               DateTime?     @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime?     @default(now()) @db.Timestamptz(6)
+  organizations            organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_sub_org")
 
   @@index([organization_id], map: "idx_subscriptions_org")
   @@index([status], map: "idx_subscriptions_status")
-  @@index([next_payment_at], map: "idx_subscriptions_next_payment")
+  @@index([shopify_subscription_gid], map: "idx_subscriptions_shopify_gid")
+  @@index([shopify_shop_domain], map: "idx_subscriptions_shopify_shop")
 }
 
-/// Paystack plan registry: our plan identifiers mapped to the codes Paystack
-/// issued, so a recurring charge can reference a plan instead of an amount.
-///
-/// Paystack pins an amount and interval to a plan code, and supplying both
-/// `plan` and `amount` to /transaction/initialize is invalid — `plan` wins.
-/// Created on demand by `ensurePaystackPlan`, reused forever after.
-model paystack_plans {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  plan          String
-  billing_cycle String
-  currency      String   @default("USD")
-  amount_minor  Int
-  plan_code     String
-  interval      String   @default("monthly")
-  active        Boolean  @default(true)
-  created_at    DateTime @default(now()) @db.Timestamptz(6)
-  updated_at    DateTime @default(now()) @db.Timestamptz(6)
-
-  @@unique([plan, billing_cycle, currency, amount_minor], map: "uniq_paystack_plans_lookup")
-  @@unique([plan_code], map: "uniq_paystack_plans_code")
-}
-
-/// Payment transaction log — every Paystack event recorded here
+/// Billing transaction log — Shopify Billing events and charge records
 model payment_transactions {
   id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organization_id    String        @db.Uuid
-  paystack_reference String        @unique
-  paystack_event     String
+  external_reference String        @unique
+  event_type         String
+  provider           String        @default("shopify")
   plan               String?
-  amount_kobo        Int?
+  amount_cents       Int?
   currency           String?       @default("USD")
   status             String?       @default("pending")
   metadata           Json?
@@ -1100,24 +1071,15 @@ model payment_transactions {
   organizations      organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_pt_org")
 
   @@index([organization_id], map: "idx_payment_tx_org")
-  @@index([paystack_reference], map: "idx_payment_tx_ref")
+  @@index([external_reference], map: "idx_payment_tx_ref")
 }
 
-/// Every webhook delivery Paystack makes, claimed exactly once.
-///
-/// Idempotency used to be implicit: `payment_transactions.paystack_reference` is
-/// unique, so a retried `charge.success` hit the constraint and was skipped.
-/// That covered exactly one event. `subscription.disable`, `invoice.payment_failed`
-/// and `charge.dispute.*` have no reference, so a retry re-ran them. This table
-/// makes the guarantee per event, which is what anything that sends an email or
-/// moves money later will need.
+/// Every webhook delivery claimed exactly once for idempotent processing.
 model webhook_events {
   id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  provider        String    @default("paystack")
-  /// Paystack's own event id, when the payload carries one.
+  provider        String    @default("shopify")
   event_id        String?
   event_name      String
-  /// Event name + reference / dispute code / invoice id. Stable across retries.
   dedupe_key      String
   /// claimed -> processed | failed
   status          String    @default("claimed")

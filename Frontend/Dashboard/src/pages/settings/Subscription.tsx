@@ -9,10 +9,11 @@ import { useLocation } from "react-router-dom";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
   ENTERPRISE_CONTACT_HREF, PLAN_CATALOG, TRIAL_DAYS, YEARLY_SAVING_LABEL, fetchSubscription, formatBillingDate,
-  changePlan, fetchCardUpdateLink, formatMoney, fromBackendCycle, planById, planCta,
-  cancelPlan, planStateOf, PlanChangePaymentRequired, retryFailedPayment, startTrial, toBackendCycle,
+  changePlan, formatMoney, fromBackendCycle, planById, planCta,
+  cancelPlan, planStateOf, PlanChangePaymentRequired, startTrial, syncShopifyBilling, toBackendCycle,
   type BillingCycle, type PlanCta as Cta, type PlanDefinition, type PlanState, type SubscriptionSummary,
 } from "@/lib/billing";
+import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
 import { queryClient } from "@/lib/queryClient";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
@@ -86,59 +87,51 @@ const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className
   refunded: { label: "Refunded", className: ui.badgeNeutral },
 };
 
-/**
- * Recovery for a failed payment, where the merchant actually is.
- *
- * Three ways out, in the order they are likely to work: retry the card that
- * failed (Paystack never retries on its own — it waits a month), replace the card
- * on Paystack's hosted page, or subscribe afresh through checkout. Showing only
- * "payment due" and leaving them to guess is how a temporary decline becomes a
- * churned customer.
- */
-function PastDueActions({ onSettled }: { onSettled: () => Promise<void> | void }) {
-  const [busy, setBusy] = useState<"retry" | "card" | "support" | null>(null);
+function PastDueActions({
+  manageUrl,
+  onSettled,
+}: {
+  manageUrl?: string | null;
+  onSettled: () => Promise<void> | void;
+}) {
+  const [busy, setBusy] = useState(false);
 
-  const retry = async () => {
-    setBusy("retry");
+  const refresh = async () => {
+    setBusy(true);
     try {
-      const result = await retryFailedPayment();
-      if (result.authorizationUrl) {
-        window.location.assign(result.authorizationUrl);
-        return;
+      const result = await syncShopifyBilling();
+      if (result.active) {
+        toast.success("Shopify subscription confirmed. Your workspace is active again.");
+      } else {
+        toast.error("Your Shopify subscription is still pending or past due. Update your billing method in Shopify Admin.");
       }
-      toast.success("Payment received. Your workspace is active again.");
       await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
       await onSettled();
     } catch (err) {
-      toast.error(err instanceof Error && err.message ? err.message : "The payment was declined again. Try another card.");
+      toast.error(err instanceof Error && err.message ? err.message : "Could not check Shopify billing status.");
     } finally {
-      setBusy(null);
-    }
-  };
-
-  const changeCard = async () => {
-    setBusy("card");
-    try {
-      const url = await fetchCardUpdateLink();
-      if (url) {
-        window.location.assign(url);
-        return;
-      }
-      // No hosted page to go to: the merchant still needs a route, and the
-      // billing page cannot take a new card while a plan is active.
-      toast.error("We couldn't open the card form. Email support@getrevluma.com and we'll sort it out.");
-    } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2">
-      <button type="button" onClick={() => void retry()} disabled={busy !== null} className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md bg-brand-strong px-2.5 text-[12px] font-semibold text-white disabled:opacity-60")}>
-        {busy === "retry" ? "Trying…" : "Try payment again"}
-      </button>
-      <button type="button" onClick={() => void changeCard()} disabled={busy !== null} className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md border border-line-strong px-2.5 text-[12px] font-semibold text-ink disabled:opacity-60")}>
-        {busy === "card" ? "Opening…" : "Update card"}
+      {manageUrl ? (
+        <button
+          type="button"
+          onClick={() => navigateTopOrAppBridge(manageUrl)}
+          className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md bg-brand-strong px-2.5 text-[12px] font-semibold text-white")}
+        >
+          Manage in Shopify
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => void refresh()}
+        disabled={busy}
+        className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md border border-line-strong px-2.5 text-[12px] font-semibold text-ink disabled:opacity-60")}
+      >
+        {busy ? "Checking…" : "Refresh status"}
       </button>
     </div>
   );
@@ -224,7 +217,7 @@ function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSum
             <span className={badge.className}>{badge.label}</span>
           </p>
           <p className="text-[13px] text-ink-muted">{statusLine(state, sub)}</p>
-          {state === "past_due" ? <PastDueActions onSettled={() => onRetry()} /> : null}
+          {state === "past_due" ? <PastDueActions manageUrl={sub?.manage_url} onSettled={() => onRetry()} /> : null}
           {state === "active" ? <CancelLink onSettled={() => onRetry()} /> : null}
         </div>
       </div>
@@ -416,21 +409,24 @@ export const Subscription: FC = () => {
     const { plan } = pending;
     setBusyPlan(plan.id);
     try {
-      const result = await changePlan(plan.id, cycle);
+      const returnUrl =
+        typeof window !== "undefined" ? `${window.location.origin}/dashboard/checkout` : undefined;
+      const result = await changePlan(plan.id, cycle, returnUrl);
+      const confirmationUrl = result.confirmation_url || result.authorization_url;
+      if (confirmationUrl) {
+        navigateTopOrAppBridge(confirmationUrl);
+        return;
+      }
       toast.success(
-        result.due_today_minor > 0
-          ? `You're on ${plan.name}. We charged ${formatMoney(result.due_today_minor, "USD")} today and your renewal date is unchanged.`
+        (result.due_today_minor ?? 0) > 0
+          ? `You're on ${plan.name}. We charged ${formatMoney(result.due_today_minor ?? 0, "USD")} today and your renewal date is unchanged.`
           : `You're on ${plan.name}. Your renewal date is unchanged.`,
       );
-      if (!result.recurring) {
-        // Honest: the plan is active, but nothing will renew it automatically.
-        toast.error("Your plan is active, but we could not set up automatic renewal. Please contact support.");
-      }
       void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
       await load();
     } catch (error) {
       if (error instanceof PlanChangePaymentRequired && error.authorizationUrl) {
-        window.location.assign(error.authorizationUrl);
+        navigateTopOrAppBridge(error.authorizationUrl);
         return;
       }
       toast.error(error instanceof Error ? error.message : "We couldn't change your plan.");
@@ -468,11 +464,11 @@ export const Subscription: FC = () => {
           <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
           <span>
             {TRIAL_DAYS}-day free trial on Starter and Premium. Prices in USD, cancel any time.
-            <span className="block text-ink-muted">Payments are processed securely by Paystack; Revluma never sees your card number.</span>
+            <span className="block text-ink-muted">Billed through Shopify App Billing on your Shopify invoice; Revluma never sees your card number.</span>
           </span>
         </p>
-        <div className="flex shrink-0 items-center gap-1.5" aria-label="Accepted cards" role="group">
-          {(["visa", "mastercard", "verve", "amex"] as const).map((brand) => <PaymentBrandLogo key={brand} brand={brand} size="sm" labelled />)}
+        <div className="flex shrink-0 items-center gap-1.5" aria-label="Accepted payment methods" role="group">
+          {(["shopify", "visa", "mastercard", "amex"] as const).map((brand) => <PaymentBrandLogo key={brand} brand={brand} size="sm" labelled />)}
         </div>
       </footer>
 

@@ -80,6 +80,18 @@ test('the same event delivered twice is claimed once', async () => {
   assert.equal(second.claimed, false);
   assert.equal(second.reason, 'in_flight');
   assert.equal(prisma.rows.length, 1, 'one row, not two');
+  assert.equal(prisma.rows[0].provider, 'shopify', 'default webhook provider is shopify');
+});
+
+test('app_subscriptions/update derives a stable per-status key', () => {
+  const key = dedupeKeyFor('app_subscriptions/update', {
+    app_subscription: {
+      admin_graphql_api_id: 'gid://shopify/AppSubscription/42',
+      status: 'ACTIVE',
+      updated_at: '2026-12-03T10:00:00Z',
+    },
+  });
+  assert.equal(key, 'app_subscriptions/update:gid://shopify/AppSubscription/42:ACTIVE:2026-12-03T10:00:00Z');
 });
 
 test('a completed event is never re-claimed', async () => {

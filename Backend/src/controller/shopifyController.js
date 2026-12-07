@@ -1,10 +1,12 @@
 const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
 const {
   isValidShopDomain,
   generateState,
   buildInstallUrl,
   requestedScopes,
   verifyHmac,
+  verifyShopifySessionToken,
   getStateContext,
   isStateAccepted,
   getShopifyOAuthConfig,
@@ -12,9 +14,413 @@ const {
 const logger = require('../utils/logger');
 const { buildCookieOptions } = require('../utils/cookieOptions');
 
-const {exchangeAccessToken,getOrganizationByUser,upsertStore,syncShopifyStore,} = require("../services/shopifyService");
+const shopifyService = require('../services/shopifyService');
+const { exchangeAccessToken, getOrganizationByUser, upsertStore, syncShopifyStore } = shopifyService;
 const { prisma } = require('../configs/database');
 const coordination = require('../services/coordination');
+
+function getSessionSecurity() {
+  const emailService = require('../utils/emailService');
+  const { generateRefreshToken } = require('../utils/tokens');
+  const { createIpGeolocation } = require('../utils/ipGeolocation');
+  const { createSessionSecurity } = require('../services/sessionSecurity');
+  return createSessionSecurity({
+    prisma,
+    emailService,
+    logger,
+    geolocate: createIpGeolocation({ logger }),
+    generateRefreshToken,
+  });
+}
+
+function frontendBaseOrigin() {
+  const raw = String(process.env.FRONTEND_URL || 'https://getrevluma.com').split(',')[0].trim();
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return 'https://getrevluma.com';
+  }
+}
+
+function syntheticShopifyEmail(shopDomain) {
+  const handle = String(shopDomain || '').toLowerCase().replace(/\.myshopify\.com$/, '').replace(/[^a-z0-9-]/g, '-');
+  return `shopify+${handle}@shops.getrevluma.com`;
+}
+
+function shopDisplayName(shopDomain, apiName) {
+  if (typeof apiName === 'string' && apiName.trim()) return apiName.trim().slice(0, 120);
+  const handle = String(shopDomain || '').toLowerCase().replace(/\.myshopify\.com$/, '');
+  return handle || 'Shopify Store';
+}
+
+function shopSlug(name, uniqueId) {
+  const base = String(name || 'shopify-store')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'shopify-store';
+  return `${base}-${uniqueId}`;
+}
+
+async function fetchShopDetailsBestEffort(shopDomain, tokenResult) {
+  try {
+    const { tokenColumns } = require('../services/shopifyTokens');
+    const { shopifyGraphql } = require('../services/shopifyGraphql');
+    const tempStore = {
+      id: 'pending',
+      shop_domain: shopDomain,
+      ...tokenColumns(tokenResult),
+    };
+    const data = await shopifyGraphql(
+      tempStore,
+      `query embeddedLaunchShopInfo {
+        shop {
+          name
+          myshopifyDomain
+          primaryDomain { url }
+          billingAddress { countryCodeV2 }
+          plan { partnerDevelopment }
+        }
+      }`,
+      {},
+      { timeoutMs: 8000, maxAttempts: 1 },
+    );
+    return data?.shop || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * GET /api/v1/shopify/launch
+ * Public Shopify App Store / Admin entry endpoint. Verifies Shopify's launch
+ * HMAC and forwards the merchant into the embedded Dashboard shell where App
+ * Bridge exchanges its `id_token` for a Revluma session.
+ */
+exports.launchShopify = async (req, res, next) => {
+  try {
+    const { shop, host, charge_id: chargeId } = req.query || {};
+    if (!shop || typeof shop !== 'string' || !isValidShopDomain(shop)) {
+      return res.status(400).json({ success: false, error: 'Valid Shopify shop domain is required.' });
+    }
+    if (!verifyHmac(req.query)) {
+      return res.status(401).json({ success: false, error: 'Invalid Shopify launch signature.' });
+    }
+
+    const normalizedShop = shop.toLowerCase();
+    const origin = frontendBaseOrigin();
+    const targetPath = typeof chargeId === 'string' && /^\d+$/.test(chargeId)
+      ? '/dashboard/checkout'
+      : '/dashboard';
+    const targetUrl = new URL(targetPath, origin);
+    targetUrl.searchParams.set('shop', normalizedShop);
+    targetUrl.searchParams.set('embedded', '1');
+    if (typeof host === 'string' && /^[A-Za-z0-9+/=_-]{4,512}$/.test(host)) {
+      targetUrl.searchParams.set('host', host);
+    }
+    if (typeof chargeId === 'string' && /^\d+$/.test(chargeId)) {
+      targetUrl.searchParams.set('charge_id', chargeId);
+    }
+
+    return res.redirect(targetUrl.toString());
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/v1/shopify/session-exchange
+ * Exchanges a Shopify App Bridge v4 session JWT (`id_token`) for:
+ *   1. An offline Shopify Admin access token (via Token Exchange), provisioning
+ *      a workspace automatically on a fresh App Store install.
+ *   2. A full v2 Revluma session (access token + HttpOnly refresh cookie).
+ */
+exports.sessionExchange = async (req, res, next) => {
+  try {
+    const bearerHeader = typeof req.headers?.authorization === 'string' ? req.headers.authorization : '';
+    const bearerToken = bearerHeader.toLowerCase().startsWith('bearer ') ? bearerHeader.slice(7).trim() : '';
+    const idToken = String(req.body?.id_token || bearerToken || '').trim();
+    const expectedShop = typeof req.body?.shop === 'string' && req.body.shop.trim() ? req.body.shop.trim() : null;
+
+    let verified;
+    try {
+      verified = verifyShopifySessionToken(idToken, { expectedShop });
+    } catch (tokenError) {
+      return res.status(tokenError.statusCode || 401).json({
+        success: false,
+        code: tokenError.code || 'SHOPIFY_SESSION_TOKEN_INVALID',
+        error: tokenError.message,
+      });
+    }
+
+    const { shopDomain } = verified;
+    const matches = await prisma.stores.findMany({
+      where: {
+        platform: 'shopify',
+        shop_domain: shopDomain,
+        status: { notIn: ['deleted', 'redacted'] },
+      },
+      orderBy: { updated_at: 'desc' },
+    });
+
+    if (matches.length > 1) {
+      return res.status(409).json({
+        success: false,
+        code: 'SHOPIFY_STORE_AMBIGUOUS',
+        error: 'Multiple workspaces are connected to this Shopify store.',
+      });
+    }
+
+    let store = matches[0] || null;
+    const needsOfflineExchange = !store || !store.access_token || store.status === 'disconnected';
+    let tokenResult = null;
+    const exchangeFn = shopifyService.exchangeSessionTokenForOfflineToken
+      || require('../services/shopifyService').exchangeSessionTokenForOfflineToken;
+
+    if (needsOfflineExchange || req.body?.refresh_offline_token === true) {
+      try {
+        tokenResult = await exchangeFn(shopDomain, idToken);
+      } catch (exchangeError) {
+        if (needsOfflineExchange) {
+          return res.status(502).json({
+            success: false,
+            code: exchangeError.code || 'SHOPIFY_TOKEN_EXCHANGE_FAILED',
+            error: 'Could not complete Shopify authorization. Reopen the app from Shopify Admin to try again.',
+          });
+        }
+      }
+    }
+
+    // Optional existing authenticated Revluma user linking a newly installed store.
+    let callerOrg = null;
+    const existingBearer = typeof req.headers?.['x-revluma-token'] === 'string'
+      ? req.headers['x-revluma-token'].trim()
+      : '';
+    if (existingBearer) {
+      try {
+        const { JWT_ISSUER, JWT_AUDIENCE, ALLOWED_ALGORITHMS } = require('../middlewares/authMiddleware');
+        const claims = jwt.verify(existingBearer, process.env.JWT_SECRET, {
+          algorithms: ALLOWED_ALGORITHMS,
+          issuer: JWT_ISSUER,
+          audience: JWT_AUDIENCE,
+        });
+        if (claims?.type === 'access' && claims?.sub) {
+          callerOrg = await getOrganizationByUser(claims.sub, claims.tenantId);
+        }
+      } catch {
+        callerOrg = null;
+      }
+    }
+
+    let organization = null;
+    let ownerUser = null;
+    let autoProvisioned = false;
+
+    if (store) {
+      organization = await prisma.organizations.findUnique({ where: { id: store.organization_id } });
+      if (!organization) {
+        return res.status(404).json({ success: false, error: 'Workspace for this store was not found.' });
+      }
+      ownerUser = await prisma.users.findUnique({ where: { id: organization.owner_id } });
+      if (!ownerUser || ownerUser.status !== 'active') {
+        return res.status(403).json({ success: false, error: 'Workspace account is unavailable.' });
+      }
+      if (tokenResult?.accessToken) {
+        store = await upsertStore({
+          organizationId: organization.id,
+          shop: shopDomain,
+          accessToken: tokenResult.accessToken,
+          grantedScopes: tokenResult.grantedScopes || store.granted_scopes || '',
+          expiresIn: tokenResult.expiresIn,
+          refreshToken: tokenResult.refreshToken,
+          refreshTokenExpiresIn: tokenResult.refreshTokenExpiresIn,
+        });
+      }
+    } else if (callerOrg) {
+      organization = callerOrg;
+      ownerUser = await prisma.users.findUnique({ where: { id: callerOrg.owner_id } });
+      if (!ownerUser || ownerUser.status !== 'active') {
+        return res.status(403).json({ success: false, error: 'Account is unavailable.' });
+      }
+      store = await upsertStore({
+        organizationId: organization.id,
+        shop: shopDomain,
+        accessToken: tokenResult.accessToken,
+        grantedScopes: tokenResult.grantedScopes || '',
+        expiresIn: tokenResult.expiresIn,
+        refreshToken: tokenResult.refreshToken,
+        refreshTokenExpiresIn: tokenResult.refreshTokenExpiresIn,
+      });
+    } else {
+      autoProvisioned = true;
+      const shopInfo = await fetchShopDetailsBestEffort(shopDomain, tokenResult);
+      const ownerEmail = syntheticShopifyEmail(shopDomain);
+      const displayName = shopDisplayName(shopDomain, shopInfo?.name);
+      const trialEndsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+      ownerUser = await prisma.users.findUnique({ where: { email: ownerEmail } });
+      if (!ownerUser) {
+        ownerUser = await prisma.users.create({
+          data: {
+            email: ownerEmail,
+            full_name: displayName,
+            email_verified: true,
+            onboarding_completed: true,
+            status: 'active',
+          },
+        });
+      } else if (ownerUser.status !== 'active') {
+        return res.status(403).json({ success: false, error: 'Workspace account is unavailable.' });
+      }
+
+      const existingMembership = await prisma.organization_members.findFirst({
+        where: { user_id: ownerUser.id, status: 'active' },
+        include: { organizations: true },
+      });
+
+      if (existingMembership?.organizations) {
+        organization = existingMembership.organizations;
+      } else {
+        organization = await prisma.organizations.create({
+          data: {
+            owner_id: ownerUser.id,
+            company_name: displayName,
+            website_url: shopInfo?.primaryDomain?.url || `https://${shopDomain}`,
+            store_url: `https://${shopDomain}`,
+            industry: 'Shopify Ecommerce',
+            country: shopInfo?.billingAddress?.countryCodeV2 || 'US',
+            slug: shopSlug(displayName, ownerUser.id),
+          },
+        });
+
+        await prisma.organization_members.create({
+          data: {
+            organization_id: organization.id,
+            user_id: ownerUser.id,
+            role: 'owner',
+            status: 'active',
+          },
+        });
+      }
+
+      await prisma.subscriptions.upsert({
+        where: { organization_id: organization.id },
+        create: {
+          organization_id: organization.id,
+          billing_provider: 'shopify',
+          shopify_shop_domain: shopDomain,
+          plan: 'starter',
+          billing_cycle: 'monthly',
+          currency: 'USD',
+          status: 'trialing',
+          trial_ends_at: trialEndsAt,
+        },
+        update: {
+          shopify_shop_domain: shopDomain,
+        },
+      });
+
+      store = await upsertStore({
+        organizationId: organization.id,
+        shop: shopDomain,
+        accessToken: tokenResult.accessToken,
+        grantedScopes: tokenResult.grantedScopes || '',
+        expiresIn: tokenResult.expiresIn,
+        refreshToken: tokenResult.refreshToken,
+        refreshTokenExpiresIn: tokenResult.refreshTokenExpiresIn,
+      });
+
+      if (typeof shopInfo?.plan?.partnerDevelopment === 'boolean' && prisma.store_profiles?.upsert) {
+        await prisma.store_profiles.upsert({
+          where: { store_id: store.id },
+          create: { store_id: store.id, plan_partner_development: shopInfo.plan.partnerDevelopment },
+          update: { plan_partner_development: shopInfo.plan.partnerDevelopment, updated_at: new Date() },
+        }).catch(() => null);
+      }
+    }
+
+    if (tokenResult?.accessToken && store) {
+      // Best-effort verification, webhook reconciliation, and initial sync in background.
+      setImmediate(async () => {
+        try {
+          const { verifyShopifyAuthorization } = require('../services/shopifyAuthorization');
+          const { recordIntegrationEvent } = require('../services/integrationLifecycleStore');
+          const auth = await verifyShopifyAuthorization(store);
+          if (auth.verified) {
+            await prisma.stores.update({
+              where: { id: store.id },
+              data: { granted_scopes: auth.grantedScopes.join(','), authorization_verified_at: auth.verifiedAt },
+            });
+            await recordIntegrationEvent({
+              storeId: store.id,
+              type: 'authorization_verified',
+              reasonCode: 'CONNECTED',
+              observedAt: auth.verifiedAt,
+              source: 'shopify_token_exchange',
+            });
+          }
+          const { reconcileShopifyWebhooks } = require('../services/shopifyWebhookService');
+          await reconcileShopifyWebhooks(store).catch(() => null);
+          await syncShopifyStore(store, { reconcileWebhooks: false });
+        } catch (bgError) {
+          logger.warn('shopify_session_exchange_background_sync_failed', {
+            store_id: store.id,
+            error_type: bgError?.code || bgError?.name || 'sync_error',
+          });
+        }
+      });
+    }
+
+    const { generateAccessToken } = require('../utils/tokens');
+    const sessions = getSessionSecurity();
+    const session = await sessions.startSession(req, res, ownerUser, { method: 'shopify', mfa: false });
+    const accessToken = generateAccessToken({
+      userId: ownerUser.id,
+      email: ownerUser.email,
+      tenantId: organization.id,
+      sessionId: session.sessionId,
+    });
+
+    const cookieBase = buildCookieOptions(req, { path: '/api/v1/auth' });
+    const embeddedCookieOpts = {
+      ...cookieBase,
+      ...(cookieBase.secure ? { sameSite: 'none' } : {}),
+      maxAge: Math.max(0, session.refreshMaxAgeMs),
+    };
+    if (typeof res.cookie === 'function') {
+      res.cookie('refresh_token', session.refreshToken, embeddedCookieOpts);
+    }
+
+    logger.info('shopify_session_exchanged', {
+      organization_id: organization.id,
+      store_id: store.id,
+      shop_domain: shopDomain,
+      auto_provisioned: autoProvisioned,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        access_token: accessToken,
+        user: {
+          id: ownerUser.id,
+          email: ownerUser.email,
+          full_name: ownerUser.full_name,
+          email_verified: ownerUser.email_verified,
+          onboarding_completed: ownerUser.onboarding_completed,
+          organization_id: organization.id,
+          role: 'owner',
+        },
+        organization_id: organization.id,
+        shop_domain: shopDomain,
+        store_id: store.id,
+        auto_provisioned: autoProvisioned,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // One OAuth session (reconnect or reauthorization) per store at a time, and
 // one-time consumption of each OAuth state. Both live in Postgres

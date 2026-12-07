@@ -141,13 +141,13 @@ async function call() {
   assert.ok(error, 'a missing organization surfaces as an error, not an empty 200');
   assert.equal(res.statusCode, 0);
 
-  // 10. Secrets stay out of the payload.
+  // 10. Internal billing identifiers stay out of the payload.
   organizationRow = organization;
-  subscriptionRow = { ...row, paystack_subscription_code: 'SUB_secret', paystack_customer_id: 'CUS_secret', amount_kobo: 1900 };
+  subscriptionRow = { ...row, shopify_subscription_gid: 'gid://shopify/AppSubscription/999', shopify_charge_id: '999', amount_cents: 1900 };
   ({ res } = await call());
   const serialized = JSON.stringify(res.body);
-  assert.ok(!serialized.includes('SUB_secret'), 'subscription code is never returned');
-  assert.ok(!serialized.includes('CUS_secret'), 'customer id is never returned');
+  assert.ok(!serialized.includes('gid://shopify/AppSubscription/999'), 'subscription gid is never returned');
+  assert.ok(!serialized.includes('"amount_cents"'), 'raw internal amount column is never returned');
 
   // 11. Billing *state* must not be owner-only.
   //     This endpoint used to require `role === 'owner'`, so every teammate got

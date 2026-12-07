@@ -52,6 +52,8 @@ export const BillingOverview: FC = () => {
 
       <PaymentMethodsSection
         card={snapshot?.card ?? null}
+        manageUrl={snapshot?.manageUrl ?? null}
+        shopDomain={snapshot?.shopDomain ?? null}
         loading={loading}
         failed={Boolean(failed?.card)}
         onRetry={() => void reload()}

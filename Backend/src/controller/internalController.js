@@ -80,29 +80,3 @@ exports.syncStore = async (req, res, next) => {
     return next(error);
   }
 };
-
-/**
- * GET /internal/billing/disputes
- *
- * Open chargebacks, newest deadline first, with the hours left to answer.
- *
- * Paystack auto-accepts an unanswered Nigerian chargeback after 16 hours and
- * takes the money back. Before this endpoint the only notification was an email,
- * so a dispute opened on a Friday night was lost by default. This makes the
- * clock readable from outside the product — a monitor, a cron, or a human with
- * curl — which is the cheapest insurance against that failure.
- */
-exports.listOpenDisputes = async (req, res, next) => {
-  try {
-    const { openDisputes } = require('../services/billingReversals');
-    const disputes = await openDisputes(prisma);
-    const overdue = disputes.filter((d) => d.hours_left !== null && d.hours_left <= 0);
-    return res.status(200).json({
-      success: true,
-      data: disputes,
-      summary: { open: disputes.length, overdue: overdue.length },
-    });
-  } catch (error) {
-    next(error);
-  }
-};
