@@ -78,3 +78,11 @@ test('the first synchronization of a store is still reported as in progress', ()
   assert.equal(result.sync_refreshing, false);
   assert.equal(result.setup_status, 'in_progress');
 });
+
+test('a running sync with an unresolved merchant_action never reports sync_refreshing=true + setup_status=failed', () => {
+  const rows = productionRows(RECENT()).map(row => (row.domain === 'orders'
+    ? { ...row, status: 'running', last_attempted_at: new Date().toISOString() } : row));
+  const result = project({ status: 'syncing', initial_sync_status: 'running', recovery_status: 'recovering', sync_last_failure_class: 'auth', updated_at: new Date().toISOString() }, rows);
+  assert.equal(result.sync_refreshing, false);
+  assert.equal(result.setup_status, 'in_progress');
+});

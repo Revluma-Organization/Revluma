@@ -286,3 +286,46 @@ scenario(75, 'tenant isolation across two stores rejects an unauthorized transit
 assert.equal(scenarios.length, 75);
 assert.equal(new Set(scenarios.map(item => item.id)).size, 75);
 for (const item of scenarios) test(`T214-${String(item.id).padStart(3, '0')} ${item.name}`, item.run);
+
+test('authorization_verified clears prior auth sync failure counters and stale auth domain ledger rows while preserving unrelated domain limitations', async () => {
+  const { db, state } = lifecycleDb(store({
+    integration_state: 'reconnecting',
+    integration_reason_code: 'AUTHORIZATION_REQUIRED',
+    sync_error_code: 'SHOPIFY_REFRESH_TOKEN_INVALID',
+    sync_consecutive_failures: 2,
+    sync_next_attempt_at: new Date('2026-11-07T22:10:00Z'),
+    sync_last_failure_class: 'auth',
+  }));
+  const domainRows = [
+    { store_id: 'store-1', domain: 'orders', status: 'failed', failure_class: 'auth', error_code: 'SHOPIFY_REFRESH_TOKEN_INVALID', canonical_status: 'failed', coverage_state: 'retrieval_failure', capability_state: 'revoked', retry_eligible: false, retry_count: 1 },
+    { store_id: 'store-1', domain: 'metaobjects', status: 'failed', failure_class: 'unsupported', error_code: 'SHOPIFY_GRAPHQL_ERROR', canonical_status: 'failed', coverage_state: 'unsupported', capability_state: 'unsupported', retry_eligible: false, retry_count: 0 },
+  ];
+  db.store_sync_domain_states = {
+    findMany: async ({ where }) => domainRows.filter(row => row.store_id === where.store_id && where.status.in.includes(row.status)),
+    updateMany: async ({ where, data }) => {
+      let count = 0;
+      for (const row of domainRows) {
+        if (row.store_id === where.store_id && where.domain.in.includes(row.domain) && where.status.in.includes(row.status)) {
+          Object.assign(row, data);
+          count += 1;
+        }
+      }
+      return { count };
+    },
+  };
+
+  const result = await recordIntegrationEvent({ storeId: state.id, type: 'authorization_verified', source: 'shopify_oauth', eventReference: 'oauth:reconnect:1' }, db);
+  assert.equal(result.accepted, true);
+  assert.equal(state.integration_state, 'connected');
+  assert.equal(state.sync_consecutive_failures, 0);
+  assert.equal(state.sync_last_failure_class, null);
+  assert.equal(state.sync_next_attempt_at, null);
+  assert.equal(state.sync_error_code, null);
+  const orders = domainRows.find(row => row.domain === 'orders');
+  const metaobjects = domainRows.find(row => row.domain === 'metaobjects');
+  assert.equal(orders.status, 'never_run');
+  assert.equal(orders.error_code, null);
+  assert.equal(orders.failure_class, 'none');
+  assert.equal(metaobjects.status, 'failed');
+  assert.equal(metaobjects.error_code, 'SHOPIFY_GRAPHQL_ERROR');
+});

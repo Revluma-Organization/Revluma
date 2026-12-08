@@ -225,7 +225,7 @@ export default function Integrations() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Task 213 canonical states remain authoritative for per-store presentation.
-  const { states, byStoreId, refetch: refetchStates } = useIntegrationStates();
+  const { states, byStoreId, loading: statesLoading, refetch: refetchStates } = useIntegrationStates();
   const [stores, setStores] = useState<ConnectedStore[]>([]);
   const [loading, setLoading] = useState(true);
   const [storeLoadError, setStoreLoadError] = useState(false);
@@ -234,6 +234,8 @@ export default function Integrations() {
   const [disconnectingStoreIds, setDisconnectingStoreIds] = useState<string[]>([]);
   const [confirmDisconnectStoreId, setConfirmDisconnectStoreId] = useState<string | null>(null);
   const [journeyRefreshKey, setJourneyRefreshKey] = useState(0);
+  const lastJourneySignatureRef = useRef<string | null>(null);
+  const suppressNextJourneySyncRef = useRef(false);
   const [webhookDetailsStoreId, setWebhookDetailsStoreId] = useState<string | null>(null);
   const [retryFeedback, setRetryFeedback] = useState<{ storeId: string; state: "running" | "success" | "partial" | "failed"; message: string } | null>(null);
 
@@ -334,6 +336,8 @@ export default function Integrations() {
     mountedRef.current = true;
     storesLoadedRef.current = false;
     storeRequestInFlightRef.current = false;
+    lastJourneySignatureRef.current = null;
+    suppressNextJourneySyncRef.current = false;
     setStores([]);
     setStoreLoadError(false);
     return () => {
@@ -444,10 +448,33 @@ export default function Integrations() {
       next.delete("authorization_request");
       setSearchParams(next, { replace: true });
       void refetchStates();
+      setJourneyRefreshKey((n) => n + 1);
     } else {
       void fetchStatuses();
     }
   }, [fetchStatuses, refetchStates, searchParams, setSearchParams, showStatusCard]);
+
+  const journeySyncSignature =
+    states.map((s) => `${s.store.id}:${s.overall_status}:${s.synchronization.state}`).join("|")
+    + ";"
+    + stores.map((s) => `${s.id}:${s.connection_status}:${s.connection_state ?? ""}:${s.setup_status ?? ""}:${s.sync_status ?? ""}`).join("|");
+
+  useEffect(() => {
+    if (loading || statesLoading || storeLoadError) return;
+    if (states.length === 0 && stores.length === 0) return;
+    if (lastJourneySignatureRef.current === null) {
+      lastJourneySignatureRef.current = journeySyncSignature;
+      return;
+    }
+    if (lastJourneySignatureRef.current !== journeySyncSignature) {
+      lastJourneySignatureRef.current = journeySyncSignature;
+      if (suppressNextJourneySyncRef.current) {
+        suppressNextJourneySyncRef.current = false;
+        return;
+      }
+      setJourneyRefreshKey((n) => n + 1);
+    }
+  }, [journeySyncSignature, loading, statesLoading, storeLoadError, states.length, stores.length]);
 
   const shopifySetupInProgress = stores.some((store) => store.platform === "shopify" && (store.connection_state === "reconnecting" || (store.connection_status === "connected" && (store.setup_status === "in_progress" || store.setup_status === "webhooks_pending" || store.setup_status === "pending" || store.setup_status === "recovering"))));
   // While a first-time setup is genuinely running, refresh the list in the
@@ -507,6 +534,8 @@ export default function Integrations() {
     } finally {
       setRetryingStoreIds((current) => current.filter((id) => id !== storeId));
       await fetchStatuses();
+      void refetchStates();
+      setJourneyRefreshKey((n) => n + 1);
     }
   }
 
@@ -552,12 +581,14 @@ export default function Integrations() {
   }
 
   const handleStoreStatusSynchronized = useCallback(() => {
+    suppressNextJourneySyncRef.current = true;
     void fetchStatuses();
     void refetchStates();
     setJourneyRefreshKey((n) => n + 1);
   }, [fetchStatuses, refetchStates]);
 
   const handleMerchantJourneyRefreshed = useCallback(() => {
+    suppressNextJourneySyncRef.current = true;
     void fetchStatuses();
     void refetchStates();
   }, [fetchStatuses, refetchStates]);
@@ -798,8 +829,8 @@ export default function Integrations() {
                     const runningCount = details.filter((item) => item.status === "running").length;
                     const syncRunning = store.diagnostics?.synchronization.status === "running" || store.status === "syncing";
                     const syncFailed = store.diagnostics?.synchronization.status === "failed" || store.status === "error";
-                    const needsReconnect = store.reconnect_eligible === true || store.diagnostic?.reconnect_eligible === true;
                     const health = store.data_health ?? null;
+                    const needsReconnect = store.reconnect_eligible === true || store.diagnostic?.reconnect_eligible === true || health?.merchant_action?.kind === "reconnect";
                     const permissionAction = health?.merchant_action?.kind === "grant_permission" ? health.merchant_action : null;
                     const recovering = store.setup_status === "recovering";
                     const optionalPermissions = health?.optional_permissions ?? [];
@@ -896,6 +927,7 @@ export default function Integrations() {
                             storeId={store.id}
                             previouslySynced={Boolean(store.last_synced_at)}
                             onReconnect={() => void handleReconnect(store)}
+                            onSyncSettled={handleStoreStatusSynchronized}
                             className="mt-5 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 dark:border-neutral-800 dark:bg-neutral-900/30"
                           />
                           {store.connection_status === "connected" && (
