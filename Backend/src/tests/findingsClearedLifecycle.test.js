@@ -235,19 +235,75 @@ test('repriced variants clear the zero-price finding', async () => {
 });
 
 test('the repository only clears allow-listed types it was told about, never a reported one', async () => {
-  const prisma = makePrisma({ findings: [existingFinding('no_recent_orders'), existingFinding('abandoned_checkouts_open')] });
+  const prisma = makePrisma({ findings: [existingFinding('revenue_change'), existingFinding('abandoned_checkouts_open')] });
   const reported = { dedupe_key: key('abandoned_checkouts_open') };
   const cleared = await clearUnobservedFindings(prisma, ORG_ID, {
     findings: [reported],
     cleared: [
-      { storeId: STORE_ID, type: 'no_recent_orders', dedupe_key: key('no_recent_orders') },
+      { storeId: STORE_ID, type: 'revenue_change', dedupe_key: key('revenue_change') },
       { storeId: STORE_ID, type: 'abandoned_checkouts_open', dedupe_key: key('abandoned_checkouts_open') },
       { storeId: 'not-a-uuid', type: 'inventory_stockouts', dedupe_key: 'inventory_stockouts:not-a-uuid:current' },
     ],
   });
   assert.equal(cleared, 0);
-  assert.equal(row(prisma, 'no_recent_orders').status, 'open');
+  assert.equal(row(prisma, 'revenue_change').status, 'open');
   assert.equal(row(prisma, 'abandoned_checkouts_open').status, 'open');
+});
+
+test('Wave A/B/Funnel leak findings such as traffic_to_unavailable_products clear when evaluated absent', async () => {
+  const prisma = makePrisma({
+    findings: [existingFinding('traffic_to_unavailable_products'), existingFinding('pixel_tracking_gap')],
+  });
+  const cleared = await clearUnobservedFindings(prisma, ORG_ID, {
+    findings: [],
+    cleared: [
+      { storeId: STORE_ID, type: 'traffic_to_unavailable_products', dedupe_key: key('traffic_to_unavailable_products') },
+      { storeId: STORE_ID, type: 'pixel_tracking_gap', dedupe_key: key('pixel_tracking_gap') },
+    ],
+  });
+  assert.equal(cleared, 2);
+  assert.equal(row(prisma, 'traffic_to_unavailable_products').status, 'cleared');
+  assert.equal(row(prisma, 'pixel_tracking_gap').status, 'cleared');
+});
+
+test('new completed orders, recorded traffic, and fulfilled backlog clear stale core findings', async () => {
+  const prisma = makePrisma({
+    findings: [
+      existingFinding('no_recent_orders'),
+      existingFinding('traffic_without_orders'),
+      existingFinding('no_recorded_traffic'),
+      existingFinding('unfulfilled_orders_backlog'),
+    ],
+  });
+  prisma.orders.findMany = async () => [{
+    customer_id: 'cust-1',
+    total: 95,
+    currency: 'USD',
+    ordered_at: new Date('2026-12-04T09:00:00Z'),
+    recovery_status: 'paid',
+    refunded_total: 0,
+    display_fulfillment_status: 'FULFILLED',
+    test_flag: false,
+    cancel_reason: null,
+  }];
+  prisma.funnel_daily_snapshots = {
+    findMany: async () => Array.from({ length: 7 }, (_, i) => ({
+      day: new Date(Date.UTC(2026, 10, 27 + i)),
+      dimension: 'total',
+      dimension_value: 'all',
+      sessions: 12,
+      cart_sessions: 3,
+      checkout_sessions: 2,
+      completed_sessions: 1,
+    })),
+  };
+  const evaluated = await evaluateOrganizationFindings(prisma, ORG_ID, { now: NOW });
+  await persistVerifiedFindings(prisma, ORG_ID, evaluated.findings);
+  const clearedCount = await clearUnobservedFindings(prisma, ORG_ID, evaluated);
+  assert.equal(clearedCount, 4);
+  for (const t of ['no_recent_orders', 'traffic_without_orders', 'no_recorded_traffic', 'unfulfilled_orders_backlog']) {
+    assert.equal(row(prisma, t).status, 'cleared', `${t} should clear when fresh evidence contradicts it`);
+  }
 });
 
 test('clearing is scoped to the organization', async () => {

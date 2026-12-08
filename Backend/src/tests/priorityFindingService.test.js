@@ -327,3 +327,111 @@ test('dedupe: invalid duplicate cannot displace eligible representative', () => 
   assert.deepEqual(result.candidates.map(item => item.finding.id), ['valid']);
   assert.equal(result.excluded[0].finding_id, 'invalid');
 });
+
+test('priority: Wave A quantified money-at-risk outranks unquantified sibling and surfaces connected findings', () => {
+  const recoveryGap = finding({
+    id: 'gap-1',
+    type: 'abandoned_checkout_recovery_gap',
+    severity: 'high',
+    title: '45 abandoned checkouts with contact details did not convert',
+    evidence: {
+      verified: true,
+      complete: true,
+      source: 'abandoned_carts',
+      storeId: 'store-a',
+      currency: 'USD',
+      windowDays: 90,
+      conversionWindowDays: 14,
+      abandonedCheckoutsCount: 45,
+      knownCustomerCheckoutsCount: 45,
+      convertedCheckoutsCount: 0,
+      convertedSharePct: 0,
+      unconvertedContactableValue: 642.3,
+      currentStart: '2026-09-01T00:00:00Z',
+      currentEnd: '2026-11-08T00:00:00Z',
+      observed_at: '2026-11-08T11:30:00Z',
+      contract_v2: {
+        version: 2,
+        finding_kind: 'money',
+        non_money_type: null,
+        certainty_class: 'deterministic',
+        money: {
+          low: 642.3,
+          likely: 642.3,
+          high: 642.3,
+          currency: 'USD',
+          period: { kind: 'window', days: 90, start: '2026-09-01T00:00:00Z', end: '2026-11-08T00:00:00Z' },
+          method_id: 'known_customer_abandoned_checkouts_v1',
+          basis: 'Contactable abandoned checkouts without orders.',
+          inputs: {},
+          headline: 'low',
+          headline_amount: 642.3,
+        },
+        confidence: { level: 'recorded', interval: null, sample_size: { n: 45, minimum: null }, test: { name: 'recorded_fact', statistic: null, threshold: null }, baseline: { kind: 'none_recorded_state', description: 'Recorded' }, benchmark: null },
+        recurrence: { seen: 2, windows: 2, window: '28d' },
+        overlap_group: 'abandoned_checkouts',
+        cause_links: [{ type: 'payment_decline_pattern', relation: 'possible_cause', observed: true }],
+        verification_plan: { metric: 'known_customer_checkout_completion_share', success_condition: 'At least 5% convert.', recheck: 'next_window', window_days: 90 },
+      },
+    },
+  });
+  const policyGap = finding({
+    id: 'policy-1',
+    type: 'policy_catalogue_mismatch',
+    severity: 'high',
+    title: 'Refund policy omits digital goods',
+    evidence: {
+      verified: true,
+      complete: true,
+      source: 'shop.policies',
+      storeId: 'store-a',
+      policyType: 'REFUND_POLICY',
+      policyLength: 500,
+      policyMentionsDigital: false,
+      activeVariantsWithShippingFlag: 3000,
+      digitalVariantsCount: 1900,
+      digitalSharePct: 61.3,
+      observed_at: '2026-11-08T11:30:00Z',
+    },
+  });
+  const paymentDeclines = finding({
+    id: 'pay-1',
+    type: 'payment_decline_pattern',
+    severity: 'medium',
+    title: '6.5% of card payment attempts failed',
+    evidence: {
+      verified: true,
+      complete: true,
+      source: 'order_transactions',
+      storeId: 'store-a',
+      windowDays: 60,
+      paymentAttemptsCount: 31,
+      failedAttemptsCount: 2,
+      ordersWithAttemptCount: 29,
+      ordersWithFailedAttemptCount: 2,
+      failureSharePct: 6.45,
+      currentStart: '2026-09-09T00:00:00Z',
+      currentEnd: '2026-11-08T00:00:00Z',
+      observed_at: '2026-11-08T11:30:00Z',
+    },
+  });
+
+  const result = prioritizedFindings([policyGap, paymentDeclines, recoveryGap], { now: NOW });
+  assert.equal(result.candidates[0].finding.id, 'gap-1');
+  assert.equal(result.tie, null);
+  const presented = presentPriorityFinding(result.candidates[0], 'org-a', {
+    relatedFindings: [recoveryGap, policyGap, paymentDeclines],
+  });
+  assert.equal(presented.connected_findings.length, 1);
+  assert.equal(presented.connected_findings[0].id, 'pay-1');
+  assert.equal(presented.connected_findings[0].relation, 'possible_cause');
+});
+
+test('observations: unfulfilled_orders_backlog includes recorded monetary value when available', () => {
+  const f = finding({
+    type: 'unfulfilled_orders_backlog',
+    evidence: { verified: true, complete: true, unfulfilledOrdersCount: 7, unfulfilledOrdersValue: 229.1, currency: 'USD', ageThresholdHours: 48, observed_at: NOW.toISOString() },
+  });
+  const obs = observationFor(f);
+  assert.ok(obs.some(o => o.label === 'Aged unfulfilled order value' && o.value === 229.1 && o.currency === 'USD'));
+});

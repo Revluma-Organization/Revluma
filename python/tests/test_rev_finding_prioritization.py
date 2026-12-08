@@ -247,3 +247,78 @@ def test_no_fabricated_priority_score_or_money():
     blob = repr(result)
     for phrase in ("score=", "priority_score", "impact_usd", "recoverable"):
         assert phrase not in blob.lower()
+
+
+def test_finding_contract_money_and_cause_links_enrich_ranking_and_explanation():
+    unquantified = item(
+        "f-policy",
+        title="Refund policy omits digital goods",
+        type="policy_catalogue_mismatch",
+        severity="high",
+        current_count=None,
+        previous_count=None,
+        current_revenue=None,
+        previous_revenue=None,
+        orders=0,
+    )
+    recovery_gap = item(
+        "f-recovery",
+        title="45 abandoned checkouts with contact details did not convert",
+        type="abandoned_checkout_recovery_gap",
+        severity="high",
+        current_count=None,
+        previous_count=None,
+        current_revenue=None,
+        previous_revenue=None,
+        orders=0,
+    )
+    recovery_gap["value"]["supporting_evidence"] = {
+        "verified": True,
+        "complete": True,
+        "currency": "USD",
+        "abandonedCheckoutsCount": 45,
+        "convertedSharePct": 0,
+        "currentEnd": "2026-11-07T00:00:00Z",
+    }
+    recovery_gap["value"]["finding_contract"] = {
+        "version": 2,
+        "finding_kind": "money",
+        "certainty_class": "deterministic",
+        "money": {
+            "low": 642.30,
+            "likely": 642.30,
+            "high": 642.30,
+            "currency": "USD",
+            "method_id": "known_customer_abandoned_checkouts_v1",
+            "headline": "low",
+            "headline_amount": 642.30,
+        },
+        "confidence": {"level": "recorded", "sample_size": 45},
+        "overlap_group": "abandoned_checkouts",
+        "cause_links": [{"type": "payment_decline_pattern", "relation": "possible_cause", "observed": True}],
+        "verification_plan": {"metric": "known_customer_checkout_completion_share", "success_condition": "At least 5% convert."},
+    }
+    payment_declines = item(
+        "f-pay",
+        title="6.5% of card payment attempts failed",
+        type="payment_decline_pattern",
+        severity="medium",
+        current_count=None,
+        previous_count=None,
+        current_revenue=None,
+        previous_revenue=None,
+        orders=0,
+    )
+
+    items = [unquantified, payment_declines, recovery_gap]
+    result = prioritize_findings(items, now=NOW)
+    assert result["ranked"][0]["finding_id"] == "f-recovery"
+    assert result["money_summary"] == [{"currency": "USD", "conservative_amount": 642.3, "formatted": "$642.30"}]
+    explanation = explain_priority(result, items)
+    assert "$642.30" in explanation["observed"]
+    assert "$642.30" in explanation["evidence"]
+    assert explanation["connected_findings"][0]["finding_id"] == "f-pay"
+    assert explanation["verification"] == "At least 5% convert."
+    blob = (repr(result) + repr(explanation)).lower()
+    for forbidden in ("priority_score", "impact_usd", "recoverable", "will earn"):
+        assert forbidden not in blob

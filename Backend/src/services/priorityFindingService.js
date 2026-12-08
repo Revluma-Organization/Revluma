@@ -236,15 +236,38 @@ function assessFinding(finding, { now = new Date(), resource = null } = {}) {
     limitations: limitationsFor(finding || {}, freshness, resource) };
 }
 
+function contractMoneyExposure(finding) {
+  const contract = contractOf(finding);
+  const amount = Number(contract?.money?.headline_amount);
+  return Number.isFinite(amount) && amount > 0 ? amount : 0;
+}
+
+function hasMeasuredEvidence(finding) {
+  const evidence = object(finding?.evidence);
+  if (evidence.currentCount !== null && evidence.currentCount !== undefined) return true;
+  if (contractMoneyExposure(finding) > 0) return true;
+  const contract = contractOf(finding);
+  if (Number.isInteger(contract?.confidence?.sample_size?.n) && contract.confidence.sample_size.n > 0) return true;
+  return [
+    evidence.verifiedSessions,
+    evidence.openAbandonedCount,
+    evidence.outOfStockVariantsCount,
+    evidence.unfulfilledOrdersCount,
+    evidence.zeroPriceVariantsCount,
+  ].some(v => v !== null && v !== undefined && Number.isFinite(Number(v)) && Number(v) > 0);
+}
+
 function priorityRank(finding, assessment) {
-  const evidence = object(finding.evidence);
-  const hasMeasuredSample = evidence.currentCount !== null && evidence.currentCount !== undefined;
+  const hasMeasuredSample = hasMeasuredEvidence(finding);
   const confidenceRank = { high: 0, moderate: 1, low: 2, insufficient_evidence: 3, unable_to_determine: 4 }[assessment.confidence] ?? 4;
+  const moneyExposure = contractMoneyExposure(finding);
   return [
     SEVERITY[finding.severity] ?? 4,
     { fresh: 0, aging: 1, stale: 2, unknown: 3 }[assessment.freshness.state] ?? 3,
     hasMeasuredSample ? 0 : 1,
     confidenceRank,
+    moneyExposure > 0 ? 0 : 1,
+    -moneyExposure,
     IMPACT_URGENCY_RANK[finding.type] ?? 20,
     -(timestamp(finding.updated_at) || timestamp(finding.detected_at) || 0),
     String(finding.id),
@@ -292,8 +315,12 @@ function prioritizedFindings(findings, { now = new Date(), resourcesByStore = ne
     for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
     return 0;
   });
-  const tie = candidates.length > 1 && priorityRank(candidates[0].finding, candidates[0].assessment).slice(0, 3)
-    .join('|') === priorityRank(candidates[1].finding, candidates[1].assessment).slice(0, 3).join('|') ? {
+  const firstRank = candidates.length > 1 ? priorityRank(candidates[0].finding, candidates[0].assessment) : null;
+  const secondRank = candidates.length > 1 ? priorityRank(candidates[1].finding, candidates[1].assessment) : null;
+  const tie = candidates.length > 1
+    && firstRank.slice(0, 3).join('|') === secondRank.slice(0, 3).join('|')
+    && firstRank[4] === secondRank[4]
+    && firstRank[5] === secondRank[5] ? {
     finding_ids: [candidates[0].finding.id, candidates[1].finding.id],
     statement: 'The leading findings have equal severity, freshness and measured-sample status. Stable finding ID order is used only for display; it does not imply greater impact.',
   } : null;
@@ -451,10 +478,14 @@ function observationFor(finding) {
     return items;
   }
   if (finding.type === 'unfulfilled_orders_backlog') {
-    return [
+    const items = [
       count(e.unfulfilledOrdersCount, 'Aged unfulfilled orders', 'observation'),
       count(e.ageThresholdHours || 48, 'Age threshold (hours)', 'observation'),
     ];
+    if (finite(e.unfulfilledOrdersValue) !== null && e.currency) {
+      items.push(money(e.unfulfilledOrdersValue, 'Aged unfulfilled order value', 'observation'));
+    }
+    return items;
   }
   if (finding.type === 'no_storefront_events') {
     const items = [count(e.recordedEventsCount, 'Recorded events (30d)', 'current')];
@@ -464,10 +495,39 @@ function observationFor(finding) {
   return [];
 }
 
-function presentPriorityFinding(entry, organizationId) {
+function connectedFindingsFor(finding, findingContract, relatedFindings = []) {
+  const links = Array.isArray(findingContract?.cause_links) ? findingContract.cause_links : [];
+  if (!links.length || !Array.isArray(relatedFindings) || !relatedFindings.length) return [];
+  const relationByType = new Map();
+  for (const link of links) {
+    if (link?.type && !relationByType.has(link.type)) relationByType.set(link.type, link.relation || 'related_symptom');
+  }
+  const connected = [];
+  for (const sibling of relatedFindings) {
+    if (!sibling || sibling.id === finding.id) continue;
+    if (finding.store_id && sibling.store_id && sibling.store_id !== finding.store_id) continue;
+    const relation = relationByType.get(sibling.type);
+    if (!relation) continue;
+    const siblingContract = contractOf(sibling);
+    connected.push({
+      id: sibling.id,
+      type: sibling.type,
+      title: sibling.title,
+      severity: sibling.severity || null,
+      relation,
+      headline_amount: siblingContract?.money?.headline_amount ?? null,
+      currency: siblingContract?.money?.currency ?? null,
+    });
+  }
+  return connected.slice(0, 6);
+}
+
+function presentPriorityFinding(entry, organizationId, options = {}) {
   if (!entry) return null;
   const { finding, assessment, duplicates } = entry;
   const evidence = object(finding.evidence);
+  const findingContract = contractOf(finding);
+  const connectedFindings = connectedFindingsFor(finding, findingContract, options.relatedFindings);
   const references = [{ id: `finding:${finding.id}`, source_type: 'intelligence_findings', source_record_id: finding.id }];
   if (evidence.coverage_run_id) references.push({ id: `order-coverage:${evidence.coverage_run_id}`, source_type: evidence.coverage_source || 'order_coverage', source_record_id: evidence.coverage_run_id });
   if (finding.type === 'integration_failure' || STORE_SIGNAL_TYPES.has(finding.type)) {
@@ -493,7 +553,8 @@ function presentPriorityFinding(entry, organizationId) {
     evidence: { classification: 'verified_observation', source: evidence.source || 'intelligence_findings', observations: observationFor(finding), references, duplicate_finding_ids: duplicates },
     recommendation: recommendationForFinding(finding, assessment),
     // Finding contract v2: money range + method or explicit non-money type.
-    finding_contract: contractOf(finding),
+    finding_contract: findingContract,
+    connected_findings: connectedFindings,
     investigation: { finding_id: finding.id, route: `/dashboard/rev-intell?finding=${encodeURIComponent(finding.id)}`, context_contract: 'rev-selected-finding-v1', revalidate_on_open: true },
     read_only: true,
   };

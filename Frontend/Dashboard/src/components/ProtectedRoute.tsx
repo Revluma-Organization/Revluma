@@ -50,9 +50,11 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   }
 
   const isAuthenticated = Boolean(user && csrfToken);
+  const searchParams = new URLSearchParams(location.search);
+  const shopParam = (searchParams.get('shop') || '').trim().toLowerCase();
   const standaloneShopifyBootstrap =
     !isAuthenticated &&
-    new URLSearchParams(location.search).get('shopify') === 'connected' &&
+    (searchParams.get('shopify') === 'connected' || /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopParam)) &&
     !shopifyBootstrapAttempted;
 
   if (

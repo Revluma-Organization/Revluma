@@ -70,7 +70,11 @@ function App() {
         return;
       }
     }
-    if (!getAccessToken() && params.get('shopify') === 'connected') {
+    const shopParam = (params.get('shop') || '').trim().toLowerCase();
+    const standaloneShopifyReturn =
+      params.get('shopify') === 'connected' ||
+      /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopParam);
+    if (!getAccessToken() && standaloneShopifyReturn) {
       void useAuthStore.getState().restoreCookieSession();
       return;
     }

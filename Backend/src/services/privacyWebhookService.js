@@ -342,15 +342,24 @@ async function handleShopRedact({ store }) {
   // statement below commits on its own; ordering is children-before-parents;
   // every step is idempotent, so a failure is marked failed and a retry
   // converges without double-erasing anything.
+  const optDelete = (model, where) => (
+    prisma?.[model] && typeof prisma[model].deleteMany === 'function'
+      ? prisma[model].deleteMany({ where })
+      : { count: 0 }
+  );
   const steps = [
     ['commerce_resource_records', () => prisma.commerce_resource_records.deleteMany({ where: { store_id: storeId } })],
     ['commerce_action_requests', () => prisma.commerce_action_requests.deleteMany({ where: { store_id: storeId } })],
     ['sequence_events', () => sendIds.length
       ? prisma.sequence_events.deleteMany({ where: { sequence_send_id: { in: sendIds } } })
       : { count: 0 }],
+    ['order_transactions', () => optDelete('order_transactions', { store_id: storeId })],
+    ['order_refunds', () => optDelete('order_refunds', { store_id: storeId })],
+    ['order_fulfillments', () => optDelete('order_fulfillments', { store_id: storeId })],
     ['order_items', () => prisma.order_items.deleteMany({ where: { store_id: storeId } })],
     ['order_checkout_reconciliation_cases', () => prisma.order_checkout_reconciliation_cases.deleteMany({ where: { store_id: storeId } })],
     ['order_cancellation_tombstones', () => prisma.order_cancellation_tombstones.deleteMany({ where: { store_id: storeId } })],
+    ['order_money_audits', () => optDelete('order_money_audits', { store_id: storeId })],
     ['orders', () => prisma.orders.deleteMany({ where: { store_id: storeId } })],
     ['abandoned_cart_items', () => cartIds.length
       ? prisma.abandoned_cart_items.deleteMany({ where: { abandoned_cart_id: { in: cartIds } } })
@@ -366,6 +375,8 @@ async function handleShopRedact({ store }) {
     ['coupons', () => prisma.coupons.deleteMany({ where: { store_id: storeId } })],
     ['finding_feedback', () => prisma.finding_feedback.deleteMany({ where: { store_id: storeId } })],
     ['intelligence_findings', () => prisma.intelligence_findings.deleteMany({ where: { store_id: storeId } })],
+    ['leak_precision_ledger', () => optDelete('leak_precision_ledger', { store_id: storeId })],
+    ['leak_replay_runs', () => optDelete('leak_replay_runs', { store_id: storeId })],
     ['funnel_daily_snapshots', () => prisma.funnel_daily_snapshots.deleteMany({ where: { store_id: storeId } })],
     ['store_pixel_connections', () => prisma.store_pixel_connections.deleteMany({ where: { store_id: storeId } })],
     ['intelligence_order_coverage', () => prisma.intelligence_order_coverage.deleteMany({ where: { store_id: storeId } })],
@@ -375,8 +386,20 @@ async function handleShopRedact({ store }) {
     ['product_attributes', () => prisma.product_attributes.deleteMany({ where: { store_id: storeId } })],
     ['product_tags', () => prisma.product_tags.deleteMany({ where: { store_id: storeId } })],
     ['product_categories', () => prisma.product_categories.deleteMany({ where: { store_id: storeId } })],
+    ['product_variants', () => optDelete('product_variants', { store_id: storeId })],
     ['products', () => prisma.products.deleteMany({ where: { store_id: storeId } })],
+    ['inventory_levels', () => optDelete('inventory_levels', { store_id: storeId })],
+    ['inventory_items', () => optDelete('inventory_items', { store_id: storeId })],
+    ['locations', () => optDelete('locations', { store_id: storeId })],
+    ['store_domains', () => optDelete('store_domains', { store_id: storeId })],
+    ['store_profiles', () => optDelete('store_profiles', { store_id: storeId })],
+    ['store_sync_domain_states', () => optDelete('store_sync_domain_states', { store_id: storeId })],
     ['store_settings', () => prisma.store_settings.deleteMany({ where: { store_id: storeId } })],
+    ['authorization_requests', () => optDelete('authorization_requests', { store_id: storeId })],
+    ['operation_dead_letters', () => optDelete('operation_dead_letters', { store_id: storeId })],
+    ['integration_lifecycle_events', () => optDelete('integration_lifecycle_events', { store_id: storeId })],
+    ['sync_retry_requests', () => optDelete('sync_retry_requests', { store_id: storeId })],
+    ['merchant_activity_events', () => optDelete('merchant_activity_events', { store_id: storeId })],
     ['webhook_deliveries', () => prisma.webhook_deliveries.deleteMany({ where: { store_id: storeId } })],
     ['webhook_registrations', () => prisma.webhook_registrations.deleteMany({ where: { store_id: storeId } })],
     ['customers', () => prisma.customers.deleteMany({ where: { store_id: storeId } })],

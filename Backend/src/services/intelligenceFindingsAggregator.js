@@ -767,6 +767,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     if (integration) {
       integration.evidence.failed_webhook_registrations = registrationFailures;
       storeCandidates.push(integration);
+    } else if (verifiedSync(store) && registrationFailures === 0) {
+      markCleared(store.id, TYPES.INTEGRATION_FAILURE);
     }
 
     const domainRows = prisma.store_sync_domain_states && typeof prisma.store_sync_domain_states.findMany === 'function'
@@ -867,6 +869,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
             observed_at: observedAtIso,
           },
         }));
+      } else if (totalProductsCount > 0 && positivelyFresh(productsSync)) {
+        markCleared(store.id, TYPES.PRODUCTS_UNPUBLISHED_OR_UNAVAILABLE);
       }
     }
 
@@ -962,6 +966,8 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
           observed_at: observedAtIso,
         },
       }));
+    } else if (trafficEvaluated && verifiedSessions > 0 && (positivelyFresh(analyticsCheck) || providedAnalytics?.status === 'ok')) {
+      markCleared(store.id, TYPES.NO_RECORDED_TRAFFIC);
     }
 
     // ------------------------------------------------------------------
@@ -1210,6 +1216,7 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     contractContext.samples.orders_previous = previous.length;
     contractContext.facts.single_currency_orders = sameCurrency(liveOrders).length <= 1;
 
+    const ordersSync = domainByKey.get('orders') ? domainFreshness(domainByKey.get('orders'), now) : null;
     // Fulfillment backlog check: live orders from the last 60 days placed more
     // than 48h ago that are still unfulfilled. Contract v2 money is their
     // recorded order value (same definition as the ground-truth probe).
@@ -1233,6 +1240,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
         !EXCLUDED_RECOVERY_STATUSES.has(String(o.recovery_status || '').toLowerCase()) &&
         o.test_flag !== true && !o.cancel_reason
       );
+      if (agedUnfulfilled.length === 0 && positivelyFresh(fulfillSync) && positivelyFresh(ordersSync)) {
+        markCleared(store.id, TYPES.UNFULFILLED_ORDERS_BACKLOG);
+      }
       if (agedUnfulfilled.length > 0) {
         const backlogCurrencies = sameCurrency(agedUnfulfilled);
         const backlogValue = agedUnfulfilled.reduce((sum, o) => sum + Math.max(0, safeNumber(o.total)), 0);
@@ -1256,6 +1266,11 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     }
 
     // D (part 2). Traffic recorded alongside 0 completed orders (Scenario 5)
+    if (current.length > 0 && positivelyFresh(ordersSync)) {
+      markCleared(store.id, TYPES.TRAFFIC_WITHOUT_ORDERS);
+    } else if (current.length === 0 && trafficEvaluated && verifiedSessions === 0 && positivelyFresh(analyticsCheck)) {
+      markCleared(store.id, TYPES.TRAFFIC_WITHOUT_ORDERS);
+    }
     if (current.length === 0 && trafficEvaluated && verifiedSessions > 0) {
       storeCandidates.push(detectTrafficWithoutOrders({
         scope,
@@ -1280,6 +1295,9 @@ async function evaluateOrganizationFindings(prisma, organizationId, options = {}
     }
 
     // C. Certified zero-order window detection (Scenario 4)
+    if (current.length > 0 && orderHistoryCertified && positivelyFresh(ordersSync)) {
+      markCleared(store.id, TYPES.NO_RECENT_ORDERS);
+    }
     if (current.length === 0 && (activeProductsCount === null || activeProductsCount > 0 || storeProfile)) {
       let lastOrderAt = null;
       if (typeof prisma.orders.findFirst === 'function') {
