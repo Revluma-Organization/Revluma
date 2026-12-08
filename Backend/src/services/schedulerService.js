@@ -1279,6 +1279,36 @@ async function runLeakReplay() {
     }
 }
 
+// Payout reports: from the 2nd of each month, e-mail the previous month's
+// Shopify Payments payout report to stores that switched delivery on
+// (payoutReports/delivery). Hourly and idempotent: each month is sent once,
+// and a month that is not final or does not reconcile is never sent.
+// PAYOUT_REPORT_DELIVERY_ENABLED=false switches it off.
+const PAYOUT_REPORT_INTERVAL_MS = intSetting('PAYOUT_REPORT_INTERVAL_MS', String(60 * 60 * 1000), 5 * 60 * 1000);
+let payoutReportRunning = false;
+let payoutReportTimer = null;
+
+async function runPayoutReportDelivery() {
+    if (payoutReportRunning || process.env.PAYOUT_REPORT_DELIVERY_ENABLED === 'false') return;
+    const lock = await acquireLock('payout-report-delivery', { ttlSeconds: 3600 });
+    if (!lock) return;
+    payoutReportRunning = true;
+    let outcome = {};
+    try {
+        const { runPayoutReportDeliveries } = require('./payoutReports/delivery');
+        const result = await runPayoutReportDeliveries(prisma, { now: new Date(), logger });
+        outcome = { status: 'completed', result };
+        (result.failed > 0 ? logger.warn : logger.info).call(logger, 'scheduler_payout_reports_completed', result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'payout_report_error';
+        logger.warn('scheduler_payout_reports_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        payoutReportRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
 // Move installs still on a non-expiring Shopify offline token to expiring
 // tokens (shopifyTokenMigration). A no-op unless
 // SHOPIFY_EXPIRING_OFFLINE_TOKENS=true; the summary lands in last_result.
@@ -1500,6 +1530,7 @@ function startScheduler() {
         ['shopify-token-migration', runShopifyTokenMigration],
         // Last: it grades the findings the passes above just produced.
         ['leak-replay', runLeakReplay],
+        ['payout-report-delivery', runPayoutReportDelivery],
     ];
 
     startupPasses.forEach(([jobName, runPass], index) => {
@@ -1546,6 +1577,8 @@ function startScheduler() {
     orderCoverageTimer.unref?.();
     leakReplayTimer = setInterval(() => { void runLeakReplay(); }, LEAK_REPLAY_INTERVAL_MS);
     leakReplayTimer.unref?.();
+    payoutReportTimer = setInterval(() => { void runPayoutReportDelivery(); }, PAYOUT_REPORT_INTERVAL_MS);
+    payoutReportTimer.unref?.();
     tokenMigrationTimer = setInterval(() => { void runShopifyTokenMigration(); }, TOKEN_MIGRATION_INTERVAL_MS);
     tokenMigrationTimer.unref?.();
 
@@ -1638,6 +1671,10 @@ function stopScheduler() {
         orderCoverageTimer = null;
     }
 
+    if (payoutReportTimer) {
+        clearInterval(payoutReportTimer);
+        payoutReportTimer = null;
+    }
     if (leakReplayTimer) {
         clearInterval(leakReplayTimer);
         leakReplayTimer = null;
@@ -1741,6 +1778,7 @@ module.exports = {
     runOrderCoverageCertification,
     runShopifyTokenMigration,
     runLeakReplay,
+    runPayoutReportDelivery,
     renewSchedulerLock,
     runRecoveryQueue,
     runAutomationQueue,

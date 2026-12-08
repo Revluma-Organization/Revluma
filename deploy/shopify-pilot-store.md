@@ -27,7 +27,8 @@ variable `SHOPIFY_PILOT_APPS` still works as a fallback. See
 | Merchant | Store domain | myshopify domain |
 | --- | --- | --- |
 | Casa Carlini | casacarlini.com | `1nhnek-mr.myshopify.com` |
-| Eskilstuna Matsilver | matsilver.se | `matsilver-se.myshopify.com` |
+| Eskilstuna Matsilver (Sveto AB) | matsilver.se | `matsilver-se.myshopify.com` |
+| Pot Paws (Sveto AB) | potpaws.se | `pot-paws.myshopify.com` |
 
 (Read from each store's public `/meta.json`.)
 
@@ -199,7 +200,7 @@ In Supabase, run:
 ```sql
 select shop_domain, status, initial_sync_status, integration_state, last_synced_at,
        refresh_token is not null as expiring_token, access_token_expires_at
-from stores where shop_domain in ('1nhnek-mr.myshopify.com', 'matsilver-se.myshopify.com');
+from stores where shop_domain in ('1nhnek-mr.myshopify.com', 'matsilver-se.myshopify.com', 'pot-paws.myshopify.com');
 ```
 
 `initial_sync_status` should move from `queued` to `initial_completed` (or

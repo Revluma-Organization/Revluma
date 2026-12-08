@@ -365,6 +365,9 @@ model stores {
   store_pixel_connections store_pixel_connections?
   leak_replay_runs       leak_replay_runs[]
   order_money_audits     order_money_audits[]
+  payout_report_profiles payout_report_profiles?
+  payout_reports         payout_reports[]
+  payout_report_runs     payout_report_runs[]
 }
 
 /// Shopper profile synced from Shopify or WooCommerce.
@@ -2551,6 +2554,70 @@ model order_money_audits {
 
   @@index([store_id, created_at(sort: Desc)], map: "idx_order_money_audits_store_created")
   @@index([created_at], map: "idx_order_money_audits_created")
+}
+
+/// Company details and delivery settings for a store's monthly Shopify
+/// Payments payout reports (services/payoutReports).
+model payout_report_profiles {
+  store_id              String    @id @db.Uuid
+  organization_id       String    @db.Uuid
+  legal_name            String    @db.VarChar(200)
+  org_number            String?   @db.VarChar(64)
+  vat_number            String?   @db.VarChar(64)
+  address_lines         Json      @default("[]")
+  country               String?   @db.VarChar(80)
+  report_language       String    @default("en") @db.VarChar(2)
+  fiscal_year_end_month Int       @default(12) @db.SmallInt
+  report_prefix         String?   @db.VarChar(12)
+  auto_email            Boolean   @default(false)
+  auto_email_enabled_at DateTime? @db.Timestamptz(6)
+  recipients            Json      @default("[]")
+  last_auto_attempt_at  DateTime? @db.Timestamptz(6)
+  created_at            DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at            DateTime  @default(now()) @db.Timestamptz(6)
+  stores                stores    @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organization_id], map: "idx_payout_report_profiles_org")
+  @@index([auto_email], map: "idx_payout_report_profiles_auto")
+}
+
+/// An issued payout report version. `content` is the frozen, reconciled
+/// report the PDF is rendered from; rows are never edited after issue.
+model payout_reports {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  store_id      String    @db.Uuid
+  period        String    @db.VarChar(7)
+  version       Int       @default(1)
+  status        String    @default("ready") @db.VarChar(16)
+  report_number String    @db.VarChar(40)
+  fingerprint   String    @db.VarChar(64)
+  payout_count  Int       @default(0)
+  totals        Json      @default("[]")
+  content       Json
+  generated_at  DateTime  @db.Timestamptz(6)
+  emailed_at    DateTime? @db.Timestamptz(6)
+  emailed_to    Json?
+  created_at    DateTime  @default(now()) @db.Timestamptz(6)
+  stores        stores    @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([store_id, period, version], map: "uq_payout_reports_store_period_version")
+  @@index([store_id, period(sort: Desc)], map: "idx_payout_reports_store_period")
+}
+
+/// Every payout report generation attempt and its outcome.
+model payout_report_runs {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  store_id   String   @db.Uuid
+  period     String   @db.VarChar(7)
+  trigger    String   @db.VarChar(16)
+  status     String   @db.VarChar(16)
+  problems   Json     @default("[]")
+  error_code String?  @db.VarChar(80)
+  report_id  String?  @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  stores     stores   @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([store_id, period, created_at(sort: Desc)], map: "idx_payout_report_runs_store_period")
 }
 
 /// Persisted public zero-login storefront audit cards served at

@@ -58,3 +58,4 @@ Frontend/Landing/dist/
 Frontend/Landing/*.tsbuildinfo
 Frontend/Dashboard/*.tsbuildinfo
 .venv-rev/
+marketing/video/motion/examples/assets/

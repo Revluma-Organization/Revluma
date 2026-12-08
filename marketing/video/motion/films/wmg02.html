@@ -1,0 +1,423 @@
+<!doctype html>
+<!--
+  WHERE THE MONEY GOES, Part 2: "How to keep more of the $40"  (~53 s, 9:16, seamless loop)
+  Render (from marketing/video):  node motion/render.cjs motion/films/wmg02.html out/wmg02/silent.mp4 [--scale 2]
+  Clock: window.T from wmg02_timeline.js (wmg02_prep.py). Assets (git-ignored, in the Drive sources zip):
+  assets/wmg02/{bottle_w,parcel_w}.png. Mirror of Ep 1: the YOU KEEP counter starts at $3.50 and climbs with four fixes.
+  Accent: blue (gains). Red only for the costs that are left in the bar. The last frame returns to the first frame.
+-->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Schibsted'; src: url('../examples/assets/schibsted-grotesk-latin-wght-normal.woff2') format('woff2'); font-weight: 400 900; }
+@font-face { font-family: 'Instrument'; src: url('../examples/assets/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; }
+:root { --ink: #10131B; --blue: #3478F6; --red: #e5484d; --grey: #6b7280; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; font-family: Instrument, sans-serif; color: var(--ink);
+  background: radial-gradient(ellipse 90% 60% at 50% 48%, #ffffff 0%, #f7f8fa 55%, #e9ecf1 100%); }
+* { box-sizing: border-box; }
+.abs { position: absolute; }
+.num { font-variant-numeric: tabular-nums; }
+.chip { display: inline-flex; align-items: center; gap: 12px; padding: 12px 24px; border-radius: 99px; font: 700 26px Instrument; letter-spacing: 3px; white-space: nowrap; }
+.obj { position: absolute; left: 0; top: 0; width: 640px; height: 640px; overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent 99%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent 99%); }
+.obj img { position: absolute; }
+.soft { -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 98%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 62%, transparent 98%); }
+.layer { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+.phone { position: absolute; width: 380px; height: 780px; border-radius: 66px; padding: 10px;
+  background: linear-gradient(140deg, #eef0f3 0%, #9aa1ab 18%, #f7f8fa 34%, #7b828c 52%, #dfe2e6 70%, #8d949d 86%, #f1f3f5 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.7), 0 50px 90px -30px rgba(16,19,27,.45); }
+.phone .bez { position: absolute; inset: 10px; border-radius: 57px; background: #050608; padding: 11px; }
+.phone .scr { position: absolute; inset: 11px; border-radius: 47px; overflow: hidden; background: #fff; }
+.card { background: #fff; border-radius: 30px; box-shadow: 0 40px 80px -26px rgba(16,19,27,.28), 0 10px 24px -10px rgba(16,19,27,.12), inset 0 0 0 1px rgba(16,19,27,.05); }
+.grain { position: absolute; inset: 0; opacity: .045; mix-blend-mode: multiply; pointer-events: none; z-index: 99;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+.lbl { font: 700 20px Instrument; letter-spacing: 3px; color: #6b7280; }
+.bub { padding: 18px 22px; border-radius: 26px; font: 600 27px/1.25 Instrument; max-width: 330px; }
+.tick { width: 40px; height: 40px; border-radius: 50%; background: var(--blue); display: grid; place-items: center; flex: none; }
+.crow { display: flex; align-items: center; gap: 18px; font: 600 29px Instrument; margin-top: 18px; }
+.rrow { display: flex; align-items: center; padding: 14px 36px; font: 600 32px Instrument; }
+.rrow .l { flex: 1; } .rrow .b { width: 170px; text-align: right; color: #9aa3b2; font: 700 32px Schibsted; text-decoration: line-through; text-decoration-thickness: 3px; }
+.rrow .ar { width: 70px; text-align: center; color: #9aa3b2; font: 700 30px Instrument; } .rrow .a { width: 170px; text-align: right; font: 800 34px Schibsted; }
+</style></head>
+<body>
+
+<svg class="abs" width="1080" height="1920" style="left:0;top:0">
+  <defs>
+    <radialGradient id="bG" cx="36%" cy="30%" r="80%"><stop offset="0%" stop-color="#a9cbff"/><stop offset="45%" stop-color="#3478F6"/><stop offset="100%" stop-color="#1d4fd8"/></radialGradient>
+    <radialGradient id="glow"><stop offset="0%" stop-color="#3478F6" stop-opacity=".28"/><stop offset="100%" stop-color="#3478F6" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path id="cA" fill="url(#bG)"/><path id="cB" fill="url(#bG)"/>
+  <circle id="rGlow" cx="540" cy="900" r="0" fill="url(#glow)"/>
+  <path id="burst" fill="url(#bG)"/>
+</svg>
+
+<!-- series badge -->
+<div class="abs" style="left:0;right:0;top:262px;text-align:center">
+  <span class="chip" style="background:#fff;box-shadow:0 6px 20px rgba(16,19,27,.08), inset 0 0 0 1.5px rgba(16,19,27,.08);font-size:22px;color:#10131B">
+    <span style="width:12px;height:12px;border-radius:50%;background:var(--blue)"></span>WHERE THE MONEY GOES · PART 2</span>
+</div>
+
+<!-- counter -->
+<div class="abs" id="ctr" style="left:0;right:0;top:340px;text-align:center;transform-origin:50% 40%;z-index:3">
+  <div id="ctrLab" style="font:700 30px Instrument;letter-spacing:6px;color:#6b7280;height:40px">YOU KEEP</div>
+  <div id="ctrNum" class="num" style="font:900 190px/1 Schibsted;letter-spacing:-7px;color:var(--blue);margin-top:6px">$3.50</div>
+  <div id="ctrSub" style="font:700 40px/1.2 Instrument;color:#fff;margin-top:14px;opacity:0">
+    <div id="sub1">Same product. <span id="sub2">Same price.</span></div>
+    <div id="sub3" style="display:inline-block;margin-top:22px;background:#fff;color:var(--blue);border-radius:99px;padding:12px 30px;font:800 40px Schibsted;letter-spacing:-1px">4× more than before</div>
+  </div>
+</div>
+
+<!-- flying gain pill -->
+<div class="abs chip num" id="fly" style="left:0;top:0;background:var(--blue);color:#fff;font:800 40px Schibsted;letter-spacing:-1px;padding:10px 24px;z-index:6;opacity:0">+$2</div>
+
+<!-- stage: fix label + amount -->
+<div class="abs" id="lab" style="left:0;right:0;top:600px;text-align:center;z-index:5">
+  <span class="chip" id="labChip" style="background:#10131B;color:#fff"><span id="labN" style="background:var(--blue);border-radius:99px;padding:2px 14px;margin-left:-10px">FIX 1</span><span id="labTxt">PRODUCT COST</span></span>
+  <div id="amt" style="margin-top:14px;height:110px;display:flex;justify-content:center;align-items:center;gap:22px;white-space:nowrap">
+    <span id="aOld" class="num" style="position:relative;font:900 96px/1 Schibsted;letter-spacing:-3px;color:var(--red)">$9<span id="aStrike" class="abs" style="left:-6px;right:-6px;top:50%;height:9px;margin-top:-4px;background:#10131B;border-radius:5px;transform-origin:0 50%"></span></span>
+    <span id="aArr" style="font:800 64px Instrument;color:#9aa3b2">→</span>
+    <span id="aNew" class="num" style="font:900 96px/1 Schibsted;letter-spacing:-3px;color:#10131B">$7</span>
+    <span id="aGain" class="chip num" style="background:var(--blue);color:#fff;font:800 44px Schibsted;letter-spacing:-1px;padding:10px 24px">+$2</span>
+  </div>
+</div>
+
+<!-- hero bottle (hook + fix 1 + loop) -->
+<div class="abs" id="hero" style="left:0;top:0;width:640px;height:640px;transform-origin:50% 50%">
+  <img id="gh1" class="abs" src="../../assets/wmg02/bottle_a.png" style="height:807px;left:-38px;top:-63px;opacity:0">
+  <img id="gh2" class="abs" src="../../assets/wmg02/bottle_a.png" style="height:807px;left:262px;top:-63px;opacity:0">
+  <img class="abs" src="../../assets/wmg02/bottle_a.png" style="height:807px;left:112px;top:-83px">
+  <svg class="abs" width="640" height="640" style="left:0;top:0;overflow:visible"><path id="string" fill="none" stroke="#10131B" stroke-width="3"/></svg>
+  <div class="abs" id="tag" style="left:400px;top:250px;width:210px;height:118px;transform-origin:16px 59px">
+    <svg width="210" height="118" viewBox="0 0 210 118" style="position:absolute;left:0;top:0;filter:drop-shadow(0 14px 18px rgba(16,19,27,.22))"><path d="M0 59 L34 6 Q38 0 46 0 H196 Q210 0 210 14 V104 Q210 118 196 118 H46 Q38 118 34 112 Z" fill="#3478F6"/><circle cx="30" cy="59" r="9" fill="#fff"/></svg>
+    <div class="abs num" style="left:52px;top:18px;font:900 72px/1 Schibsted;color:#fff;letter-spacing:-2px">$40</div>
+  </div>
+</div>
+
+<!-- FIX 1: product (bulk + supplier chat) -->
+<div class="layer" id="L_prod">
+  <div class="abs chip" id="bulk" style="left:150px;top:1215px;background:#10131B;color:#fff;letter-spacing:1px;font-size:26px">×500 units</div>
+  <div class="abs card" id="chat" style="left:560px;top:830px;width:400px;padding:24px 22px 26px">
+    <div style="display:flex;align-items:center;gap:14px;padding-bottom:16px;border-bottom:2px solid #eef0f3">
+      <div style="width:50px;height:50px;border-radius:50%;background:#e8f0ff;display:grid;place-items:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3478F6" stroke-width="2.2" stroke-linejoin="round"><path d="M3 9l9-5 9 5v10H3z"/><path d="M9 19v-6h6v6"/></svg></div>
+      <div><div style="font:700 25px Instrument">Supplier</div><div style="font:500 19px Instrument;color:#22a06b">● online</div></div></div>
+    <div id="b1" class="bub" style="margin:20px 0 0 auto;background:var(--blue);color:#fff;border-bottom-right-radius:8px;width:fit-content">Can you do $7 a unit if I order 500?</div>
+    <div id="typing" style="margin-top:16px;display:flex;gap:7px;background:#eef0f3;border-radius:22px;padding:18px 20px;width:fit-content"><span class="dot" style="width:11px;height:11px;border-radius:50%;background:#9aa3b2"></span><span class="dot" style="width:11px;height:11px;border-radius:50%;background:#9aa3b2"></span><span class="dot" style="width:11px;height:11px;border-radius:50%;background:#9aa3b2"></span></div>
+    <div id="b2" class="bub" style="margin-top:-60px;background:#eef0f3;border-bottom-left-radius:8px;width:fit-content">Yes, deal ✓</div>
+  </div>
+</div>
+
+<!-- FIX 2: shipping (free-shipping minimum) -->
+<div class="layer" id="L_ship">
+  <div class="abs card" id="cart" style="left:130px;top:810px;width:820px;padding:30px 36px 34px">
+    <div class="lbl">YOUR CART</div>
+    <div style="display:flex;align-items:center;gap:22px;margin-top:20px">
+      <div style="width:96px;height:96px;border-radius:20px;background:#f3f5f8;overflow:hidden;position:relative;flex:none"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;height:150px;left:50%;top:-6px;transform:translateX(-50%)"></div>
+      <div style="flex:1"><div style="font:700 32px Instrument">Glow Serum</div><div style="font:500 24px Instrument;color:#6b7280;margin-top:4px">30 ml</div></div>
+      <div id="qty" class="num" style="font:700 30px Instrument;background:#f3f5f8;border-radius:16px;padding:10px 18px">×1</div>
+      <div id="cartTot" class="num" style="font:800 38px Schibsted;width:120px;text-align:right">$40</div>
+    </div>
+    <div style="margin-top:28px;display:flex;justify-content:space-between;align-items:baseline">
+      <div id="shipMsg" style="font:700 28px Instrument">Add $35 for <span style="color:var(--blue)">FREE shipping</span></div>
+      <div id="thr" class="chip" style="background:#e8f0ff;color:var(--blue);font-size:21px;letter-spacing:1px;padding:8px 16px">Free over $75</div>
+    </div>
+    <div style="margin-top:16px;height:22px;border-radius:11px;background:#eef0f3;overflow:hidden"><div id="shipBar" style="height:100%;width:53%;background:linear-gradient(90deg,#3478F6,#5b93ff);border-radius:11px"></div></div>
+  </div>
+  <div class="abs" id="parc" style="left:150px;top:1112px;width:430px;height:235px">
+    <img class="abs soft" src="../../assets/wmg02/parcel_w.png" style="width:430px;left:0;top:0">
+  </div>
+  <div class="abs chip" id="oneDel" style="left:580px;top:1185px;background:#10131B;color:#fff;letter-spacing:1px;font-size:26px">2 items · 1 delivery</div>
+</div>
+
+<!-- FIX 3: ads (better video + past customers) -->
+<div class="layer" id="L_ads">
+  <div class="phone" style="left:60px;top:790px;transform:scale(.68);transform-origin:0 0">
+    <div class="bez"><div class="scr">
+      <div style="position:absolute;left:50%;top:13px;width:104px;height:30px;margin-left:-52px;background:#000;border-radius:18px"></div>
+      <div style="padding:64px 18px 0">
+        <div style="display:flex;align-items:center;gap:12px"><div style="width:52px;height:52px;border-radius:50%;background:#10131B;color:#fff;display:grid;place-items:center;font:800 20px Schibsted">N</div>
+          <div><div style="font:700 21px Instrument">nova.skin</div><div style="font:500 17px Instrument;color:#6b7280">Sponsored</div></div></div>
+        <div style="margin-top:14px;height:400px;border-radius:20px;position:relative;overflow:hidden">
+          <div id="vA" class="abs" style="inset:0;background:linear-gradient(160deg,#eceff3,#f6f7f9)"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;left:50%;top:10px;height:400px;transform:translateX(-50%);opacity:.9;filter:saturate(.5)"></div>
+          <div id="vB" class="abs" style="inset:0;background:linear-gradient(160deg,#cfe0ff,#f3f7ff)"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;left:50%;top:-40px;height:520px;transform:translateX(-50%) rotate(-8deg)"></div>
+          <div id="vLab" class="abs chip" style="left:14px;top:14px;background:rgba(16,19,27,.8);color:#fff;font-size:17px;letter-spacing:2px;padding:7px 14px">VIDEO A</div>
+          <div class="abs" style="left:50%;top:50%;width:84px;height:84px;margin:-42px;border-radius:50%;background:rgba(255,255,255,.85);display:grid;place-items:center"><svg width="34" height="34" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#10131B"/></svg></div>
+        </div>
+        <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center"><div style="font:700 21px Instrument">Glow Serum</div><div style="background:#3478F6;color:#fff;border-radius:12px;padding:10px 16px;font:700 18px Instrument">Shop now</div></div>
+      </div>
+    </div></div>
+  </div>
+  <div class="abs chip" id="best" style="left:200px;top:1000px;box-shadow:0 14px 30px -10px rgba(52,120,246,.6);background:var(--blue);color:#fff;font-size:22px;letter-spacing:2px">★ BEST VIDEO</div>
+  <div class="abs card" id="cps" style="left:450px;top:810px;width:500px;padding:26px 30px">
+    <div class="lbl">AD COST PER SALE</div>
+    <div class="num" id="cpsV" style="font:900 80px/1.05 Schibsted;letter-spacing:-2px;margin-top:6px">$15.00</div>
+    <div style="height:14px;border-radius:7px;background:#eef0f3;margin-top:16px;overflow:hidden"><div id="cpsBar" style="height:100%;width:100%;background:var(--red);border-radius:7px"></div></div>
+  </div>
+  <div class="abs card" id="mail" style="left:450px;top:1060px;width:500px;padding:24px 28px;display:flex;gap:20px;align-items:center">
+    <div style="width:70px;height:70px;border-radius:20px;background:#e8f0ff;display:grid;place-items:center;flex:none"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#3478F6" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6l8.5 7 8.5-7"/></svg></div>
+    <div><div style="font:700 27px Instrument">Past customers</div><div style="font:500 22px Instrument;color:#6b7280;margin-top:4px">"Running low? Reorder."</div>
+      <div class="chip" style="margin-top:12px;background:#e8f0ff;color:var(--blue);font-size:19px;letter-spacing:1px;padding:7px 14px">No ad needed</div></div>
+  </div>
+</div>
+
+<!-- FIX 4: returns (clear product page) -->
+<div class="layer" id="L_ret">
+  <div class="abs card" id="page" style="left:110px;top:800px;width:500px;padding:20px 26px 24px">
+    <div style="height:180px;border-radius:20px;background:#f3f5f8;position:relative;overflow:hidden"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;height:270px;left:50%;top:-20px;transform:translateX(-50%)"></div>
+    <div style="display:flex;gap:10px;margin-top:12px"><span class="th" style="flex:1;height:70px;border-radius:12px;background:#eef0f3;position:relative;overflow:hidden"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;height:110px;left:50%;top:-10px;transform:translateX(-50%) rotate(0deg)"></span><span class="th" style="flex:1;height:70px;border-radius:12px;background:#eef0f3;position:relative;overflow:hidden"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;height:220px;left:50%;top:-40px;transform:translateX(-50%) rotate(-12deg)"></span><span class="th" style="flex:1;height:70px;border-radius:12px;background:#eef0f3;position:relative;overflow:hidden"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;height:300px;left:50%;top:-150px;transform:translateX(-50%) rotate(0deg)"></span><span class="th" style="flex:1;height:70px;border-radius:12px;background:#eef0f3;position:relative;overflow:hidden"><img src="../../assets/wmg02/bottle_a.png" style="position:absolute;height:160px;left:50%;top:-30px;transform:translateX(-50%) rotate(10deg)"></span></div>
+    <div id="ck1" class="crow"><span class="tick"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Real photos</div>
+    <div id="ck2" class="crow"><span class="tick"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Size &amp; ingredients</div>
+    <div id="ck3" class="crow"><span class="tick"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>How to use it</div>
+  </div>
+  <div class="abs" id="rparc" style="left:610px;top:930px;width:370px;height:202px">
+    <img class="abs soft" src="../../assets/wmg02/parcel_w.png" style="width:370px;left:0;top:0">
+    <div class="abs" id="retBadge" style="left:250px;top:-40px;width:120px;height:120px;border-radius:50%;background:var(--red);display:grid;place-items:center;box-shadow:0 20px 40px -12px rgba(229,72,77,.6)">
+      <svg id="rArrow" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></div>
+  </div>
+  <div class="abs" id="fewer" style="left:620px;top:1160px;width:350px;text-align:center">
+    <div class="lbl">RETURNS</div>
+    <div style="display:flex;justify-content:center;gap:10px;margin-top:14px" id="rdots"></div>
+  </div>
+</div>
+
+<!-- hook text -->
+<div class="abs" id="q" style="left:0;right:0;top:1150px;text-align:center;font:900 84px/1 Schibsted;letter-spacing:-3px">
+  <div id="qA"><div>THAT'S ALL YOU KEPT</div><div style="font:700 38px Instrument;letter-spacing:0;color:#6b7280;margin-top:14px">from a <span style="color:var(--ink)">$40</span> sale</div></div>
+  <div id="qB" class="abs" style="left:0;right:0;top:0"><div>LET'S FIX</div><div style="margin-top:6px"><span id="qk" style="display:inline-block;background:var(--blue);color:#fff;border-radius:18px;padding:0 20px 4px">4 NUMBERS</span></div></div>
+</div>
+
+<!-- money bar -->
+<div class="abs" id="barWrap" style="left:70px;top:1330px;width:940px">
+  <div style="display:flex;justify-content:space-between;font:700 22px Instrument;letter-spacing:3px;color:#6b7280;margin-bottom:12px"><span>WHERE YOUR $40 GOES</span><span style="color:var(--blue)">● KEEP <span id="keepTxt" class="num">$3.50</span></span></div>
+  <div id="bar" style="position:relative;height:84px;border-radius:24px;background:#e6e9ee;overflow:hidden">
+    <div id="keep" class="abs" style="top:0;bottom:0;right:0;background:linear-gradient(90deg,#3478F6,#5b93ff)"></div>
+    <div id="segs"></div>
+  </div>
+  <div id="note" style="font:500 20px Instrument;color:#9aa3b2;margin-top:10px;text-align:center">Example numbers. Yours will differ.</div>
+</div>
+
+<!-- before / after receipt -->
+<div class="abs card" id="rcpt" style="left:100px;top:640px;width:880px;padding:24px 0 20px">
+  <div class="rrow" style="padding-top:4px;padding-bottom:10px"><span class="l lbl" style="letter-spacing:5px">ONE $40 SALE</span><span class="lbl" style="width:170px;text-align:right">BEFORE</span><span style="width:70px"></span><span class="lbl" style="width:170px;text-align:right;color:var(--blue)">AFTER</span></div>
+  <div id="rows"></div>
+  <div style="text-align:center;font:500 19px Instrument;color:#9aa3b2;margin-top:12px">Example numbers. Yours will differ.</div>
+</div>
+
+<!-- next episode + follow -->
+<div class="abs" id="nx" style="left:0;right:0;top:700px;text-align:center">
+  <span class="chip" style="background:var(--blue);color:#fff;font-size:30px">NEXT EPISODE</span>
+  <div style="font:900 104px/0.98 Schibsted;letter-spacing:-3.5px;margin-top:34px">A new product.<br>A new <span style="color:var(--blue)">breakdown.</span></div>
+  <div style="position:relative;display:inline-block;margin-top:70px">
+    <div id="fBtn" style="display:inline-flex;align-items:center;gap:14px;background:#10131B;color:#fff;border-radius:99px;padding:26px 54px;font:700 40px Instrument">
+      <svg id="fPlus" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <svg id="fCheck" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      <span id="fTxt">Follow</span></div>
+    <svg id="cursor" class="abs" width="70" height="70" viewBox="0 0 24 24" style="left:70%;top:60%;filter:drop-shadow(0 6px 10px rgba(0,0,0,.3))"><path d="M5 3l14 8-6 1.5L10 19z" fill="#fff" stroke="#10131B" stroke-width="1.4" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+
+<div class="grain"></div>
+
+<script src="../lib.js"></script>
+<script src="wmg02_timeline.js"></script>
+<script>
+const { prog, E, lerp, clamp, blobPath } = M;
+const $ = (id) => document.getElementById(id);
+const w = (k) => { const v = T.w[k]; if (v === undefined) throw new Error('no word ' + k); return v; };
+const C = (k) => T.clips[k];
+window.__duration = T.dur;
+const money = (v) => '$' + v.toFixed(2);
+const short = (v) => '$' + (v % 1 ? v.toFixed(2) : v);
+const set = (el, o, tf, f) => { el.style.opacity = o; if (tf !== undefined) el.style.transform = tf; if (f !== undefined) el.style.filter = f; el.style.display = o > 0.002 ? '' : 'none'; };
+
+// ------------------------------------------------------------ data
+const FIX = [
+  { k: 'prod', n: 'FIX 1', lab: 'PRODUCT COST', from: 9, to: 7, te: w('vo_02.number') - 0.15, told: w('vo_02.nine'), th: w('vo_02.seven') },
+  { k: 'ship', n: 'FIX 2', lab: 'SHIPPING', from: 6, to: 3, te: w('vo_03.to') - 0.2, told: w('vo_03.six'), th: w('vo_03.three') },
+  { k: 'ads', n: 'FIX 3', lab: 'ADS, PER SALE', from: 15, to: 10, te: w('vo_04.three') - 0.2, told: w('vo_04.fifteen'), th: w('vo_04.ten') },
+  { k: 'ret', n: 'FIX 4', lab: 'RETURNS', from: 3, to: 1.5, te: w('vo_05.for') - 0.2, told: w('vo_05.three'), th: w('vo_05.one') },
+];
+const REVEAL = w('vo_06.now') - 0.25;
+FIX.forEach((f, i) => { f.tx = (FIX[i + 1] ? FIX[i + 1].te : REVEAL) - 0.3; f.el = $('L_' + f.k); });
+const FX = Object.fromEntries(FIX.map((f) => [f.k, f]));
+// bar segments (left -> right), Ep 1 order and colours
+const SEGS = [
+  { k: 'prod', amt: 9, col: '#10131B' }, { k: 'pack', amt: 2, col: '#3b4250' }, { k: 'ship', amt: 6, col: '#6b7280' },
+  { k: 'fees', amt: 1.5, col: '#9aa3b2' }, { k: 'ads', amt: 15, col: '#e5484d' }, { k: 'ret', amt: 3, col: '#2a3040' },
+];
+const BW = 940;
+SEGS.forEach((s) => { const d = document.createElement('div'); d.className = 'abs'; d.style.cssText = `top:0;bottom:0;background:${s.col};box-shadow:inset -2px 0 0 rgba(255,255,255,.85)`; $('segs').appendChild(d); s.el = d; });
+// receipt rows
+const RROWS = [['Product', '$9', '$7'], ['Packaging', '$2', '$2', 1], ['Shipping', '$6', '$3'], ['Payment fees', '$1.50', '$1.50', 1], ['Ads (per sale)', '$15', '$10'], ['Returns', '$3', '$1.50']];
+RROWS.forEach(([a, b, c, same]) => { const r = document.createElement('div'); r.className = 'rrow';
+  r.innerHTML = `<span class="l">${a}</span><span class="b num" style="${same ? 'text-decoration:none' : ''}">${b}</span><span class="ar">${same ? '' : '→'}</span><span class="a num" style="color:${same ? '#9aa3b2' : '#10131B'}">${c}</span>`;
+  $('rows').appendChild(r); });
+{ const r = document.createElement('div'); r.className = 'rrow'; r.style.cssText = 'border-top:3px dashed #e3e6eb;margin-top:10px;padding-top:22px;font-size:38px;font-weight:800';
+  r.innerHTML = `<span class="l">You keep</span><span class="b num" style="font-size:38px">$3.50</span><span class="ar">→</span><span class="a num" style="color:#3478F6;font-size:52px">$15.00</span>`; $('rows').appendChild(r); }
+const ROWS = [...$('rows').children];
+for (let i = 0; i < 6; i++) { const d = document.createElement('span'); d.style.cssText = 'width:34px;height:34px;border-radius:50%;background:#e5484d'; $('rdots').appendChild(d); }
+const RDOTS = [...$('rdots').children];
+const STRIKE = $('aStrike');
+const HERO_HOOK = { x: 220, y: 540, s: 0.95 }, HERO_FIX = { x: 30, y: 700, s: 0.84 };
+
+// ------------------------------------------------------------ seek
+window.__seek = (t) => {
+  const END0 = C('vo_07')[1] + 0.15;               // loop rewind starts
+  const rew = prog(t, END0 + 0.1, END0 + 1.2, E.inOutCubic);
+
+  $('cA').setAttribute('d', blobPath(1070, 150, 150 + 20 * Math.sin(t * 0.8), t * 0.7, 5, 9, 0.14));
+  $('cB').setAttribute('d', blobPath(10, 1800, 190 + 20 * Math.sin(t * 0.7 + 1), t * 0.6 + 2, 6, 9, 0.14));
+
+  // ---------------- amounts -> keep
+  const amt = {}; SEGS.forEach((s) => { amt[s.k] = s.amt; });
+  FIX.forEach((f) => { const p = prog(t, f.th, f.th + 0.55, E.outCubic) * (1 - rew); amt[f.k] = lerp(f.from, f.to, p); });
+  const spent = SEGS.reduce((a, s) => a + amt[s.k], 0);
+  const v = 40 - spent;
+  $('ctrNum').textContent = money(v); $('keepTxt').textContent = money(v);
+
+  // gain punch on the counter
+  let punch = 0; FIX.forEach((f) => { const d = t - (f.th + 0.35); if (d > 0 && d < 0.8) punch = Math.max(punch, Math.exp(-d * 6)); });
+  const hk = t - w('vo_01.three'); if (hk > 0 && hk < 0.8) punch = Math.max(punch, Math.exp(-hk * 6) * 0.8);
+
+  // reveal: counter centre stage
+  const rv = prog(t, REVEAL, REVEAL + 0.6, E.inOutCubic), rvOut = prog(t, w('vo_07.small') - 0.15, w('vo_07.small') + 0.45, E.inOutCubic);
+  const big = rv * (1 - rvOut);
+  const hit = w('vo_06.fifteen') - 0.05, hp = prog(t, hit, hit + 0.5, E.outBack);
+  $('ctr').style.transform = `translateY(${big * 400}px) scale(${lerp(1, 1.3, big) * (1 + 0.07 * punch * (1 - big)) * (1 + 0.08 * hp * (1 - rvOut) * Math.exp(-Math.max(0, t - hit) * 3))})`;
+  const white = big * prog(t, hit - 0.05, hit + 0.15);
+  $('ctrNum').style.color = white > 0.5 ? '#fff' : '#3478F6';
+  $('ctrNum').style.textShadow = punch > 0.05 && big < 0.5 ? `0 0 ${40 * punch}px rgba(52,120,246,${0.55 * punch})` : '';
+  $('ctrLab').style.color = white > 0.5 ? 'rgba(255,255,255,.85)' : '#6b7280';
+  $('ctrSub').style.opacity = big * prog(t, w('vo_06.same') - 0.1, w('vo_06.same') + 0.2);
+  $('sub2').style.opacity = prog(t, w('vo_06.same2') - 0.1, w('vo_06.same2') + 0.15);
+  const x4 = prog(t, w('vo_06.four') - 0.1, w('vo_06.four') + 0.3, E.outBack);
+  $('sub3').style.opacity = x4 > 0 ? 1 : 0; $('sub3').style.transform = `scale(${x4})`;
+  $('burst').setAttribute('d', big > 0 ? blobPath(540, 900, (430 + 18 * Math.sin(t * 2)) * prog(t, hit - 0.05, hit + 0.45, E.outBack) * (1 - rvOut), t * 1.1, 9, 9, 0.12) : '');
+  $('rGlow').setAttribute('r', (540 * big * prog(t, hit, hit + 0.6)).toFixed(0));
+
+  // ---------------- hero bottle
+  const f1 = FX.prod;
+  const toFix = prog(t, f1.te, f1.te + 0.6, E.inOutCubic);
+  const heroOut = prog(t, f1.tx, f1.tx + 0.4, E.inCubic);
+  const back = prog(t, END0 + 0.4, END0 + 1.3, E.outCubic);
+  let hx = lerp(HERO_HOOK.x, HERO_FIX.x, toFix), hy = lerp(HERO_HOOK.y, HERO_FIX.y, toFix), hs = lerp(HERO_HOOK.s, HERO_FIX.s, toFix);
+  hx -= 900 * heroOut;
+  let ho = 1 - heroOut;
+  if (t > END0) { ho = back; hx = HERO_HOOK.x; hy = lerp(HERO_HOOK.y - 260, HERO_HOOK.y, back); hs = HERO_HOOK.s; }
+  const bob = Math.sin(t * 1.6) * 8;
+  set($('hero'), ho, `translate(${hx}px, ${hy + bob}px) scale(${hs})`);
+  const gp = prog(t, w('vo_02.bulk') - 0.15, w('vo_02.bulk') + 0.35, E.outBack) * (1 - heroOut);
+  $('gh1').style.opacity = 0.5 * Math.min(1, gp); $('gh1').style.transform = `translateX(${lerp(110, 0, gp)}px) scale(.82)`;
+  $('gh2').style.opacity = 0.5 * Math.min(1, gp); $('gh2').style.transform = `translateX(${lerp(-110, 0, gp)}px) scale(.82)`;
+  // price tag on its string: tucks away during the fixes, back for the loop
+  const tagGone = prog(t, f1.te - 0.1, f1.te + 0.3, E.inCubic) * (1 - prog(t, END0 + 0.6, END0 + 1.1));
+  const sw = Math.sin(t * 2.2) * 7;
+  $('tag').style.transform = `translate(${tagGone * 60}px, ${-tagGone * 40}px) rotate(${sw + tagGone * 20}deg) scale(${1 - 0.6 * tagGone})`;
+  $('tag').style.opacity = 1 - tagGone;
+  const tx = 416, ty = 309; $('string').setAttribute('d', tagGone > 0.05 ? '' : `M330,200 Q${(330 + tx) / 2},${(200 + ty) / 2 + 40} ${tx + Math.sin(sw * Math.PI / 180) * 4},${ty}`);
+
+  // ---------------- stage label + amounts
+  let cur = null; FIX.forEach((f) => { if (t >= f.te && t < f.tx + 0.3) cur = f; });
+  if (cur) {
+    const pin = prog(t, cur.te + (cur.k === 'prod' ? 0.45 : 0.1), cur.te + (cur.k === 'prod' ? 0.85 : 0.5), E.outExpo), pout = prog(t, cur.tx, cur.tx + 0.3, E.inCubic);
+    set($('lab'), pin * (1 - pout), `translateY(${lerp(30, 0, pin) - 30 * pout}px)`);
+    $('labN').textContent = cur.n; $('labTxt').textContent = cur.lab;
+    const op = prog(t, cur.told - 0.05, cur.told + 0.25, E.outBack);
+    $('aOld').textContent = short(cur.from); $('aOld').appendChild(STRIKE);
+    $('aOld').style.opacity = prog(t, cur.told - 0.05, cur.told + 0.05);
+    $('aOld').style.transform = `scale(${lerp(1.6, 1, op)})`;
+    const np = prog(t, cur.th - 0.05, cur.th + 0.3, E.outBack);
+    const strike = prog(t, w(cur.k === 'prod' ? 'vo_02.become' : 'vo_0' + (FIX.indexOf(cur) + 2) + '.becomes') - 0.05, cur.th, E.inOutCubic);
+    STRIKE.style.transform = `scaleX(${strike})`;
+    $('aOld').style.color = strike > 0.5 ? '#9aa3b2' : '#e5484d';
+    $('aArr').style.opacity = strike; $('aArr').style.transform = `translateX(${lerp(-20, 0, strike)}px)`;
+    $('aArr').style.display = strike > 0 ? '' : 'none';
+    $('aNew').textContent = short(cur.to); $('aNew').style.display = np > 0 ? '' : 'none';
+    $('aNew').style.opacity = Math.min(1, np * 3); $('aNew').style.transform = `scale(${lerp(1.7, 1, np)})`;
+    const gn = prog(t, cur.th + 0.2, cur.th + 0.5, E.outBack);
+    $('aGain').textContent = '+' + short(cur.from - cur.to); $('aGain').style.display = gn > 0 ? '' : 'none'; $('aGain').style.transform = `scale(${gn})`;
+    // gain pill flies up into the counter
+    const fp = prog(t, cur.th + 0.05, cur.th + 0.45, E.inOutCubic);
+    $('fly').textContent = '+' + short(cur.from - cur.to);
+    set($('fly'), fp > 0 && fp < 1 ? Math.min(1, fp * 4) * (1 - prog(t, cur.th + 0.35, cur.th + 0.45)) : 0, `translate(${lerp(720, 620, fp) + 130 * Math.sin(fp * Math.PI)}px, ${lerp(690, 440, fp)}px) scale(${lerp(1, 0.6, fp)})`);
+  } else { set($('lab'), 0); set($('fly'), 0); }
+
+  // ---------------- fix layers slide in / out
+  FIX.forEach((f, j) => {
+    if (f.k === 'prod') { const pin = prog(t, f.te + 0.2, f.te + 0.7, E.outExpo), pout = prog(t, f.tx, f.tx + 0.4, E.inCubic);
+      set(f.el, t >= f.te && t < f.tx + 0.4 ? 1 : 0, `translateX(${900 * (1 - pin) - 900 * pout}px)`); return; }
+    const dir = j % 2 ? 1 : -1;
+    const pin = prog(t, f.te, f.te + 0.55, E.outExpo), pout = prog(t, f.tx, f.tx + 0.4, E.inCubic);
+    set(f.el, t >= f.te && t < f.tx + 0.4 ? 1 : 0, `translateX(${dir * -900 * (1 - pin) + dir * 900 * pout}px)`);
+  });
+  const dots = (sel, t0) => document.querySelectorAll(sel).forEach((d, i) => { d.style.transform = `translateY(${-6 * Math.max(0, Math.sin(t * 9 - i * 0.9))}px)`; });
+  // fix 1 internals
+  { const bk = prog(t, w('vo_02.bulk') - 0.1, w('vo_02.bulk') + 0.3, E.outBack); $('bulk').style.transform = `scale(${bk})`; $('bulk').style.opacity = bk > 0 ? 1 : 0;
+    const c1 = prog(t, w('vo_02.order') - 0.3, w('vo_02.order') + 0.2, E.outBack); $('chat').style.transform = `scale(${lerp(0.85, 1, c1)})`; $('chat').style.opacity = Math.min(1, c1 * 2);
+    const b1 = prog(t, w('vo_02.asked') - 0.1, w('vo_02.asked') + 0.3, E.outBack); $('b1').style.transform = `scale(${b1})`; $('b1').style.transformOrigin = '100% 100%'; $('b1').style.opacity = b1 > 0 ? 1 : 0;
+    const ty0 = w('vo_02.price'), ty1 = w('vo_02.nine') + 0.1;
+    $('typing').style.opacity = t > ty0 && t < ty1 ? 1 : 0; dots('#typing .dot');
+    const b2 = prog(t, ty1, ty1 + 0.3, E.outBack); $('b2').style.transform = `scale(${b2})`; $('b2').style.transformOrigin = '0 100%'; $('b2').style.opacity = b2 > 0 ? 1 : 0; }
+  // fix 2 internals
+  { const th = prog(t, w('vo_03.minimum') - 0.1, w('vo_03.minimum') + 0.3, E.outBack); $('thr').style.transform = `scale(${lerp(0.6, 1, th)})`; $('thr').style.opacity = th > 0 ? 1 : 0;
+    const two = prog(t, w('vo_03.two') - 0.1, w('vo_03.two') + 0.4, E.outCubic), tw = t > w('vo_03.two') - 0.05;
+    $('qty').textContent = tw ? '×2' : '×1'; $('cartTot').textContent = tw ? '$80' : '$40';
+    $('qty').style.transform = `scale(${1 + 0.25 * Math.exp(-Math.max(0, t - w('vo_03.two')) * 6) * (tw ? 1 : 0)})`;
+    $('shipBar').style.width = lerp(53, 100, two) + '%';
+    $('shipMsg').innerHTML = two > 0.95 ? '<span style="color:var(--blue)">✓ FREE shipping unlocked</span>' : 'Add $35 for <span style="color:var(--blue)">FREE shipping</span>';
+    const od = prog(t, w('vo_03.delivery') - 0.1, w('vo_03.delivery') + 0.3, E.outBack); $('oneDel').style.transform = `scale(${od})`; $('oneDel').style.opacity = od > 0 ? 1 : 0;
+    $('parc').style.transform = `translateY(${Math.sin(t * 1.5) * 6}px)`; }
+  // fix 3 internals
+  { const vb = prog(t, w('vo_04.new') - 0.1, w('vo_04.videos') + 0.2, E.inOutCubic);
+    $('vB').style.transform = `translateX(${lerp(100, 0, vb)}%)`; $('vLab').textContent = vb > 0.5 ? 'VIDEO B' : 'VIDEO A';
+    const be = prog(t, w('vo_04.videos') + 0.1, w('vo_04.videos') + 0.4, E.outBack); $('best').style.transform = `scale(${be})`; $('best').style.opacity = be > 0 ? 1 : 0;
+    const cp = prog(t, w('vo_04.becomes') - 0.05, FX.ads.th + 0.35, E.inOutCubic);
+    $('cpsV').textContent = money(lerp(15, 10, cp)); $('cpsBar').style.width = lerp(100, 66.7, cp) + '%'; $('cpsBar').style.background = cp > 0.5 ? '#3478F6' : '#e5484d';
+    const ml = prog(t, w('vo_04.past') - 0.15, w('vo_04.past') + 0.25, E.outBack); $('mail').style.transform = `scale(${lerp(0.7, 1, ml)})`; $('mail').style.opacity = Math.min(1, ml * 2); }
+  // fix 4 internals
+  { [['ck1', 'vo_05.photos'], ['ck2', 'vo_05.details'], ['ck3', 'vo_05.mean']].forEach(([id, k]) => { const p = prog(t, w(k) - 0.15, w(k) + 0.2, E.outBack); $(id).style.opacity = Math.min(1, p * 2); $(id).style.transform = `translateX(${lerp(-30, 0, Math.min(1, p))}px)`; $(id).querySelector('.tick').style.transform = `scale(${p})`; });
+    document.querySelectorAll('#page .th').forEach((d, i) => { const p = prog(t, w('vo_05.clear') + i * 0.12, w('vo_05.clear') + 0.2 + i * 0.12); d.style.background = p > 0.5 ? (i === 0 ? '#cfe0ff' : '#e3ecfb') : '#eef0f3'; d.querySelector('img').style.opacity = p > 0.5 ? 1 : 0.35; });
+    const fw = prog(t, w('vo_05.fewer') - 0.05, w('vo_05.fewer') + 0.4, E.inOutCubic);
+    $('retBadge').style.transform = `scale(${lerp(1, 0.7, fw)})`; $('retBadge').style.background = fw > 0.5 ? '#9aa3b2' : '#e5484d';
+    RDOTS.forEach((d, i) => { const gone = i >= 3 ? prog(t, w('vo_05.fewer') + (i - 3) * 0.12, w('vo_05.fewer') + 0.25 + (i - 3) * 0.12, E.inCubic) : 0; d.style.transform = `scale(${1 - gone})`; d.style.opacity = 1 - gone; });
+    $('rparc').style.transform = `translateY(${Math.sin(t * 1.5) * 6}px)`; }
+
+  // ---------------- hook text
+  const aIn = prog(t, w("vo_01.that's") - 0.1, w("vo_01.that's") + 0.3, E.outExpo), aOut = prog(t, w("vo_01.let's") - 0.2, w("vo_01.let's"), E.inCubic);
+  const bIn = prog(t, w("vo_01.let's") - 0.1, w("vo_01.let's") + 0.3, E.outExpo), qOut = prog(t, C('vo_01')[1] - 0.05, C('vo_01')[1] + 0.3, E.inCubic);
+  set($('qA'), aIn * (1 - aOut), `translateY(${lerp(40, 0, aIn) - 30 * aOut}px)`, aIn < 1 ? `blur(${(1 - aIn) * 10}px)` : '');
+  set($('qB'), bIn * (1 - qOut), `translateY(${lerp(40, 0, bIn) + 40 * qOut}px)`, bIn < 1 ? `blur(${(1 - bIn) * 10}px)` : '');
+  $('q').style.display = aIn > 0 && qOut < 1 ? '' : 'none';
+  const kp = prog(t, w('vo_01.numbers') - 0.1, w('vo_01.numbers') + 0.25, E.outBack); $('qk').style.transform = `scale(${lerp(0.6, 1, kp)}) rotate(${lerp(-6, -2, kp)}deg)`; $('qk').style.opacity = kp > 0 ? 1 : 0;
+
+  // ---------------- bar (visible from frame 1, hidden behind the receipt / next card)
+  const bOut = prog(t, w('vo_07.small') - 0.2, w('vo_07.small') + 0.2, E.inCubic), bBack = prog(t, END0 + 0.15, END0 + 0.7, E.outCubic);
+  const bo = t > END0 ? bBack : 1 - bOut;
+  set($('barWrap'), bo, `translateY(${30 * (1 - bo)}px)`);
+  let x = 0; SEGS.forEach((s) => { const wd = amt[s.k] / 40 * BW; s.el.style.left = x + 'px'; s.el.style.width = wd + 'px'; x += wd;
+    const f = FX[s.k]; const on = f && cur === f ? prog(t, f.te, f.te + 0.3) * (1 - prog(t, f.tx, f.tx + 0.2)) : 0;
+    s.el.style.boxShadow = on > 0 ? `inset -2px 0 0 rgba(255,255,255,.85), inset 0 0 0 ${4 * on}px #ffffff` : 'inset -2px 0 0 rgba(255,255,255,.85)';
+    s.el.style.filter = on > 0 ? `brightness(${1 + 0.25 * on * (0.5 + 0.5 * Math.sin(t * 6))})` : ''; });
+  $('keep').style.left = x + 'px'; $('keep').style.width = (BW - x) + 'px';
+  $('keep').style.boxShadow = `0 0 ${Math.max(punch * 30, big * 30)}px rgba(52,120,246,.9)`;
+  $('note').style.opacity = 1 - big;
+
+  // ---------------- before / after receipt
+  const r0 = w('vo_07.small') - 0.05, rOut = prog(t, w('vo_07.next') - 0.35, w('vo_07.next') + 0.05, E.inCubic);
+  const rIn = prog(t, r0, r0 + 0.5, E.outExpo);
+  set($('rcpt'), rIn * (1 - rOut), `translateY(${lerp(120, 0, rIn) - 80 * rOut}px) scale(${lerp(0.92, 1, rIn)})`);
+  ROWS.forEach((r, i) => { const p = prog(t, r0 + 0.1 + i * 0.08, r0 + 0.4 + i * 0.08, E.outCubic); r.style.opacity = p; r.style.transform = `translateX(${lerp(40, 0, p)}px)`; });
+  { const last = ROWS[ROWS.length - 1], lp = prog(t, w('vo_07.big') - 0.1, w('vo_07.big') + 0.3, E.outBack); last.querySelector('.a').style.transform = `scale(${lerp(1, 1.12, Math.sin(Math.min(1, lp) * Math.PI))})`;
+    last.style.background = lp > 0 ? `rgba(52,120,246,${0.08 * Math.min(1, lp)})` : ''; }
+
+  // ---------------- next episode + follow
+  const pIn = prog(t, w('vo_07.next') - 0.1, w('vo_07.next') + 0.4, E.outExpo), pOut = prog(t, END0, END0 + 0.4, E.inCubic);
+  set($('nx'), pIn * (1 - pOut), `translateY(${lerp(80, 0, pIn) - 120 * pOut}px)`, pIn < 1 ? `blur(${(1 - pIn) * 12}px)` : '');
+  const tf = w('vo_07.follow'); const cIn = prog(t, tf - 0.6, tf - 0.1, E.outCubic), press = prog(t, tf, tf + 0.08) * (1 - prog(t, tf + 0.12, tf + 0.3));
+  $('cursor').style.transform = `translate(${lerp(260, 0, cIn)}px, ${lerp(200, 0, cIn)}px) scale(${1 - 0.15 * press})`; $('cursor').style.opacity = cIn;
+  const done = t > tf + 0.1;
+  $('fBtn').style.transform = `scale(${1 - 0.06 * press + (done ? 0.05 * Math.exp(-(t - tf - 0.1) * 5) : 0)})`;
+  $('fBtn').style.background = done ? '#3478F6' : '#10131B'; $('fTxt').textContent = done ? 'Following' : 'Follow';
+  $('fPlus').style.display = done ? 'none' : ''; $('fCheck').style.display = done ? '' : 'none';
+};
+window.__seek(0);
+</script>
+</body></html>

@@ -112,6 +112,14 @@ async function sendWithResend(msg, settings, http) {
   if (replyTo) body.reply_to = replyTo;
   const tags = resendTags(msg.customArgs);
   if (tags) body.tags = tags;
+  // Attachments: base64 content, same shape for both providers.
+  if (Array.isArray(msg.attachments) && msg.attachments.length) {
+    body.attachments = msg.attachments.map((item) => ({
+      filename: item.filename,
+      content: item.content,
+      ...(item.type ? { content_type: item.type } : {}),
+    }));
+  }
 
   const headers = {
     Authorization: `Bearer ${settings.apiKey}`,

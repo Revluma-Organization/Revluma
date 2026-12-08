@@ -11,6 +11,7 @@ import Customers from "../pages/Customers";
 import NotFound from "../pages/NotFound";
 import PlaceholderPage from "../pages/PlaceholderPage";
 import Checkout from "../pages/Checkout";
+import PayoutReports from "../pages/PayoutReports";
 
 
 // Settings Pages
@@ -47,6 +48,7 @@ export function DashboardRoutes() {
         <Route path="rev-intell/:conversationId" element={<RevIntell />} />
         <Route path="integrations"  element={<Integrations />} />
         <Route path="watchdog"      element={<Watchdog />} />
+        <Route path="payout-reports" element={<PayoutReports />} />
         <Route path="cart-recovery" element={<CartRecovery />} />
         <Route path="customers"     element={<Customers />} />
         <Route path="campaigns"     element={<PlaceholderPage title="Campaigns"     description="Create and manage your marketing campaigns" />} />

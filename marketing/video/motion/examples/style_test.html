@@ -1,0 +1,155 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: 'Schibsted'; src: url('assets/schibsted-grotesk-latin-wght-normal.woff2') format('woff2'); font-weight: 400 900; }
+@font-face { font-family: 'Instrument'; src: url('assets/instrument-sans-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #fff; }
+* { box-sizing: border-box; }
+.layer { position: absolute; inset: 0; overflow: hidden; }
+.center { position: absolute; left: 0; right: 0; top: 50%; text-align: center; transform-origin: 50% 50%; }
+.word { display: inline-block; will-change: transform, filter; }
+.ch { display: inline-block; }
+.blob { position: absolute; border-radius: 50%; }
+.ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; border: 2px solid rgba(37, 99, 235, .18); }
+.grain { position: absolute; inset: 0; opacity: .05; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+</style></head>
+<body>
+<!-- S1/S3/S4: light scene with drifting brand blobs -->
+<div class="layer" id="light">
+  <div class="blob" id="b1" style="width:1300px;height:1300px;background:radial-gradient(circle, rgba(147,197,253,1) 0%, rgba(147,197,253,.55) 35%, rgba(147,197,253,0) 70%)"></div>
+  <div class="blob" id="b2" style="width:1100px;height:1100px;background:radial-gradient(circle, rgba(37,99,235,.42) 0%, rgba(37,99,235,.2) 35%, rgba(37,99,235,0) 70%)"></div>
+  <div class="blob" id="b3" style="width:1200px;height:1200px;background:radial-gradient(circle, rgba(199,210,254,1) 0%, rgba(199,210,254,.5) 35%, rgba(199,210,254,0) 70%)"></div>
+  <div id="rings"></div>
+  <div class="center" id="s1" style="font:800 150px/1.02 Schibsted;letter-spacing:-5px;color:#0b0f1a;margin-top:-80px">
+    <span class="word" id="w_your">Your</span><br>
+    <span class="word" id="w_cust" style="background:linear-gradient(90deg,#2563eb,#38bdf8);-webkit-background-clip:text;color:transparent">customers</span>
+  </div>
+  <div class="center" id="s3" style="font:700 112px Schibsted;letter-spacing:-3px;color:#0b0f1a;margin-top:-60px">Nobody told you</div>
+  <div class="center" id="s4" style="margin-top:-150px">
+    <span class="word" id="w_why" style="font:900 300px Schibsted;letter-spacing:-10px;background:linear-gradient(90deg,#0b0f1a 0%,#0b0f1a 45%,#2563eb 55%,#38bdf8 100%);background-size:260% 100%;-webkit-background-clip:text;color:transparent">why.</span>
+  </div>
+</div>
+<!-- S2: full-bleed brand blue slam -->
+<div class="layer" id="blue" style="background:#2563eb">
+  <div class="center" style="margin-top:-210px"><span class="word" id="w_left" style="font:900 400px Schibsted;letter-spacing:-18px;color:#fff">left.</span></div>
+</div>
+<!-- S5/S6: dark scene revealed by circle wipe -->
+<div class="layer" id="dark">
+  <div id="cam" class="layer">
+    <div class="layer" style="background:radial-gradient(ellipse at 50% 40%, #0e1a3f 0%, #060915 60%, #03040a 100%)"></div>
+    <div id="dRings"></div>
+    <div id="orbWrap" style="position:absolute;left:90px;top:300px;width:900px;height:900px;mix-blend-mode:screen">
+      <img id="orb" style="width:100%;height:100%">
+    </div>
+    <div class="center" id="brand" style="top:1270px;font:800 132px Schibsted;letter-spacing:-4px;color:#fff;text-shadow:0 0 40px rgba(56,189,248,.55)">Revluma</div>
+    <div class="center" id="tag" style="top:1450px;font:500 54px Instrument;color:#cfe3ff;letter-spacing:.5px"></div>
+  </div>
+</div>
+<div class="grain"></div>
+<script src="../lib.js"></script>
+<script>
+const { prog, vel, win, E, lerp, clamp, set, mblur, letters, rng } = M;
+const $ = (id) => document.getElementById(id);
+window.__duration = 6.0;
+
+// orb frames
+const orbFrames = [];
+window.__ready = Promise.all(Array.from({ length: 72 }, (_, i) => new Promise((res) => {
+  const im = new Image(); im.onload = res; im.src = `assets/orb/${String(i + 1).padStart(3, '0')}.jpg`; orbFrames.push(im);
+})));
+
+// letter scramble setup
+const s3L = letters($('s3')); const R = rng(7); const s3T = s3L.map(() => 1.50 + R() * 0.45);
+const brandL = letters($('brand')); const brandT = brandL.map((_, i) => 4.30 + i * 0.055);
+for (let i = 0; i < 6; i++) { const r = document.createElement('div'); r.className = 'ring'; $('rings').appendChild(r); }
+for (let i = 0; i < 4; i++) { const r = document.createElement('div'); r.className = 'ring'; r.style.borderColor = 'rgba(56,189,248,.35)'; $('dRings').appendChild(r); }
+const TAG = 'See what matters.';
+
+window.__seek = (t) => {
+  // ---------- light background drift (always alive) ----------
+  set($('b1'), { x: -400 + 120 * Math.sin(t * 0.7), y: 950 + 90 * Math.cos(t * 0.5) });
+  set($('b2'), { x: 400 + 140 * Math.cos(t * 0.6), y: -450 + 120 * Math.sin(t * 0.8) });
+  set($('b3'), { x: 320 + 100 * Math.sin(t * 0.9 + 1), y: 1150 + 80 * Math.sin(t * 0.4) });
+
+  // ---------- S1 0.00-0.80: "Your" rises, "customers" whips in with motion blur ----------
+  const s1 = t < 0.80;
+  $('s1').style.display = s1 ? '' : 'none';
+  if (s1) {
+    const p1 = prog(t, 0.04, 0.42), p2 = prog(t, 0.22, 0.62);
+    set($('w_your'), { y: lerp(90, 0, p1), o: prog(t, 0.04, 0.2, E.linear), blur: lerp(18, 0, p1) });
+    set($('w_cust'), { x: lerp(520, 0, p2), o: prog(t, 0.22, 0.3, E.linear) });
+    mblur($('w_cust'), 22 * vel(t, 0.22, 0.62) / 6);
+    $('s1').style.transform = `translateY(-50%) scale(${lerp(1.10, 1.0, prog(t, 0, 0.8, E.outCubic))})`;
+  }
+
+  // ---------- S2 0.80-1.45: hard cut to brand blue, "left." slams ----------
+  const s2 = t >= 0.80 && t < 1.45;
+  $('blue').style.display = s2 ? '' : 'none';
+  if (s2) {
+    const p = prog(t, 0.80, 1.10);
+    set($('w_left'), { s: lerp(1.9, 1.0, p), blur: lerp(26, 0, p), o: prog(t, 0.80, 0.86, E.linear) });
+    $('w_left').parentElement.style.transform = `translateY(-50%) scale(${lerp(1, 0.94, prog(t, 1.1, 1.45, E.linear))})`;
+  }
+
+  // ---------- S3 1.45-2.75: letter scramble reveal + ripple rings ----------
+  const s3 = t >= 1.45 && t < 2.95;
+  $('s3').style.display = s3 ? '' : 'none';
+  if (s3) {
+    s3L.forEach((el, i) => {
+      const p = prog(t, s3T[i], s3T[i] + 0.22);
+      el.style.opacity = p; el.style.filter = `blur(${lerp(14, 0, p)}px)`;
+      el.style.transform = `translateY(${lerp(18, 0, p)}px)`;
+    });
+    const out = prog(t, 2.62, 2.92, E.inOutCubic);   // word swap: old line lifts away
+    $('s3').style.transform = `translateY(calc(-50% - ${out * 160}px)) scale(${lerp(1.0, 0.93, prog(t, 1.9, 2.7, E.linear))})`;
+    $('s3').style.opacity = 1 - out; $('s3').style.filter = `blur(${out * 16}px)`;
+  }
+  [...$('rings').children].forEach((r, i) => {
+    const ph = ((t - 1.45) * 0.55 + i / 6) % 1, on = t >= 1.45 && t < 3.6;
+    const d = 300 + ph * 1500; r.style.width = r.style.height = d + 'px';
+    r.style.transform = 'translate(-50%,-50%)'; r.style.opacity = on ? (1 - ph) * 0.9 : 0;
+  });
+
+  // ---------- S4 2.72-3.60: "why." scales in, gradient sweep blue -> ink, slow zoom-out ----------
+  const s4 = t >= 2.72 && t < 3.95;
+  $('s4').style.display = s4 ? '' : 'none';
+  if (s4) {
+    const p = prog(t, 2.72, 3.05);
+    set($('w_why'), { s: lerp(0.55, 1.0, p) * lerp(1, 0.9, prog(t, 3.05, 3.9, E.linear)), y: lerp(120, 0, p), o: prog(t, 2.72, 2.8, E.linear), blur: lerp(20, 0, p) });
+    $('w_why').style.backgroundPosition = `${lerp(100, 0, prog(t, 2.85, 3.45, E.inOutCubic))}% 0`;
+  }
+
+  // ---------- S5 3.55-3.95: circle wipe into the dark scene ----------
+  const wp = prog(t, 3.55, 3.95, E.inOutExpo);
+  $('dark').style.display = t >= 3.55 ? '' : 'none';
+  $('dark').style.clipPath = `circle(${wp * 120}% at 50% 47%)`;
+  $('light').style.display = t < 3.95 ? '' : 'none';
+
+  // ---------- S6 3.55-6.00: orb, pulse rings, brand letters, typed tagline, camera push ----------
+  if (t >= 3.55) {
+    const lt = t - 3.55;
+    const fi = Math.min(orbFrames.length - 1, Math.floor(lt * 30));
+    if ($('orb').src !== orbFrames[fi].src) $('orb').src = orbFrames[fi].src;
+    const po = prog(t, 3.6, 4.3);
+    set($('orbWrap'), { s: lerp(0.35, 1.0, po) * (1 + 0.015 * Math.sin(t * 6)), o: prog(t, 3.6, 3.9, E.linear) });
+    $('cam').style.transform = `scale(${lerp(1.0, 1.06, prog(t, 3.9, 6.0, E.inOutCubic))})`;
+    [...$('dRings').children].forEach((r, i) => {
+      const ph = ((t - 3.9) * 0.45 + i / 4) % 1;
+      const d = 760 + ph * 900; r.style.width = r.style.height = d + 'px';
+      r.style.transform = 'translate(-50%,-50%)'; r.style.top = '750px';
+      r.style.opacity = t > 3.9 ? (1 - ph) * 0.8 : 0;
+    });
+    brandL.forEach((el, i) => {
+      const p = prog(t, brandT[i], brandT[i] + 0.35);
+      el.style.opacity = p; el.style.filter = `blur(${lerp(16, 0, p)}px)`;
+      el.style.transform = `translateY(${lerp(40, 0, p)}px) scale(${lerp(1.3, 1, p)})`;
+    });
+    const n = Math.floor(clamp((t - 4.95) / 0.5) * TAG.length);
+    const caret = t > 4.9 && Math.floor(t * 2.5) % 2 === 0 ? '<span style="color:#38bdf8">|</span>' : '<span style="opacity:0">|</span>';
+    $('tag').innerHTML = TAG.slice(0, n) + (t > 4.9 ? caret : '');
+  }
+};
+window.__seek(0);
+</script>
+</body></html>
