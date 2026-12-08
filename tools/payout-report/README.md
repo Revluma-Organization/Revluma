@@ -71,6 +71,20 @@ the payout's date and ID, and the checks list it as "Note". Every figure that
 is on the report is then complete. To include it, get an export that covers it
 and run the report again.
 
+## What the accountant gets
+
+In Sweden each Shopify payout is booked as its own entry (bank, card fees,
+settlement account), with the payout report as the supporting document. So:
+
+- **One block per payout** in the transaction pages, ending in a payout total
+  equal to the bank deposit, with payment method (card brand, Klarna, Swish)
+  and the amount the customer paid when it was in another currency.
+- **Paid out after this period**: transactions dated in the month that Shopify
+  paid out the next month. This is the month-end balance still at Shopify.
+  It is not in the totals, and only rows dated in the month are counted.
+- **VAT on fees** is labelled as such, with a note: it is the VAT Shopify
+  charged on its own fees, not VAT on sales.
+
 ## Before you send it
 
 - Read the **Reconciliation checks** box. Anything marked "Check" (or a

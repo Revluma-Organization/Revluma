@@ -60,6 +60,12 @@ ACCENT = colors.HexColor("#2B13CF")
 WARN = colors.HexColor("#B42318")
 
 ZERO = Decimal("0")
+MONTHS = {
+    "en": ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December"],
+    "sv": ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober",
+           "november", "december"],
+}
 
 # --------------------------------------------------------------------- labels
 
@@ -82,8 +88,22 @@ LABELS = {
         "refunds_short": "Refunds",
         "net_short": "Net",
         "fees": "Fees",
-        "vat_fees": "VAT (as reported)",
-        "vat_short": "VAT",
+        "vat_fees": "VAT on fees",
+        "vat_short": "VAT on fee",
+        "vat_note": ("VAT on fees is the VAT Shopify charged on its own fees, exactly as in the export. "
+                     "It is not VAT on sales; VAT on sales is in Shopify's sales and tax reports."),
+        "method": "Method",
+        "customer_paid": "Customer paid",
+        "payout_total": "Payout total",
+        "payout_head": "Payout {date} &middot; ID {id} &middot; {n} transactions &middot; net paid out {net} {ccy}",
+        "after_title": "Paid out after this period",
+        "after_body": ("Sales and refunds dated {first} to {last} that Shopify paid out after {end}. They are not "
+                       "in the totals above; each payout appears in full in the report for the month it is "
+                       "paid out. Only transactions dated on or before {end} are counted here. Listed for "
+                       "month-end reconciliation."),
+        "after_detail": "Paid out after this period (transactions dated on or before {end})",
+        "after_total": "Total dated in period",
+        "after_head": "Payout {date} &middot; ID {id} &middot; {n} transactions dated on or before {end} &middot; net {net} {ccy}",
         "net": "Net paid out",
         "payouts": "Payouts",
         "payout_date": "Payout date",
@@ -145,8 +165,8 @@ LABELS = {
         "refunds_short": "Återbetalt",
         "net_short": "Netto",
         "fees": "Avgifter",
-        "vat_fees": "Moms (enligt export)",
-        "vat_short": "Moms",
+        "vat_fees": "Moms på avgifter",
+        "vat_short": "Moms på avgift",
         "net": "Utbetalt netto",
         "payouts": "Utbetalningar",
         "payout_date": "Utbet.datum",
@@ -177,6 +197,20 @@ LABELS = {
                           "och dess belopp finns under sitt ID i Shopify admin (Finance &gt; Payouts)."),
         "note": "Notera",
         "check_ids": "Utbetalnings-ID intakta",
+        "vat_note": ("Moms på avgifter är den moms Shopify debiterat på sina egna avgifter, exakt som i exporten. "
+                     "Det är inte moms på försäljning; den finns i Shopifys försäljnings- och momsrapporter."),
+        "method": "Betalsätt",
+        "customer_paid": "Kunden betalade",
+        "payout_total": "Summa utbetalning",
+        "payout_head": "Utbetalning {date} &middot; ID {id} &middot; {n} transaktioner &middot; netto utbetalt {net} {ccy}",
+        "after_title": "Utbetalt efter perioden",
+        "after_body": ("Försäljning och återbetalningar daterade {first} till {last} som Shopify betalade ut efter "
+                       "{end}. De ingår inte i summorna ovan; varje utbetalning redovisas i sin helhet i rapporten "
+                       "för den månad den betalas ut. Endast transaktioner daterade till och med {end} räknas här. "
+                       "Redovisas för avstämning vid månadsskiftet."),
+        "after_detail": "Utbetalt efter perioden (transaktioner daterade till och med {end})",
+        "after_total": "Summa daterat i perioden",
+        "after_head": "Utbetalning {date} &middot; ID {id} &middot; {n} transaktioner daterade till och med {end} &middot; netto {net} {ccy}",
         "draft": "UTKAST - EJ FÖR BOKFÖRING",
         "ok": "OK",
         "fail": "Kontrollera",
@@ -208,6 +242,9 @@ class Txn:
     net: Decimal
     vat: Decimal | None
     currency: str
+    method: str = ""
+    presentment_amount: Decimal | None = None
+    presentment_currency: str = ""
 
 
 @dataclass
@@ -309,6 +346,42 @@ def damaged_ids(txns: list["Txn"]) -> list[str]:
     return sorted({t.payout_id for t in txns if EXCEL_NUMBER.match(t.payout_id)})
 
 
+CARD_BRANDS = {"master": "Mastercard", "mastercard": "Mastercard", "visa": "Visa",
+               "american_express": "American Express", "amex": "American Express", "maestro": "Maestro",
+               "discover": "Discover", "jcb": "JCB", "diners_club": "Diners Club", "unionpay": "UnionPay"}
+METHODS = {"card": "Card", "klarna": "Klarna", "swish": "Swish", "paypal": "PayPal", "apple_pay": "Apple Pay",
+           "google_pay": "Google Pay", "shop_pay": "Shop Pay", "ideal": "iDEAL", "bancontact": "Bancontact",
+           "mobilepay": "MobilePay", "vipps": "Vipps"}
+
+
+def _method(name: str | None, brand: str | None) -> str:
+    """Payment method as the export states it; for cards, the card brand when Shopify knows it."""
+    name = (name or "").strip().lower()
+    brand = (brand or "").strip().lower()
+    if name == "card" and brand and brand != "unknown":
+        return CARD_BRANDS.get(brand, brand.replace("_", " ").title())
+    return METHODS.get(name, name.replace("_", " ").title())
+
+
+def paid_after(txns: list[Txn], start: date, end: date) -> list["Payout"]:
+    """Transactions dated in the period that Shopify paid out after it (or has not paid out yet).
+
+    Only rows dated on or before `end` are counted, so a later payout that also holds sales from
+    after the period shows just the part that belongs to this period."""
+    groups: "OrderedDict[str, Payout]" = OrderedDict()
+    for t in sorted(txns, key=lambda t: (t.payout_date or date.max, t.payout_id, t.when)):
+        d = t.when.date()
+        if not (start <= d <= end) or (t.payout_date is not None and t.payout_date <= end):
+            continue
+        key = t.payout_id or "pending"
+        p = groups.get(key)
+        if p is None:
+            p = groups[key] = Payout(payout_id=t.payout_id or "", payout_date=t.payout_date,
+                                     status=t.payout_status or "pending", currency=t.currency)
+        p.txns.append(t)
+    return list(groups.values())
+
+
 def load_transactions(path: Path) -> list[Txn]:
     with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh, delimiter=_delimiter(path))
@@ -337,6 +410,10 @@ def load_transactions(path: Path) -> list[Txn]:
                         net=_money(_col(row, "Net")),
                         vat=_money(_col(row, "VAT")) if has_vat else None,
                         currency=(_col(row, "Currency") or "").strip().upper(),
+                        method=_method(_col(row, "Payment Method Name"), _col(row, "Card Brand")),
+                        presentment_amount=(_money(_col(row, "Presentment Amount"))
+                                            if (_col(row, "Presentment Amount") or "").strip() else None),
+                        presentment_currency=(_col(row, "Presentment Currency") or "").strip().upper(),
                     )
                 )
             except ValueError as exc:
@@ -439,6 +516,9 @@ def build(args: argparse.Namespace) -> Path:
     currencies = sorted({t.currency for p in payouts for t in p.txns}) or [company.get("currency", "")]
     has_vat = any(p.vat is not None for p in payouts)
 
+    month_name = ""
+    if start.day == 1 and end.month == start.month and end.year == start.year and (end + timedelta(days=1)).day == 1:
+        month_name = f"{MONTHS[args.lang][start.month - 1]} {start.year}"
     report_no = args.report_no or f"{company.get('report_prefix', 'PR')}-{start:%Y%m%d}-{end:%Y%m%d}"
     prepared_on = date.today().isoformat()
 
@@ -452,6 +532,10 @@ def build(args: argparse.Namespace) -> Path:
         "muted": ParagraphStyle("muted", fontName="Helvetica", fontSize=7.5, leading=10, textColor=MUTED),
         "kv_k": ParagraphStyle("kv_k", fontName="Helvetica", fontSize=7.5, leading=10, textColor=MUTED),
         "kv_v": ParagraphStyle("kv_v", fontName="Helvetica-Bold", fontSize=8.5, leading=11, textColor=INK),
+        "h2keep": ParagraphStyle("h2keep", fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=INK,
+                                 spaceBefore=6, spaceAfter=5, keepWithNext=1),
+        "phead": ParagraphStyle("phead", fontName="Helvetica-Bold", fontSize=8.2, leading=11, textColor=INK,
+                                spaceAfter=2, keepWithNext=1),
         "big": ParagraphStyle("big", fontName="Helvetica-Bold", fontSize=12.5, leading=15, textColor=INK),
     }
 
@@ -480,7 +564,7 @@ def build(args: argparse.Namespace) -> Path:
         [P(L["title"], "big")],
         [P(L["subtitle"], "muted")],
         [Spacer(1, 4)],
-        [P(f"{L['period']}<br/><b>{start.isoformat()} &ndash; {end.isoformat()}</b>", "kv_k")],
+        [P(f"{L['period']}<br/><b>{month_name + '<br/>' if month_name else ''}{start.isoformat()} &ndash; {end.isoformat()}</b>", "kv_k")],
         [P(f"{L['currency']}: <b>{', '.join(currencies)}</b>", "kv_k")],
         [P(f"{L['report_no']}: <b>{esc(report_no)}</b>", "kv_k")],
         [P(f"{L['generated']}: <b>{prepared_on}</b>", "kv_k")],
@@ -566,7 +650,7 @@ def build(args: argparse.Namespace) -> Path:
     else:
         hdr = [L["payout_date"], L["payout_id"], L["count"], L["charges_short"], L["refunds_short"], L["other_short"], L["fees"]]
         if has_vat:
-            hdr.append(L["vat_short"])
+            hdr.append(L["vat_fees"])
         hdr.append(L["net"])
         rows = [hdr]
         for p in payouts:
@@ -585,6 +669,21 @@ def build(args: argparse.Namespace) -> Path:
             rows.append(t)
         story.append(_grid(rows, numeric_from=2, total_row=not multi_ccy, bold_last_col=True, lead_widths=[19, 24, 10]))
     story.append(Spacer(1, 10))
+
+    # ------------------------------------------------- paid out after the period
+    # Only meaningful when the export runs to the end of the period; otherwise the list is partial.
+    after = paid_after(txns, start, end) if last_txn and last_txn >= end else []
+    if after and not multi_ccy:
+        a_txns = [t for p in after for t in p.txns]
+        story.append(KeepTogether([
+            P(L["after_title"], "h2"),
+            P(L["after_body"].format(first=fdate(min(t.when.date() for t in a_txns)),
+                                     last=fdate(max(t.when.date() for t in a_txns)), end=fdate(end)), "muted"),
+            Spacer(1, 4),
+            _grid(_payout_rows(after, L, args.lang, has_vat, L["after_total"]), numeric_from=2, total_row=True,
+                  bold_last_col=True, lead_widths=[19, 24, 10]),
+        ]))
+        story.append(Spacer(1, 10))
 
     # ----------------------------------------------------------------- checks
     def _row_ok(t: Txn) -> bool:
@@ -634,6 +733,8 @@ def build(args: argparse.Namespace) -> Path:
     ]
     if prepared_by:
         src_lines.append(f"{L['prepared_by']}: {esc(prepared_by)}")
+    if has_vat:
+        src_lines.append(L["vat_note"])
     src_lines.append(L["not_issued"])
     sb = Table([[P("<br/>".join(src_lines), "muted")]])
     sb.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, LINE), ("BACKGROUND", (0, 0), (-1, -1), WASH),
@@ -642,23 +743,47 @@ def build(args: argparse.Namespace) -> Path:
     story.append(KeepTogether([sb]))
 
     # ---------------------------------------------------------- detail pages
-    if payouts and not args.no_detail:
-        story.append(PageBreak())
-        story.append(P(L["detail"], "h2"))
-        hdr = [L["txn_date"], L["type"], L["order"], L["payout_id"], L["amount"], L["fee"]]
-        if has_vat:
-            hdr.append(L["vat_short"])
-        hdr.append(L["net_short"])
-        rows = [hdr]
-        for p in payouts:
-            for t in sorted(p.txns, key=lambda t: t.when):
-                r = [t.when.strftime("%Y-%m-%d %H:%M"), t.type, t.order, t.payout_id or L["pending"],
+    # One block per payout, ending in a subtotal equal to the bank deposit, so each payout can be
+    # filed as the supporting document for its own bookkeeping entry.
+    def detail_blocks(groups: list[Payout], partial_note: bool) -> list:
+        blocks: list = []
+        for p in groups:
+            ts = sorted(p.txns, key=lambda t: t.when)
+            head = L["after_head" if partial_note else "payout_head"].format(end=fdate(end), date=fdate(p.payout_date) or L["pending"], id=esc(p.payout_id or L["pending"]),
+                                           n=len(ts), net=fmt(p.net, args.lang), ccy=p.currency)
+            hdr = [L["txn_date"], L["type"], L["order"], L["method"], L["customer_paid"], L["amount"], L["fee"]]
+            if has_vat:
+                hdr.append(L["vat_short"])
+            hdr.append(L["net_short"])
+            rows = [hdr]
+            for t in ts:
+                paid = ""
+                if t.presentment_amount is not None and t.presentment_currency and t.presentment_currency != t.currency:
+                    paid = f"{fmt(t.presentment_amount, args.lang)} {t.presentment_currency}"
+                r = [t.when.strftime("%Y-%m-%d %H:%M"), t.type.capitalize(), t.order, t.method, paid,
                      fmt(t.amount, args.lang), fmt(t.fee, args.lang)]
                 if has_vat:
                     r.append(fmt(t.vat, args.lang))
                 r.append(fmt(t.net, args.lang))
                 rows.append(r)
-        story.append(_grid(rows, numeric_from=4, total_row=False, small=True, lead_widths=[27, 22, 16, 28]))
+            tot_row = [L["after_total"] if partial_note else L["payout_total"], "", "", "", "",
+                       fmt(sum((t.amount for t in ts), ZERO), args.lang), fmt(-sum((t.fee for t in ts), ZERO), args.lang)]
+            if has_vat:
+                tot_row.append(fmt(sum((t.vat or ZERO for t in ts), ZERO), args.lang))
+            tot_row.append(fmt(p.net, args.lang))
+            rows.append(tot_row)
+            blocks += [P(head, "phead"),
+                       _grid(rows, numeric_from=4, total_row=True, small=True, lead_widths=[23, 14, 14, 25]),
+                       Spacer(1, 9)]
+        return blocks
+
+    if payouts and not args.no_detail:
+        story.append(PageBreak())
+        story.append(P(L["detail"], "h2"))
+        story += detail_blocks(payouts, False)
+        if after and not multi_ccy:
+            story.append(P(L["after_detail"].format(end=fdate(end)), "h2keep"))
+            story += detail_blocks(after, True)
 
     # ------------------------------------------------------ every-page chrome
     header_line = company["legal_name"]
@@ -724,6 +849,30 @@ def build(args: argparse.Namespace) -> Path:
     )
     doc.build(story, canvasmaker=NumberedCanvas)
     return out
+
+
+def _payout_rows(groups: list[Payout], L: dict, lang: str, has_vat: bool, total_label: str) -> list[list]:
+    hdr = [L["payout_date"], L["payout_id"], L["count"], L["charges_short"], L["refunds_short"], L["other_short"], L["fees"]]
+    if has_vat:
+        hdr.append(L["vat_fees"])
+    hdr.append(L["net"])
+    rows = [hdr]
+    for p in groups:
+        r = [fdate(p.payout_date), p.payout_id or L["pending"], str(len(p.txns)), fmt(p.charges, lang),
+             fmt(p.refunds, lang), fmt(p.other, lang), fmt(-p.fees, lang)]
+        if has_vat:
+            r.append(fmt(p.vat, lang))
+        r.append(fmt(p.net, lang))
+        rows.append(r)
+    t = [total_label, "", str(sum(len(p.txns) for p in groups))]
+    for attr in ("charges", "refunds", "other"):
+        t.append(fmt(sum((getattr(p, attr) for p in groups), ZERO), lang))
+    t.append(fmt(-sum((p.fees for p in groups), ZERO), lang))
+    if has_vat:
+        t.append(fmt(sum((p.vat or ZERO for p in groups), ZERO), lang))
+    t.append(fmt(sum((p.net for p in groups), ZERO), lang))
+    rows.append(t)
+    return rows
 
 
 def _grid(rows: list[list], numeric_from: int, total_row: bool, bold_last_col: bool = False, small: bool = False,

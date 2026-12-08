@@ -101,3 +101,16 @@ def test_partly_covered_payout_is_left_out_of_the_totals_and_disclosed(tmp_path)
     assert "784.00" in text            # net of the 16 Nov payout only
     assert "882.00" not in text        # never the total including the partial payout
     assert "Not included in this report" in text and "111111111111" in text
+
+
+def test_paid_after_counts_only_rows_dated_in_the_period():
+    from types import SimpleNamespace as NS
+    from datetime import datetime
+    mk = lambda d, pd, pid, net: NS(when=datetime(*d), payout_date=pd, payout_id=pid, payout_status="paid",
+                                    currency="SEK", type="charge", amount=Decimal(net), fee=Decimal("0"),
+                                    net=Decimal(net), vat=None)
+    txns = [mk((2026, 11, 20), date(2026, 11, 30), "A", "10"),   # paid in period: not listed
+            mk((2026, 11, 28), date(2026, 12, 7), "B", "20"),    # dated in period, paid after: listed
+            mk((2026, 12, 1), date(2026, 12, 7), "B", "40")]     # same payout but dated after: not counted
+    after = pr.paid_after(txns, date(2026, 11, 1), date(2026, 11, 30))
+    assert [(p.payout_id, len(p.txns), p.net) for p in after] == [("B", 1, Decimal("20"))]
