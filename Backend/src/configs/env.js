@@ -17,10 +17,9 @@ const REQUIRED_ENV_VARS = [
   'GOOGLE_CLIENT_ID'
 ];
 
-// Payment vars — warn if missing but do not crash
-// Set PAYSTACK_SECRET_KEY in Render before enabling payments
-if (!process.env.PAYSTACK_SECRET_KEY) {
-  console.warn('[WARN] PAYSTACK_SECRET_KEY not set — payment endpoints will not function');
+// Shopify App Billing optional vars (App Bridge / Managed Pricing)
+if (!process.env.SHOPIFY_API_KEY || !process.env.SHOPIFY_API_SECRET) {
+  console.warn('[WARN] SHOPIFY_API_KEY / SHOPIFY_API_SECRET not set — Shopify OAuth & App Billing disabled');
 }
 
 // Sign in with Apple is optional: without APPLE_CLIENT_ID (the Services ID) the

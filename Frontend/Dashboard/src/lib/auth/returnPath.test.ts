@@ -30,8 +30,8 @@ describe('return path through sign-up, sign-in and onboarding', () => {
     expect(win.revlumaAuth.destinationAfterSignIn({ onboarding_completed: false })).toBe('/auth/onboarding.html');
     expect(win.revlumaAuth.pendingNext()).toBe(INSTALL);
     expect(win.revlumaAuth.destinationAfterOnboarding()).toBe(INSTALL);
-    // Used once: a later onboarding goes to the plan page as before.
-    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/auth/choose-plan.html');
+    // Used once: a later onboarding goes to the billing plans screen as before.
+    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/settings/subscription');
   });
 
   it('sends a returning merchant straight back to the link after sign-in', () => {
@@ -62,7 +62,7 @@ describe('return path through sign-up, sign-in and onboarding', () => {
     const win = load(`?next=${encodeURIComponent(next)}`);
     expect(win.sessionStorage.getItem('rv-next')).toBeNull();
     expect(win.revlumaAuth.destinationAfterSignIn({ onboarding_completed: true })).toBe('/dashboard/overview');
-    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/auth/choose-plan.html');
+    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/settings/subscription');
   });
 
   it('ignores a tampered stored value', () => {

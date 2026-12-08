@@ -18,6 +18,6 @@ export const invoice: Invoice = {
   total: 75600,
   amount_paid: 75600,
   line_items: [{ description: "Revluma Premium plan, billed yearly", quantity: 1, unit_amount: 75600, amount: 75600 }],
-  payment: { provider: "paystack", reference: "RVL-abc", channel: "card", card: { brand: "mastercard", last4: "5559", exp_month: 4, exp_year: 2029, bank: "Zenith", channel: "card", country: "NG" } },
+  payment: { provider: "shopify", reference: "RVL-abc", channel: "shopify_billing", card: { brand: "mastercard", last4: "5559", exp_month: 4, exp_year: 2029, bank: "Zenith", channel: "card", country: "NG" } },
   bill_to: { name: "Northwind Goods", email: "owner@example.test" },
 };

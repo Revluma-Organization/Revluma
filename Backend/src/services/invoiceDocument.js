@@ -272,7 +272,7 @@ function renderInvoicePdf(invoice = {}, { seller = SELLER, issuedAt = null } = {
   c.line(MARGIN, footerY, PAGE_WIDTH - MARGIN, footerY, { color: [0.88, 0.89, 0.91] });
   c.text(paymentBits.join('  ·  ') || ' ', { y: footerY + 14, size: 8, color: [0.45, 0.48, 0.53] });
   c.text(
-    'Revluma never stores card numbers. Charges are processed by Paystack.',
+    'Revluma never stores card numbers. Charges are billed through Shopify Billing.',
     { y: footerY + 28, size: 8, color: [0.6, 0.63, 0.67] },
   );
 

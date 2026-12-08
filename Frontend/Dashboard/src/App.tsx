@@ -25,6 +25,7 @@ import NotFound from './pages/NotFound';
 import SecureAccount from './pages/SecureAccount';
 import { getAccessToken } from './lib/auth/session';
 import { getApiBaseUrl } from './lib/api';
+import { persistShopifyContext, readShopifyContext } from './lib/shopify/appBridge';
 import { startActivityTracking, trackPageView } from './lib/telemetry/activity';
 import { SupportViewBanner, SupportViewEnded, useSupportViewState } from './components/SupportViewBanner';
 
@@ -58,11 +59,26 @@ function App() {
 
   useEffect(() => {
     if (automationPreviewPath || !isHydrated) return;
+    const params = new URLSearchParams(location.search);
+    const shopifyCtx = readShopifyContext(location.search);
+    if (shopifyCtx.embedded) {
+      persistShopifyContext(shopifyCtx);
+      // Fresh App Bridge launch or missing access token inside Shopify Admin:
+      // exchange the Shopify session token automatically (no email/password gate).
+      if (shopifyCtx.idToken || !getAccessToken()) {
+        void useAuthStore.getState().exchangeShopifySession();
+        return;
+      }
+    }
+    if (!getAccessToken() && params.get('shopify') === 'connected') {
+      void useAuthStore.getState().restoreCookieSession();
+      return;
+    }
     // Only hit the network when a token exists — avoids redirect loops for guests.
     if (getAccessToken()) {
       void checkSession();
     }
-  }, [isHydrated, checkSession, automationPreviewPath]);
+  }, [isHydrated, checkSession, automationPreviewPath, location.search]);
 
   // Sample presentation never mounts authentication synchronisation or session requests.
   if (automationPreviewPath && AutomationPreview) {

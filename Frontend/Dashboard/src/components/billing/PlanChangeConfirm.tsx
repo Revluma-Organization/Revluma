@@ -120,7 +120,7 @@ export const PlanChangeConfirm: FC<{
               </div>
             ) : null}
             <div className="flex items-baseline justify-between gap-4 py-3">
-              <dt className="text-[13px] font-semibold text-ink">Charged today</dt>
+              <dt className="text-[13px] font-semibold text-ink">Estimated today</dt>
               <dd className="text-[15px] font-semibold tabular-nums text-ink">{formatMoney(chargedToday)}</dd>
             </div>
           </dl>
@@ -131,10 +131,10 @@ export const PlanChangeConfirm: FC<{
           <p className="mt-3 flex items-start gap-2 text-[12.5px] leading-5 text-ink-muted">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {upgrade
-              ? "Charged to your card on file today, for the rest of this billing period. Your renewal date doesn't change."
+              ? "You'll review and approve the new plan on Shopify's confirmation screen. Shopify applies prorated billing automatically on your store invoice."
               : creditForward > 0
-                ? `${formatMoney(creditForward)} of unused time becomes credit and comes off your next invoice. Your renewal date doesn't change.`
-                : "Nothing is charged today. The new price starts at your next renewal, and your renewal date doesn't change."}
+                ? `${formatMoney(creditForward)} of unused time is credited by Shopify App Billing toward future cycles. You'll confirm the change on Shopify.`
+                : "You'll confirm the new plan on Shopify's approval screen. Your updated pricing applies on your Shopify billing cycle."}
           </p>
         ) : null}
 
@@ -155,7 +155,7 @@ export const PlanChangeConfirm: FC<{
             }}
             className={ui.primaryButton}
           >
-            {working ? "Changing…" : chargedToday > 0 ? `Pay ${formatMoney(chargedToday)} and switch` : "Confirm change"}
+            {working ? "Opening Shopify…" : chargedToday > 0 ? `Continue (${formatMoney(chargedToday)})` : "Continue to Shopify"}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>

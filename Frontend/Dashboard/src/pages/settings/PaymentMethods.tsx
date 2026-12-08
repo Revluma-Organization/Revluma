@@ -1,5 +1,4 @@
 import { type FC } from "react";
-import { useLocation } from "react-router-dom";
 import { CreditCard, ShieldCheck, Wallet } from "lucide-react";
 import { BillingPageHeader } from "@/components/billing/BillingPageHeader";
 import { BillingSection, useBillingData } from "@/components/billing/BillingSurface";
@@ -8,38 +7,32 @@ import { PaymentMethodsSection } from "@/components/billing/PaymentMethodsSectio
 import { cn } from "@/lib/utils";
 
 /**
- * Payment methods.
+ * Payment methods — Shopify App Billing.
  *
- * The card itself now lives in `PaymentMethodsSection`, shared with Overview so
- * the two can never disagree. What stays here is what only makes sense with
- * room to explain it: which methods Paystack accepts, and how card data is
- * handled.
- *
- * Note what is *not* here any more: a "set as default" control, a remove
- * control, an "add payment method" form. Paystack exposes exactly one card to
- * us and manages it on its own hosted page. Buttons that cannot work are worse
- * than no buttons.
+ * Shopify collects and manages the merchant's payment method directly inside
+ * Shopify Admin → Settings → Billing.
  */
 
 const ACCEPTED: { group: string; brands: PaymentBrand[] }[] = [
-  { group: "Cards", brands: ["visa", "mastercard", "verve", "amex"] },
+  { group: "Billing platform", brands: ["shopify"] },
+  { group: "Cards", brands: ["visa", "mastercard", "amex"] },
   { group: "Wallets", brands: ["applepay", "googlepay", "paypal"] },
-  { group: "Processors", brands: ["stripe", "paystack"] },
 ];
 
 export const PaymentMethods: FC = () => {
-  const { pathname } = useLocation();
   const { snapshot, loading, reload } = useBillingData();
 
   return (
     <div className="space-y-6">
       <BillingPageHeader
         title="Payment methods"
-        description="The card that pays for your plan, and what we can see of it."
+        description="Your subscription is billed securely through Shopify App Billing."
       />
 
       <PaymentMethodsSection
         card={snapshot?.card ?? null}
+        manageUrl={snapshot?.manageUrl ?? null}
+        shopDomain={snapshot?.shopDomain ?? null}
         loading={loading}
         failed={Boolean(snapshot?.failed.card)}
         onRetry={() => void reload()}
@@ -49,7 +42,7 @@ export const PaymentMethods: FC = () => {
       <BillingSection
         id="accepted-methods"
         title="Accepted payment methods"
-        description="Paystack accepts these at checkout, depending on your country."
+        description="Shopify supports these billing methods depending on your store's region and Shopify plan."
       >
         <div className="grid grid-cols-1 divide-y divide-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {ACCEPTED.map(({ group, brands }) => (
@@ -67,16 +60,16 @@ export const PaymentMethods: FC = () => {
           ))}
         </div>
         <p className="border-t border-line bg-subtle px-5 py-3 text-[12.5px] leading-5 text-ink-muted sm:px-6">
-          Bank transfer, USSD and mobile money are also available where Paystack supports them. All charges are in USD.
+          All charges are processed in US dollars (USD) on your Shopify invoice.
         </p>
       </BillingSection>
 
-      <BillingSection id="card-security" title="How card data is handled">
+      <BillingSection id="card-security" title="How billing data is handled">
         <dl className="grid grid-cols-1 divide-y divide-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {[
-            { icon: ShieldCheck, title: "PCI DSS Level 1", body: "Cards are processed by Paystack, certified to the highest payment security standard." },
-            { icon: CreditCard, title: "Never stored by Revluma", body: "We keep only the brand, last four digits and expiry, so you can see which card is charged." },
-            { icon: Wallet, title: "One card, replaced in place", body: "Replacing your card opens Paystack's secure form right here with a temporary $1 verification charge that is refunded right away. Your plan and renewal date don't change." },
+            { icon: ShieldCheck, title: "Shopify App Billing", body: "Subscriptions, trials, and renewals are processed natively by Shopify on your store invoice." },
+            { icon: CreditCard, title: "Never stored by Revluma", body: "Revluma never sees, collects, or stores your credit card details." },
+            { icon: Wallet, title: "Managed in Shopify Admin", body: "Update your payment card or billing preferences anytime from Shopify Admin → Settings → Billing." },
           ].map(({ icon: Icon, title, body }) => (
             <div key={title} className="px-5 py-5 sm:px-6">
               <div className={cn("flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand-deep")}>

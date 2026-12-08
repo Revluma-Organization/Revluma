@@ -1,10 +1,9 @@
 /**
- * Billing records: turn Paystack payment rows into invoices and a card on file.
+ * Billing records: turn payment transaction rows into merchant invoices.
  *
- * Revluma never sees card numbers. Paystack returns an `authorization` object
- * after a successful charge; only display-safe fields are kept from it (brand,
- * last 4, expiry, issuing bank, channel). The reusable `authorization_code`,
- * `signature` and `bin` are dropped here and are never stored or returned.
+ * Subscriptions and invoices are billed through Shopify App Billing. Revluma
+ * never sees or stores raw card numbers. Display-safe summary fields are kept
+ * when present while any legacy gateway tokens are dropped.
  */
 
 const PLAN_LABELS = { starter: 'Starter', premium: 'Premium' };
@@ -116,7 +115,8 @@ function toInvoice(row, { country = null } = {}) {
   const plan = typeof row.plan === 'string' ? row.plan.toLowerCase() : null;
   const planName = PLAN_LABELS[plan] || 'Revluma';
   const cycle = meta.billing_cycle === 'annual' ? 'annual' : 'monthly';
-  const amount = Number.isFinite(Number(row.amount_kobo)) ? Number(row.amount_kobo) : 0;
+  const rawMinor = row.amount_cents ?? row.amount_kobo;
+  const amount = Number.isFinite(Number(rawMinor)) ? Number(rawMinor) : 0;
   const paidAt = isoOrNull(meta.paid_at) || isoOrNull(row.created_at);
   const periodStart = isoOrNull(meta.period_start) || paidAt;
   const periodEnd = isoOrNull(meta.period_end) || (periodStart ? addPeriod(periodStart, cycle).toISOString() : null);
@@ -128,6 +128,7 @@ function toInvoice(row, { country = null } = {}) {
   const chargedTax = Number.isFinite(Number(meta.tax_minor)) ? Number(meta.tax_minor) : 0;
   const taxLabel = typeof meta.tax_label === 'string' && meta.tax_label ? meta.tax_label : (chargedTax ? 'Tax' : null);
   const subtotal = amount - chargedTax;
+  const provider = cleanText(row.provider, 30) || 'shopify';
 
   return {
     id:            row.id,
@@ -153,9 +154,9 @@ function toInvoice(row, { country = null } = {}) {
         : []),
     ],
     payment: {
-      provider:  'paystack',
-      reference: cleanText(row.paystack_reference, 100),
-      channel:   card?.channel || cleanText(meta.channel, 30),
+      provider,
+      reference: cleanText(row.external_reference || row.paystack_reference, 120),
+      channel:   card?.channel || cleanText(meta.channel, 30) || (provider === 'shopify' ? 'shopify_billing' : null),
       card,
     },
   };

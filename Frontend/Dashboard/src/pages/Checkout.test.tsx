@@ -1,259 +1,173 @@
-const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
-const openPaystackCheckoutMock = vi.hoisted(() => vi.fn());
-const checkSessionMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Checkout, resolveCheckoutSelection } from "./Checkout";
 
-vi.mock("@/lib/paystackInline", () => ({
-  openPaystackCheckout: (...args: unknown[]) => openPaystackCheckoutMock(...args),
-}));
+const apiMock = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn() }));
+const checkSessionMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const navigateTopMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
   api: apiMock,
-  getApiBaseUrl: () => "https://api.example.test/api/v1",
   ApiError: class extends Error {
     status: number;
     body: unknown;
-    constructor(status: number, message: string, body?: unknown) {
-      super(message);
-      this.status = status;
-      this.body = body;
+    constructor(s: number, m: string, b?: unknown) {
+      super(m);
+      this.status = s;
+      this.body = b;
     }
   },
 }));
-
+vi.mock("@/lib/shopify/appBridge", () => ({
+  navigateTopOrAppBridge: (...args: unknown[]) => navigateTopMock(...args),
+}));
 vi.mock("@/store/authStore", () => ({
-  useAuthStore: (selector: (s: { user: { email: string } | null; checkSession: () => Promise<void> }) => unknown) =>
-    selector({ user: { email: "owner@example.test" }, checkSession: checkSessionMock }),
+  useAuthStore: (selector: (s: unknown) => unknown) =>
+    selector({
+      user: { email: "merchant@example.com", name: "Merchant" },
+      checkSession: checkSessionMock,
+    }),
 }));
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { Checkout, resolveCheckoutSelection } from "./Checkout";
+import { ApiError } from "@/lib/api";
 
-const post = apiMock.post;
-const get = apiMock.get;
-
-function renderAt(path: string) {
+function renderCheckout(initialEntry: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Checkout />
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <Routes>
+        <Route path="/dashboard/checkout" element={<Checkout />} />
+        <Route path="/dashboard/overview" element={<p>overview</p>} />
+        <Route path="/dashboard/settings/billing" element={<p>billing</p>} />
+        <Route path="/dashboard/integrations" element={<p>integrations</p>} />
+      </Routes>
     </MemoryRouter>,
   );
 }
 
 beforeEach(() => {
-  post.mockReset();
-  get.mockReset();
-  openPaystackCheckoutMock.mockReset();
+  apiMock.post.mockReset();
+  apiMock.get.mockReset();
   checkSessionMock.mockClear();
+  navigateTopMock.mockReset();
 });
 
-describe("Checkout", () => {
-  it("resolves plan and cycle with USD prices", () => {
-    expect(resolveCheckoutSelection("premium", "yearly")).toMatchObject({
+describe("resolveCheckoutSelection", () => {
+  it("resolves plan names and annual totals in USD", () => {
+    expect(resolveCheckoutSelection("starter", "monthly")).toEqual({
+      plan: "starter",
+      cycle: "monthly",
+      name: "Starter",
+      perMonth: 19,
+      total: 19,
+    });
+    expect(resolveCheckoutSelection("premium", "annual")).toEqual({
       plan: "premium",
       cycle: "annual",
+      name: "Premium",
       perMonth: 23,
       total: 276,
     });
-    expect(resolveCheckoutSelection("starter", "monthly")).toMatchObject({
-      plan: "starter",
-      cycle: "monthly",
-      total: 19,
-    });
-    expect(resolveCheckoutSelection("growth", null)).toMatchObject({ plan: "starter" });
-    expect(resolveCheckoutSelection("scale", "annual")).toMatchObject({ plan: "premium", total: 276 });
-    expect(resolveCheckoutSelection("enterprise", "weekly")).toMatchObject({
-      plan: "starter",
-      cycle: "monthly",
-    });
+    expect(resolveCheckoutSelection("growth", "yearly").plan).toBe("starter");
+    expect(resolveCheckoutSelection("scale", "monthly").plan).toBe("premium");
   });
+});
 
-  it("never asks for card details and shows USD total and accepted methods", () => {
-    const { container } = renderAt("/dashboard/checkout?plan=premium&interval=yearly");
-    expect(container.querySelectorAll("input")).toHaveLength(0);
-    expect(screen.queryByText(/card number|cvv/i)).not.toBeInTheDocument();
+describe("Checkout page (Shopify App Billing)", () => {
+  it("displays order summary without local card inputs and redirects to Shopify confirmation URL", async () => {
+    apiMock.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          mode: "graphql",
+          confirmation_url: "https://admin.shopify.com/store/demo/charges/123/confirm_recurring",
+          authorization_url: "https://admin.shopify.com/store/demo/charges/123/confirm_recurring",
+          reference: "shp_ref_1",
+          plan: "premium",
+          billing_cycle: "annual",
+        },
+      },
+    });
+
+    const { container } = renderCheckout("/dashboard/checkout?plan=premium&interval=annual");
+
     expect(screen.getByTestId("checkout-plan")).toHaveTextContent("Revluma Premium");
     expect(screen.getByTestId("checkout-total")).toHaveTextContent("$276");
-    expect(screen.getByText("US dollars (USD)")).toBeInTheDocument();
-    expect(screen.getByText(/Apple Pay, Google Pay, bank, USSD, bank transfer and mobile money/i)).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/₦|NGN/);
+    expect(container.querySelectorAll("input")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve \$276 in Shopify/i }));
+
+    await waitFor(() =>
+      expect(apiMock.post).toHaveBeenCalledWith(
+        "/subscriptions/initialize",
+        expect.objectContaining({
+          plan: "premium",
+          billing_cycle: "annual",
+          currency: "USD",
+        }),
+        { skipAuthRedirect: true },
+      ),
+    );
+    expect(navigateTopMock).toHaveBeenCalledWith(
+      "https://admin.shopify.com/store/demo/charges/123/confirm_recurring",
+    );
   });
 
-  it("opens Paystack Inline in-app when access_code + public_key are returned and verifies payment", async () => {
-    post.mockResolvedValue({
+  it("reconciles ?charge_id= returns from Shopify Admin automatically", async () => {
+    apiMock.post.mockResolvedValue({
       data: {
         success: true,
         data: {
-          access_code: "acc_inline_1",
-          public_key: "pk_test_inline",
-          reference: "rev_inline_1",
-          authorization_url: "https://checkout.paystack.com/rev_inline_1",
+          synced: true,
+          active: true,
           plan: "starter",
           billing_cycle: "monthly",
+          status: "active",
         },
       },
-    } as never);
-
-    openPaystackCheckoutMock.mockImplementation(async (args: { onLoad?: () => void; onSuccess: (ref: string) => void }) => {
-      args.onLoad?.();
-      args.onSuccess("rev_inline_1");
     });
 
-    get.mockResolvedValue({
-      status: 200,
-      data: {
-        success: true,
-        data: { plan: "starter", billing_cycle: "monthly", status: "active", recurring: true },
-      },
-    } as never);
+    renderCheckout("/dashboard/checkout?plan=starter&charge_id=987654321");
 
-    renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
+    expect(await screen.findByTestId("checkout-success")).toHaveTextContent(
+      "Revluma Starter is active",
+    );
+    expect(apiMock.post).toHaveBeenCalledWith(
+      "/billing/subscriptions/sync",
+      { charge_id: "987654321" },
+      expect.anything(),
+    );
+    expect(checkSessionMock).toHaveBeenCalled();
+  });
 
-    await waitFor(() => expect(screen.getByTestId("checkout-success")).toBeInTheDocument());
-    expect(checkSessionMock).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("checkout-success")).toHaveTextContent("Revluma Starter is active");
-    expect(screen.getByTestId("checkout-success")).toHaveTextContent("Automatic renewal is active");
-    expect(openPaystackCheckoutMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accessCode: "acc_inline_1",
-        publicKey: "pk_test_inline",
-        reference: "rev_inline_1",
+  it("prompts to connect a Shopify store on SHOPIFY_STORE_REQUIRED", async () => {
+    apiMock.post.mockRejectedValue(
+      new ApiError(409, "Connect a Shopify store before subscribing.", {
+        code: "SHOPIFY_STORE_REQUIRED",
       }),
     );
-    expect(post).toHaveBeenCalledWith(
-      "/subscriptions/initialize",
-      { plan: "starter", billing_cycle: "monthly", currency: "USD" },
-      { skipAuthRedirect: true },
+
+    renderCheckout("/dashboard/checkout?plan=starter&interval=monthly");
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve \$19 in Shopify/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Connect a Shopify store before subscribing.",
     );
-    expect(get).toHaveBeenCalledWith(
-      "/subscriptions/verify/rev_inline_1",
-      undefined,
-      { skipAuthRedirect: true },
+    expect(screen.getByRole("link", { name: /Connect Shopify store/i })).toHaveAttribute(
+      "href",
+      "/dashboard/integrations",
     );
   });
 
-  it("handles bank transfer pending confirmation and verifies cleanly when confirmed", async () => {
-    post.mockResolvedValue({
-      data: {
-        success: true,
-        data: {
-          access_code: "acc_bt_1",
-          public_key: "pk_test_inline",
-          reference: "rev_bt_1",
-          authorization_url: "https://checkout.paystack.com/rev_bt_1",
-        },
-      },
-    } as never);
+  it("shows the server error when initialization fails", async () => {
+    apiMock.post.mockRejectedValue(new Error("Shopify Billing API unavailable"));
+    renderCheckout("/dashboard/checkout?plan=starter&interval=monthly");
 
-    openPaystackCheckoutMock.mockImplementation(
-      async (args: { onBankTransferConfirmationPending?: (ref: string) => void }) => {
-        args.onBankTransferConfirmationPending?.("rev_bt_1");
-      },
+    fireEvent.click(screen.getByRole("button", { name: /Approve \$19 in Shopify/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Shopify Billing API unavailable",
     );
-
-    get.mockResolvedValueOnce({
-      status: 200,
-      data: {
-        success: true,
-        data: { plan: "starter", billing_cycle: "monthly", status: "active", recurring: false },
-      },
-    } as never);
-
-    renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
-
-    expect(await screen.findByTestId("checkout-transfer-pending")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Check payment status/ }));
-
-    await waitFor(() => expect(screen.getByTestId("checkout-success")).toBeInTheDocument());
-    expect(screen.getByTestId("checkout-success")).toHaveTextContent("One-off payment methods do not auto-renew");
-  });
-
-  it("returns calmly to idle when the user cancels the Paystack form", async () => {
-    post.mockResolvedValue({
-      data: {
-        success: true,
-        data: {
-          access_code: "acc_cancel",
-          public_key: "pk_test_inline",
-          reference: "rev_cancel",
-          authorization_url: "https://checkout.paystack.com/rev_cancel",
-        },
-      },
-    } as never);
-
-    openPaystackCheckoutMock.mockImplementation(async (args: { onCancel: () => void }) => {
-      args.onCancel();
-    });
-
-    renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
-
-    expect(await screen.findByRole("status")).toHaveTextContent(/cancelled/i);
-    expect(screen.getByRole("button", { name: /Pay \$19 with Paystack/ })).toBeEnabled();
-  });
-
-  it("falls back to hosted authorization_url when access_code or public_key is omitted", async () => {
-    const assign = vi.fn();
-    const original = window.location;
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...original, set href(url: string) { assign(url); } },
-    });
-
-    post.mockResolvedValue({
-      data: {
-        success: true,
-        data: { authorization_url: "https://checkout.paystack.com/abc" },
-      },
-    } as never);
-
-    renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
-
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.paystack.com/abc"));
-    expect(openPaystackCheckoutMock).not.toHaveBeenCalled();
-    Object.defineProperty(window, "location", { configurable: true, value: original });
-  });
-
-  it("falls back to hosted authorization_url if InlineJS errors before loading", async () => {
-    const assign = vi.fn();
-    const original = window.location;
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...original, set href(url: string) { assign(url); } },
-    });
-
-    post.mockResolvedValue({
-      data: {
-        success: true,
-        data: {
-          access_code: "acc_fb",
-          public_key: "pk_test_inline",
-          reference: "rev_fb",
-          authorization_url: "https://checkout.paystack.com/fallback",
-        },
-      },
-    } as never);
-
-    openPaystackCheckoutMock.mockImplementation(async (args: { onError: (info: { loaded: boolean; message: string }) => void }) => {
-      args.onError({ loaded: false, message: "Blocked" });
-    });
-
-    renderAt("/dashboard/checkout?plan=starter&interval=monthly");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
-
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.paystack.com/fallback"));
-    Object.defineProperty(window, "location", { configurable: true, value: original });
-  });
-
-  it("shows the server error and lets the merchant retry", async () => {
-    post.mockRejectedValue(new Error("Owner access required."));
-    renderAt("/dashboard/checkout");
-    fireEvent.click(screen.getByRole("button", { name: /Pay \$19 with Paystack/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Owner access required.");
-    expect(screen.getByRole("button", { name: /Pay \$19 with Paystack/ })).toBeEnabled();
   });
 });

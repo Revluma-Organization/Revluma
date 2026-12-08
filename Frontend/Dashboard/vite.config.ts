@@ -91,6 +91,25 @@ const sentrySourceMaps =
       ]
     : [];
 
+function shopifyAppBridgePlugin(): Plugin {
+  const apiKey = String(process.env.VITE_SHOPIFY_API_KEY || "").trim();
+  return {
+    name: "revluma-shopify-app-bridge",
+    transformIndexHtml(html) {
+      if (!apiKey) return html;
+      const escaped = apiKey
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+      const tags =
+        `  <meta name="shopify-api-key" content="${escaped}" />\n` +
+        `  <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>\n`;
+      return html.replace("<meta charset=\"UTF-8\" />", `${tags}  <meta charset="UTF-8" />`);
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   base: "/dashboard/",
@@ -121,6 +140,7 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     serveAuthPagesInDev(),
+    shopifyAppBridgePlugin(),
     react(),
     mode === "development" && componentTagger(),
     ...sentrySourceMaps,

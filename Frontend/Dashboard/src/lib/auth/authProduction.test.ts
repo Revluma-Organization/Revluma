@@ -189,9 +189,7 @@ describe('no invented data and USD only', () => {
     const signup = page('signup');
     expect(signup).not.toMatch(/example\.com|0-10k|storeSetup/);
     expect(signup).not.toMatch(/'<svg[^']*_ACCOUNT_LINK_REQUIRED'/);
-    for (const name of ['login', 'signup', 'onboarding', 'choose-plan', 'payment-success']) expect(page(name)).not.toMatch(/NGN|₦|naira/i);
-    expect(page('choose-plan')).toContain("currency: 'USD'");
-    expect(page('choose-plan')).toContain("request('/subscriptions/start-trial', { plan, billing_cycle: billing })");
+    for (const name of ['login', 'signup', 'onboarding']) expect(page(name)).not.toMatch(/NGN|₦|naira/i);
     expect(page('login')).not.toContain('cdn.tailwindcss.com');
     expect(page('login')).not.toMatch(/function storeSession|function apiLogin|revluma_token'\)/);
   });

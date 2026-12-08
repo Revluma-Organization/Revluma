@@ -18,6 +18,7 @@ import {
 } from "@/lib/support/supportMode";
 import { recordApiAction, reportApiFailure } from "@/lib/telemetry/activity";
 import { announceSubscriptionBlock } from "@/hooks/useSubscriptionState";
+import { isShopifyEmbedded, requestShopifySessionExchange } from "@/lib/shopify/appBridge";
 
 /** Read by the sign-in page to explain why the user landed there. */
 export const SIGN_OUT_REASON_KEY = "revluma_signout_reason";
@@ -47,6 +48,7 @@ export function handleUnauthorized(reason?: "session_revoked"): void {
     }
   }
   broadcastLogout();
+  if (isShopifyEmbedded()) return;
   redirectToLogin(true);
 }
 
@@ -331,7 +333,18 @@ async function performTokenRefresh(): Promise<RefreshOutcome> {
 
     const verdict = await readRefreshResponse(response);
     assertCurrentSession(generation);
-    if (verdict.status === "ended") return verdict;
+    if (verdict.status === "ended") {
+      if (isShopifyEmbedded()) {
+        const exchanged = await requestShopifySessionExchange(BASE_URL);
+        assertCurrentSession(generation);
+        if (exchanged?.access_token) {
+          updateStoredAccessToken(exchanged.access_token);
+          notifySessionTokenChanged(exchanged.access_token);
+          return { status: "refreshed", token: exchanged.access_token };
+        }
+      }
+      return verdict;
+    }
     if (verdict.status === "refreshed") {
       const current = getAccessToken();
       if (!current) return { status: "superseded" };

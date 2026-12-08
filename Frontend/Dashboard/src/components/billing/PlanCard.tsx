@@ -5,8 +5,9 @@ import { toast } from "sonner";
 import { PlanEmblem } from "@/components/billing/PlanEmblem";
 import {
   TRIAL_DAYS, cancelPlan, formatBillingDate, formatMoney, planById, planStateOf,
-  retryFailedPayment, type SubscriptionSummary,
+  syncShopifyBilling, type SubscriptionSummary,
 } from "@/lib/billing";
+import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
 import { queryClient } from "@/lib/queryClient";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
@@ -193,19 +194,19 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
     }
   })();
 
-  const retryPayment = async () => {
+  const syncSubscription = async () => {
     setBusy(true);
     try {
-      const result = await retryFailedPayment();
-      if (result.authorizationUrl) {
-        window.location.assign(result.authorizationUrl);
-        return;
+      const result = await syncShopifyBilling();
+      if (result.active) {
+        toast.success("Subscription synced from Shopify. You're all set.");
+      } else {
+        toast.error("Your Shopify subscription is not active yet. Manage your payment method in Shopify Admin.");
       }
-      toast.success("Payment received. You're all set.");
       void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
       await onReload();
     } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : "The card was declined again.");
+      toast.error(error instanceof Error && error.message ? error.message : "Could not check Shopify billing status.");
     } finally {
       setBusy(false);
     }
@@ -216,7 +217,7 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
     try {
       const result = await cancelPlan();
       if (result.needsAttention) {
-        toast.error("Turned off here, but we couldn't confirm it with Paystack. Email support@getrevluma.com.");
+        toast.error("Turned off here, but we couldn't confirm it with Shopify. Check Shopify Admin or email support@getrevluma.com.");
       } else {
         toast.success(result.periodEnd ? `Auto-renewal is off. You keep access until ${formatBillingDate(result.periodEnd)}.` : "Auto-renewal is off.");
       }
@@ -305,10 +306,16 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
 
             {state === "past_due" ? (
               <>
-                <button type="button" onClick={() => void retryPayment()} disabled={busy} className={ui.primaryButton}>
-                  {busy ? "Trying…" : "Try payment again"}
+                {sub?.manage_url ? (
+                  <button type="button" onClick={() => navigateTopOrAppBridge(sub.manage_url!)} className={ui.primaryButton}>
+                    Manage in Shopify
+                  </button>
+                ) : (
+                  <Link to="/dashboard/settings/subscription" className={ui.primaryButton}>Choose a plan</Link>
+                )}
+                <button type="button" onClick={() => void syncSubscription()} disabled={busy} className={ui.secondaryButton}>
+                  {busy ? "Checking…" : "Refresh status"}
                 </button>
-                <Link to="/dashboard/settings/payment-methods" className={ui.secondaryButton}>Update card</Link>
               </>
             ) : null}
           </div>

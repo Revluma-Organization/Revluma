@@ -379,7 +379,7 @@
         // Merchants arriving from an install link go straight back to finish
         // connecting their store; everyone else chooses a plan.
         const destination = auth.destinationAfterOnboarding();
-        const toPlans = destination === '/auth/choose-plan.html';
+        const toPlans = destination === '/dashboard/settings/subscription';
         const next = () => { window.location.href = destination; };
         showGlassmorphismCard('success', 'Store profile saved',
           toPlans ? 'Next, choose the plan you want to try free for 7 days.' : 'Next, connect your Shopify store.',

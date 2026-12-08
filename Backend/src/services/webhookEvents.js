@@ -65,32 +65,24 @@ function toDate(value) {
 function dedupeKeyFor(eventName, data = {}) {
   const d = data && typeof data === 'object' ? data : {};
   const tx = d.transaction && typeof d.transaction === 'object' ? d.transaction : {};
+  const appSub = d.app_subscription && typeof d.app_subscription === 'object' ? d.app_subscription : null;
 
   const reference = tx.reference || d.reference || d.transaction_reference || null;
   const disputeCode = d.dispute_code || null;
+  const shopifySubId = appSub?.admin_graphql_api_id
+    ? `${appSub.admin_graphql_api_id}:${appSub.status || ''}:${appSub.updated_at || ''}`
+    : null;
   const invoiceId = d.invoice_number || d.id || null;
   const subscriptionCode = d.subscription_code || d.code || null;
 
-  /**
-   * A refund's own id, and why it has to come before the reference.
-   *
-   * A refund payload puts the *original transaction* under `data.transaction`,
-   * so keying on its reference means two separate partial refunds against one
-   * charge derive the same key. The second is dropped as a duplicate, and a
-   * merchant who was refunded $10 and then $19 only ever has the first recorded.
-   */
   const isRefund = /^refund\./.test(eventName);
   const refundId = d.refund_reference || (isRefund ? d.id : null) || null;
 
   // The most specific identifier the payload offers, in the order that
   // distinguishes the event families.
-  const subject = disputeCode || refundId || reference || invoiceId || subscriptionCode;
+  const subject = disputeCode || refundId || shopifySubId || reference || invoiceId || subscriptionCode;
 
   if (!subject) {
-    // No identifier at all. Include the amount so two genuinely different
-    // anonymous events do not collapse into one, and accept that a retry of an
-    // anonymous event is indistinguishable from a new one. Paystack always sends
-    // an id, so this path is for odd replays only.
     return `${eventName}:anonymous:${d.amount ?? ''}:${d.status ?? ''}`;
   }
   return `${eventName}:${subject}`;
@@ -103,11 +95,10 @@ function dedupeKeyFor(eventName, data = {}) {
  * `{ claimed: false, reason }` for every retry. Never throws for a duplicate —
  * that is the expected case, not an error.
  *
- * A previously *failed* event is claimable again: Paystack retrying something we
- * could not process is exactly what we want, and refusing it would make a
- * transient database error permanent.
+ * A previously *failed* event is claimable again: retrying something we could
+ * not finish is valuable and prevents transient database errors becoming permanent.
  */
-async function claim(prisma, { eventName, eventId = null, data = {}, provider = 'paystack', now = new Date() }) {
+async function claim(prisma, { eventName, eventId = null, data = {}, provider = 'shopify', now = new Date() }) {
   if (!eventName) return { claimed: false, reason: 'no_event_name' };
 
   const dedupeKey = dedupeKeyFor(eventName, data);

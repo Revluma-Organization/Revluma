@@ -1,26 +1,22 @@
-# Shopify CLI app configuration for deploying the Revluma Web Pixel extension.
+# Shopify CLI app configuration for Revluma (Standalone Web App + Shopify Billing + Web Pixel).
 #
 # WARNING: `shopify app deploy` releases a new app version built from THIS file
 # plus extensions/. Every setting below (scopes, redirect URLs, compliance
-# webhooks, app URL) REPLACES what the app has today. Anything missing here is
-# removed from the live app.
+# webhooks, app URL) REPLACES what the app has today.
 #
-# Safest path: run `npx shopify app config link`, pick the app, and let the CLI
-# write shopify.app.<name>.toml from the app's CURRENT live settings. Then add
-# only `write_pixels` to its scopes and deploy with `--config <name>`.
-# This file is a reference copy of the pilot app settings (deploy/shopify-pilot-store.md)
-# for comparison. Do not deploy it unless it matches the live app exactly.
+# Replace `client_id` with your Shopify Partner app Client ID (`SHOPIFY_API_KEY`)
+# or run `npx shopify app config link` before deploying.
 
 client_id = "REPLACE_WITH_APP_CLIENT_ID"
 name = "Revluma"
-application_url = "https://getrevluma.com/dashboard/integrations"
+application_url = "https://api.getrevluma.com/api/v1/shopify/launch"
 embedded = false
 
 [access_scopes]
-# Existing 26 read scopes + write_pixels (lets Revluma add its analytics pixel; nothing else).
-scopes = "read_analytics,read_assigned_fulfillment_orders,read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_fulfillments,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_payment_terms,read_price_rules,read_products,read_reports,read_returns,read_shipping,read_shopify_payments_accounts,read_shopify_payments_disputes,read_shopify_payments_payouts,read_themes,write_pixels"
-# Matches the live pilot app (Dev Dashboard: "Use legacy install flow" unchecked).
-use_legacy_install_flow = false
+# Active read scopes + write_pixels (unused legacy scopes pruned for 2026 App Review).
+scopes = "read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_products,read_reports,read_returns,read_shipping,read_themes,write_pixels"
+# Standalone non-embedded Authorization Code OAuth flow.
+use_legacy_install_flow = true
 
 [auth]
 redirect_urls = [
@@ -28,9 +24,7 @@ redirect_urls = [
   "https://revluma-backend-lqve.onrender.com/api/v1/shopify/callback",
 ]
 
-# Servers the pixel sends events to from the storefront. Not mandatory for a
-# strict-sandbox pixel, but declared so Shopify can monitor for spoofed traffic.
-# The pixel's collect URL is PIXEL_COLLECT_BASE_URL || BACKEND_URL || api.getrevluma.com.
+# Servers the pixel sends events to from the storefront.
 [network_access]
 allowed_sources = [
   "https://api.getrevluma.com",
@@ -39,6 +33,14 @@ allowed_sources = [
 
 [webhooks]
 api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/app/uninstalled"
+
+  [[webhooks.subscriptions]]
+  topics = ["app_subscriptions/update"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/app_subscriptions/update"
 
   [[webhooks.subscriptions]]
   compliance_topics = ["customers/data_request"]

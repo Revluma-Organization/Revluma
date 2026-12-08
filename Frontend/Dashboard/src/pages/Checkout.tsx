@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FC } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Clock,
   ExternalLink,
   Loader2,
   Lock,
@@ -12,15 +11,21 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { PaymentBrandLogo, type PaymentBrand } from "@/components/billing/PaymentBrandLogo";
-import { initializeCheckout, verifyCheckoutPayment } from "@/lib/billing";
-import { openPaystackCheckout } from "@/lib/paystackInline";
+import { ApiError } from "@/lib/api";
+import {
+  initializeCheckout,
+  syncShopifyBilling,
+  verifyCheckoutPayment,
+} from "@/lib/billing";
+import { queryClient } from "@/lib/queryClient";
+import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
 
-// Card details are never collected here. Paystack's Inline form opens right
-// inside this page for a server-initialized USD access_code (or redirects to
-// Paystack's hosted URL as a fallback when no public key is configured).
+// All subscriptions are processed natively through Shopify App Billing.
+// Revluma redirects to Shopify's approval confirmation URL (`confirmation_url`)
+// and reconciles the active subscription when Shopify redirects back with `?charge_id=...`.
 export const CHECKOUT_PLANS = {
   starter: { name: "Starter", monthly: 19, annualPerMonth: 15 },
   premium: { name: "Premium", monthly: 29, annualPerMonth: 23 },
@@ -49,25 +54,20 @@ export function resolveCheckoutSelection(rawPlan: string | null | undefined, raw
 const usd = (amount: number) => `$${amount.toLocaleString("en-US")}`;
 
 const ACCEPTED_CHECKOUT_BRANDS: PaymentBrand[] = [
+  "shopify",
   "visa",
   "mastercard",
-  "verve",
   "amex",
   "applepay",
-  "googlepay",
+  "paypal",
 ];
 
 type CheckoutStage =
   | { kind: "idle"; notice?: string }
   | { kind: "opening" }
-  | { kind: "modal_open" }
-  | { kind: "verifying"; reference: string }
-  | { kind: "bank_transfer_pending"; reference: string; message: string; checks: number }
-  | { kind: "succeeded"; plan: string; billingCycle: string; recurring: boolean }
-  | { kind: "error"; message: string; fallbackUrl: string | null };
-
-const MAX_TRANSFER_POLLS = 30;
-const TRANSFER_POLL_MS = 4000;
+  | { kind: "confirming"; chargeId: string | null }
+  | { kind: "succeeded"; plan: string; billingCycle: string; test?: boolean }
+  | { kind: "error"; message: string; needsStore?: boolean; confirmationUrl?: string | null };
 
 export const Checkout: FC = () => {
   const navigate = useNavigate();
@@ -79,162 +79,129 @@ export const Checkout: FC = () => {
   const state = (location.state || {}) as { plan?: string; cycle?: string };
   const selection = resolveCheckoutSelection(
     state.plan || query.get("plan"),
-    state.cycle || query.get("interval"),
+    state.cycle || query.get("interval") || query.get("cycle"),
   );
+  const chargeIdParam = query.get("charge_id");
+  const referenceParam = query.get("reference");
 
-  const [stage, setStage] = useState<CheckoutStage>({ kind: "idle" });
+  const [stage, setStage] = useState<CheckoutStage>(() =>
+    chargeIdParam || referenceParam ? { kind: "confirming", chargeId: chargeIdParam } : { kind: "idle" },
+  );
   const mountedRef = useRef(true);
-  const pollTimerRef = useRef<number | null>(null);
-
-  const clearPollTimer = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    }
-  }, []);
+  const handledReturnRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      clearPollTimer();
     };
-  }, [clearPollTimer]);
+  }, []);
 
-  const verifyReference = useCallback(
-    async (reference: string, fallbackUrl: string | null, pollCount = 0) => {
-      clearPollTimer();
+  const confirmShopifyCharge = useCallback(
+    async (chargeId: string | null, reference: string | null) => {
+      setStage({ kind: "confirming", chargeId });
       try {
-        const verified = await verifyCheckoutPayment(reference);
-        if (!mountedRef.current) return;
-
-        if (verified.pending) {
-          const nextChecks = pollCount + 1;
-          setStage({
-            kind: "bank_transfer_pending",
-            reference,
-            message: verified.message,
-            checks: nextChecks,
-          });
-          if (nextChecks < MAX_TRANSFER_POLLS) {
-            pollTimerRef.current = window.setTimeout(() => {
-              void verifyReference(reference, fallbackUrl, nextChecks);
-            }, TRANSFER_POLL_MS);
+        if (reference && !chargeId) {
+          const verified = await verifyCheckoutPayment(reference);
+          if (!mountedRef.current) return;
+          if (verified.pending) {
+            setStage({
+              kind: "error",
+              message: verified.message,
+            });
+            return;
           }
+          await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+          await checkSession().catch(() => {});
+          if (!mountedRef.current) return;
+          setStage({
+            kind: "succeeded",
+            plan: verified.plan,
+            billingCycle: verified.billing_cycle,
+          });
           return;
         }
 
-        // Refresh user/subscription store so navigating to the dashboard shows
-        // the newly activated plan without requiring a full page reload.
+        const synced = await syncShopifyBilling({ chargeId, reference });
+        if (!mountedRef.current) return;
+        if (!synced.synced || !synced.active) {
+          setStage({
+            kind: "error",
+            needsStore: !synced.synced,
+            message: !synced.synced
+              ? "Connect your Shopify store before confirming your subscription."
+              : "Shopify has not activated this subscription yet. If you declined the charge, you were not billed.",
+          });
+          return;
+        }
+
+        await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
         await checkSession().catch(() => {});
         if (!mountedRef.current) return;
-
         setStage({
           kind: "succeeded",
-          plan: verified.plan,
-          billingCycle: verified.billing_cycle,
-          recurring: verified.recurring,
+          plan: synced.plan || selection.plan,
+          billingCycle: synced.billing_cycle || selection.cycle,
+          test: synced.test,
         });
-      } catch (err) {
+      } catch (err: unknown) {
         if (!mountedRef.current) return;
+        const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
         setStage({
           kind: "error",
+          needsStore: code === "SHOPIFY_STORE_REQUIRED",
           message:
             err instanceof Error
               ? err.message
-              : "Could not confirm your payment yet. If you were charged, email support@getrevluma.com.",
-          fallbackUrl,
+              : "Could not confirm your Shopify subscription yet. Please try again.",
         });
       }
     },
-    [checkSession, clearPollTimer],
+    [checkSession, selection.cycle, selection.plan],
   );
 
-  const handlePay = async () => {
-    clearPollTimer();
-    setStage({ kind: "opening" });
-    let fallbackUrl: string | null = null;
-    try {
-      const init = await initializeCheckout(selection.plan, selection.cycle);
-      if (!mountedRef.current) return;
-      fallbackUrl = init.authorization_url;
+  // When Shopify redirects back to /dashboard/checkout?charge_id=... (or ?reference=...),
+  // automatically verify and sync the active subscription.
+  useEffect(() => {
+    if (handledReturnRef.current) return;
+    if (!chargeIdParam && !referenceParam) return;
+    handledReturnRef.current = true;
+    void confirmShopifyCharge(chargeIdParam, referenceParam);
+  }, [chargeIdParam, referenceParam, confirmShopifyCharge]);
 
-      if (!init.access_code || !init.public_key) {
-        if (init.authorization_url) {
-          window.location.href = init.authorization_url;
-          return;
-        }
+  const handleContinueToShopify = async () => {
+    setStage({ kind: "opening" });
+    try {
+      const returnUrl =
+        typeof window !== "undefined" ? `${window.location.origin}/dashboard/checkout` : undefined;
+      const init = await initializeCheckout(selection.plan, selection.cycle, returnUrl);
+      if (!mountedRef.current) return;
+
+      const targetUrl = init.confirmation_url || init.authorization_url;
+      if (!targetUrl) {
         setStage({
           kind: "error",
-          message: "Could not start checkout. Please try again.",
-          fallbackUrl: null,
+          message: "Shopify did not return a confirmation URL. Please try again.",
         });
         return;
       }
 
-      setStage({ kind: "modal_open" });
-      await openPaystackCheckout({
-        accessCode: init.access_code,
-        publicKey: init.public_key,
-        reference: init.reference,
-        onLoad: () => {
-          if (mountedRef.current) setStage({ kind: "modal_open" });
-        },
-        onSuccess: (confirmedRef) => {
-          if (!mountedRef.current) return;
-          setStage({ kind: "verifying", reference: confirmedRef });
-          void verifyReference(confirmedRef, fallbackUrl, 0);
-        },
-        onBankTransferConfirmationPending: (pendingRef) => {
-          if (!mountedRef.current) return;
-          setStage({
-            kind: "bank_transfer_pending",
-            reference: pendingRef,
-            message:
-              "Waiting for your bank transfer to clear. We will activate your plan automatically once Paystack confirms it.",
-            checks: 0,
-          });
-          pollTimerRef.current = window.setTimeout(() => {
-            void verifyReference(pendingRef, fallbackUrl, 0);
-          }, TRANSFER_POLL_MS);
-        },
-        onCancel: () => {
-          if (!mountedRef.current) return;
-          setStage({
-            kind: "idle",
-            notice: "Payment cancelled — you weren't charged. You can try again whenever you're ready.",
-          });
-        },
-        onError: ({ loaded, message }) => {
-          if (!mountedRef.current) return;
-          if (!loaded && fallbackUrl) {
-            window.location.href = fallbackUrl;
-            return;
-          }
-          setStage({
-            kind: "error",
-            message: message || "Could not complete payment. Please try again.",
-            fallbackUrl,
-          });
-        },
-      });
+      navigateTopOrAppBridge(targetUrl);
     } catch (err: unknown) {
       if (!mountedRef.current) return;
+      const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
       setStage({
         kind: "error",
+        needsStore: code === "SHOPIFY_STORE_REQUIRED",
         message:
           err instanceof Error
             ? err.message
-            : "Network error. Check your connection and try again.",
-        fallbackUrl,
+            : "Could not start Shopify Billing. Check your connection and try again.",
       });
     }
   };
 
-  const busy =
-    stage.kind === "opening" ||
-    stage.kind === "modal_open" ||
-    stage.kind === "verifying";
+  const busy = stage.kind === "opening" || stage.kind === "confirming";
 
   return (
     <div className="h-full w-full overflow-y-auto bg-workspace px-4 py-10 text-ink sm:px-6 lg:px-8">
@@ -243,7 +210,7 @@ export const Checkout: FC = () => {
           <button
             type="button"
             onClick={() => navigate(-1)}
-            disabled={stage.kind === "verifying"}
+            disabled={stage.kind === "confirming"}
             className={cn(ui.ghostButton, "-ml-2 px-2")}
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -251,20 +218,20 @@ export const Checkout: FC = () => {
           </button>
           <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-success">
             <Lock className="h-4 w-4" aria-hidden="true" />
-            <span>Secure checkout</span>
+            <span>Shopify App Billing</span>
           </div>
         </div>
 
         <h1 className="text-[1.625rem] font-semibold leading-tight tracking-[-0.025em] text-ink">
-          Review and pay
+          {stage.kind === "confirming" ? "Confirming subscription" : "Review and subscribe"}
         </h1>
         <p className="mt-1 text-[13.5px] leading-5 text-ink-muted">
-          Paystack&apos;s secure payment form opens right here — you won&apos;t leave Revluma, and Revluma never sees your card details.
+          You&apos;ll approve this subscription directly inside Shopify Admin — charges appear on your regular Shopify invoice.
         </p>
 
         {stage.kind === "succeeded" ? (
           <section
-            aria-label="Payment confirmed"
+            aria-label="Subscription confirmed"
             data-testid="checkout-success"
             className="mt-6 rounded-2xl border border-success-line bg-panel p-6 shadow-sm"
           >
@@ -278,9 +245,7 @@ export const Checkout: FC = () => {
                   Revluma {CHECKOUT_PLANS[stage.plan as PlanId]?.name ?? selection.name} is active
                 </h2>
                 <p className="mt-1 text-[13.5px] leading-5 text-ink-muted">
-                  {stage.recurring
-                    ? `Billed ${stage.billingCycle === "annual" ? "yearly" : "monthly"} in USD. Automatic renewal is active and you can cancel anytime.`
-                    : `Your ${stage.billingCycle === "annual" ? "year" : "month"} is active in USD. One-off payment methods do not auto-renew — we will remind you before your period ends.`}
+                  Billed {stage.billingCycle === "annual" ? "yearly" : "monthly"} in USD through Shopify App Billing. You can manage or cancel anytime from Settings → Billing or Shopify Admin.
                 </p>
               </div>
             </div>
@@ -300,6 +265,18 @@ export const Checkout: FC = () => {
               >
                 View billing
               </button>
+            </div>
+          </section>
+        ) : stage.kind === "confirming" ? (
+          <section
+            aria-label="Verifying subscription"
+            data-testid="checkout-confirming"
+            className="mt-6 flex items-center gap-3 rounded-2xl border border-line bg-panel p-6"
+          >
+            <Loader2 className="h-5 w-5 animate-spin text-brand-strong" aria-hidden="true" />
+            <div>
+              <p className="text-[14px] font-semibold text-ink">Confirming your subscription with Shopify…</p>
+              <p className="mt-0.5 text-[13px] text-ink-muted">This only takes a moment.</p>
             </div>
           </section>
         ) : (
@@ -340,20 +317,24 @@ export const Checkout: FC = () => {
                   </div>
                 ) : null}
                 <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">Billing provider</dt>
+                  <dd className="font-medium text-ink">Shopify App Billing</dd>
+                </div>
+                <div className="flex justify-between gap-4">
                   <dt className="text-ink-muted">Currency</dt>
                   <dd className="font-medium text-ink">US dollars (USD)</dd>
                 </div>
                 <div className="flex justify-between gap-4">
                   <dt className="text-ink-muted">Renews</dt>
                   <dd className="font-medium text-ink">
-                    {selection.cycle === "annual" ? "Every year" : "Every month"}, cancel anytime
+                    {selection.cycle === "annual" ? "Every 365 days" : "Every 30 days"}, cancel anytime
                   </dd>
                 </div>
               </dl>
 
               <div className="mt-5 border-t border-line pt-5">
                 <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
-                  Accepted payment methods
+                  Accepted via Shopify Billing
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   {ACCEPTED_CHECKOUT_BRANDS.map((brand) => (
@@ -361,7 +342,7 @@ export const Checkout: FC = () => {
                   ))}
                 </div>
                 <p className="mt-2.5 text-[12.5px] leading-5 text-ink-muted">
-                  Cards, Apple Pay, Google Pay, bank, USSD, bank transfer and mobile money are offered where Paystack supports them. Applicable tax and workspace credit are calculated server-side.
+                  Billed securely through the payment method on your Shopify store account. Revluma never collects or sees your card number.
                 </p>
               </div>
             </section>
@@ -375,89 +356,58 @@ export const Checkout: FC = () => {
               </div>
             ) : null}
 
-            {stage.kind === "bank_transfer_pending" ? (
-              <div
-                role="status"
-                data-testid="checkout-transfer-pending"
-                className="mt-5 rounded-xl border border-warning-line bg-warning-soft px-4 py-3.5 text-[13px] text-warning"
-              >
-                <div className="flex items-start gap-2.5">
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <p className="font-semibold">Awaiting bank transfer confirmation</p>
-                    <p className="leading-5">{stage.message}</p>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => void verifyReference(stage.reference, null, stage.checks)}
-                        className={ui.secondaryButton}
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Check payment status
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigate("/dashboard/settings/billing")}
-                        className={ui.ghostButton}
-                      >
-                        Go to billing
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
             {stage.kind === "error" ? (
               <div
                 role="alert"
                 className="mt-5 space-y-2.5 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-[13px] text-danger"
               >
                 <p>{stage.message}</p>
-                {stage.fallbackUrl ? (
-                  <a
-                    href={stage.fallbackUrl}
-                    className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
-                  >
-                    Open Paystack hosted page instead
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
-                ) : null}
+                <div className="flex flex-wrap gap-3">
+                  {stage.needsStore ? (
+                    <Link
+                      to="/dashboard/integrations"
+                      className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                    >
+                      Connect Shopify store
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                  {chargeIdParam ? (
+                    <button
+                      type="button"
+                      onClick={() => void confirmShopifyCharge(chargeIdParam, referenceParam)}
+                      className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Check status again
+                    </button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 
             <button
               type="button"
-              onClick={() => void handlePay()}
-              disabled={busy || stage.kind === "bank_transfer_pending"}
+              onClick={() => void handleContinueToShopify()}
+              disabled={busy}
               className={cn(ui.primaryButton, "mt-6 h-12 w-full rounded-xl text-[14.5px]")}
             >
               {stage.kind === "opening" ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Preparing checkout…
-                </>
-              ) : stage.kind === "modal_open" ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Complete payment in Paystack…
-                </>
-              ) : stage.kind === "verifying" ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  Confirming payment…
+                  Opening Shopify confirmation…
                 </>
               ) : (
                 <>
-                  Pay {usd(selection.total)} with Paystack
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  Approve {usd(selection.total)} in Shopify
                 </>
               )}
             </button>
 
             <div className="mt-4 flex items-center justify-center gap-2 text-[12.5px] text-ink-muted">
               <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
-              <span>Payments are processed and secured by Paystack (PCI DSS Level 1).</span>
+              <span>Processed natively by Shopify App Billing on your Shopify invoice.</span>
             </div>
           </>
         )}

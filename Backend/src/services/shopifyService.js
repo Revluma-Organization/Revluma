@@ -93,6 +93,69 @@ const exchangeAccessToken = async (shop, code) => {
   }
 };
 
+/**
+ * Exchange a Shopify App Bridge session token (`id_token`) for an offline
+ * Admin API access token using Shopify's OAuth 2.0 Token Exchange flow.
+ */
+const exchangeSessionTokenForOfflineToken = async (shop, idToken) => {
+  try {
+    if (!isValidShopDomain(shop)) {
+      const error = new Error('Shopify shop domain is invalid.');
+      error.code = 'SHOPIFY_SHOP_DOMAIN_INVALID';
+      throw error;
+    }
+
+    const app = shopifyAppForShop(shop);
+    if (!app.apiKey || !app.apiSecret) {
+      const error = new Error('Shopify OAuth credentials are not configured.');
+      error.code = 'SHOPIFY_OAUTH_CREDENTIALS_MISSING';
+      throw error;
+    }
+
+    const expiring = usesExpiringTokens(shop);
+    const body = new URLSearchParams({
+      client_id: app.apiKey,
+      client_secret: app.apiSecret,
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      subject_token: idToken,
+      subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
+      requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
+      ...(expiring ? { expiring: '1' } : {}),
+    });
+
+    const response = await axios.post(
+      `https://${shop}/admin/oauth/access_token`,
+      body.toString(),
+      {
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+        },
+        timeout: 10000,
+        maxRedirects: 0,
+      }
+    );
+
+    if (!response.data?.access_token) {
+      const error = new Error('Shopify did not return an offline access token.');
+      error.code = 'SHOPIFY_ACCESS_TOKEN_MISSING';
+      throw error;
+    }
+
+    return tokenFromResponse(response.data);
+  } catch (error) {
+    logger.error('shopify_session_token_exchange_failed', {
+      shop_domain: shop,
+      error_type: error.code || error.name || 'token_exchange_error',
+      provider_status: error.response?.status || null,
+    });
+    const exchangeError = new Error('Failed to exchange Shopify session token.');
+    exchangeError.code = error.code || 'SHOPIFY_SESSION_TOKEN_EXCHANGE_FAILED';
+    exchangeError.providerStatus = error.response?.status || null;
+    throw exchangeError;
+  }
+};
+
 /**Get organization that belongs to the authenticated user.*/
 const getOrganizationByUser = async (userId, organizationId) => {
   const member = await requireMembership(prisma, userId, organizationId);
@@ -186,6 +249,7 @@ const syncShopifyStore = async (store, options = {}) => {
 
 module.exports = {
   exchangeAccessToken,
+  exchangeSessionTokenForOfflineToken,
   getOrganizationByUser,
   upsertStore,
   getStoreAccessToken,
