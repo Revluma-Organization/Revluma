@@ -37,7 +37,7 @@ function rowsFromActivity(items: ActivityItem[]): SyncRow[] {
     const label =
       source && source !== "unknown"
         ? source
-        : item.type.replaceAll("_", " ");
+        : typeof item.type === "string" ? item.type.replaceAll("_", " ") : "Activity";
     return {
       id: item.event_id,
       label,

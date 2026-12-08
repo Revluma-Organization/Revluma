@@ -1,4 +1,6 @@
 import { Outlet, useLocation, useSearchParams } from "react-router-dom";
+import { SubscriptionBanner } from "@/components/billing/SubscriptionBanner";
+import { useSubscriptionState } from "@/hooks/useSubscriptionState";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, Bell, Sparkles, Compass } from "lucide-react";
 import { Sidebar } from "./Sidebar";
@@ -21,6 +23,7 @@ const SECTION_TITLES: Record<string, string> = {
   "/dashboard/rev-intell": "Rev Intelligence",
   "/dashboard/settings": "Settings",
   "/dashboard/intelligence": "Intelligence",
+  "/dashboard/watchdog": "Watchdog & Fixes",
   "/dashboard/cart-recovery": "Cart Recovery",
   "/dashboard/campaigns": "Campaigns",
   "/dashboard/customers": "Customers",
@@ -112,6 +115,7 @@ export function DashboardLayout() {
     return () => window.clearTimeout(t);
   }, [pathname, startTour]);
 
+  const subscription = useSubscriptionState();
   const commandCenter = basePath === "/dashboard/overview";
   return (
     <div className="app-h flex w-full overflow-hidden bg-bg">
@@ -119,6 +123,10 @@ export function DashboardLayout() {
       <main tabIndex={-1} className={`cc-scroll flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden ${commandCenter ? `bg-dc-surface text-dc-on-surface ${shell.workspace} dark:bg-black dark:text-ink` : "bg-bg"}`}>
         <Topbar section={resolveSectionTitle(basePath, searchParams.get("section"))} crumbs={resolveSettingsCrumbs(pathname)} lightWorkspace={commandCenter} />
         <div className={commandCenter ? pathname === "/dashboard/overview" ? "px-4 py-6 pb-6 sm:px-6 sm:py-7 sm:pb-6 lg:px-8 lg:py-8 lg:pb-6" : "px-4 py-6 sm:px-6 sm:py-7 lg:px-8 lg:py-8" : "px-3 py-5 sm:px-6 sm:py-6 lg:px-8"}>
+          {/* Renders nothing for an active plan or an early trial. Mounted here
+              rather than in settings because the merchant who never opens
+              settings is the one who gets surprised by the read-only state. */}
+          <SubscriptionBanner snapshot={subscription?.snapshot} />
           <AnimatePresence mode="wait">
             <motion.div
               key={basePath}

@@ -20,6 +20,7 @@ import appCss from "./index.css?inline";
 import { LandingConfigProvider, type LandingConfig } from "./config";
 import { Hero } from "./components/Hero";
 import { Navbar } from "./components/Navbar";
+import { StorefrontScannerSection } from "./components/scanner/StorefrontScannerSection";
 import { FeaturesSection } from "./components/features/FeaturesSection";
 import { HowItWorksSection } from "./components/how-it-works/HowItWorksSection";
 import { MeetRevSection } from "./components/meet-rev/MeetRevSection";
@@ -37,12 +38,13 @@ import { enhanceInteractions } from "./motion/interactions";
 // features section (what Revluma does).
 export const EMBED_CONFIG: LandingConfig = {
   navLinks: [
+    { label: "Free Scan", href: "#live-scan" },
     { label: "Platform", href: "#platform" },
     { label: "How It Works", href: "#how-it-works" },
     { label: "FAQ", href: "#faq" },
   ],
   signInHref: "/auth/login",
-  // Every "Join Waitlist" CTA opens the Founding Merchants application page,
+  // Every "Founding Merchants" CTA opens the application page,
   // carrying a referral code from the homepage URL (?ref=) when there is one.
   joinHref: waitlistHref(),
   signUpHref: "/auth/signup",
@@ -56,6 +58,7 @@ export const SECTIONS: Record<string, () => ReactNode> = {
       <Hero />
     </>
   ),
+  "live-scan": () => <StorefrontScannerSection />,
   platform: () => <FeaturesSection />,
   "how-it-works": () => <HowItWorksSection />,
   "meet-rev": () => <MeetRevSection />,

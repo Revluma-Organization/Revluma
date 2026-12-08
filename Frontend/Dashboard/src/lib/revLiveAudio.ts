@@ -66,7 +66,10 @@ export class MicError extends Error {
 export function liveAudioSupported(): boolean {
   if (typeof window === "undefined") return false;
   const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  return Boolean(Ctor && typeof AudioWorkletNode !== "undefined" && navigator.mediaDevices?.getUserMedia
+  // `getUserMedia` is checked for existence, so it must be called as a
+  // property (not truth-tested): an unbound method reference is always truthy.
+  return Boolean(Ctor && typeof AudioWorkletNode !== "undefined"
+    && typeof navigator.mediaDevices?.getUserMedia === "function"
     && typeof WebSocket !== "undefined");
 }
 

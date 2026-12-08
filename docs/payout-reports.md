@@ -20,7 +20,7 @@ Revluma reads the data from Shopify. The merchant exports nothing.
 | Issue, version, e-mail | `Backend/src/services/payoutReports/service.js` |
 | Monthly delivery job | `Backend/src/services/payoutReports/delivery.js` (scheduler: `payout-report-delivery`, hourly) |
 | API | `Backend/src/controller/payoutReportController.js`, `/api/v1/payout-reports` |
-| Tables | `payout_report_profiles`, `payout_reports`, `payout_report_runs` (migration `20261216000000_payout_reports`) |
+| Tables | `payout_report_profiles`, `payout_reports`, `payout_report_runs` (migration `20261221000000_payout_reports`) |
 | Dashboard page | `Frontend/Dashboard/src/pages/PayoutReports.tsx` (`/dashboard/payout-reports`) |
 
 ## How accuracy is guaranteed

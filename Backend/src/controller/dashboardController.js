@@ -410,8 +410,11 @@ exports.getCartRecovery = async (req, res, next) => {
     const [carts, grouped, storeCurrency] = await Promise.all([
       prisma.abandoned_carts.findMany({
         where, orderBy: { abandoned_at: 'desc' }, take: 200,
-        select: { id: true, cart_value: true, currency: true, status: true, abandoned_at: true,
-          customers: { select: { full_name: true, email: true } } },
+        select: {
+          id: true, cart_value: true, currency: true, status: true, abandoned_at: true,
+          recovery_url: true,
+          customers: { select: { full_name: true, email: true, consent_email: true } },
+        },
       }),
       prisma.abandoned_carts.groupBy({ by: ['status'], where, _count: { _all: true } }),
       getStoreCurrency(storeIds),
@@ -421,9 +424,106 @@ exports.getCartRecovery = async (req, res, next) => {
     return res.status(200).json({ success: true, data: {
       currency: storeCurrency,
       stats: { total_abandoned: total, total_recovered: recovered, recovery_rate: total ? Number((recovered * 100 / total).toFixed(1)) : 0 },
-      carts: carts.map(cart => ({ id: cart.id, customer_name: cart.customers?.full_name || cart.customers?.email || 'Guest checkout',
-        cart_value: Number(cart.cart_value), currency: cart.currency || storeCurrency,
-        status: cart.status === 'pending' ? 'abandoned' : cart.status, abandoned_at: cart.abandoned_at })),
+      carts: carts.map(cart => ({
+        id: cart.id,
+        customer_name: cart.customers?.full_name || cart.customers?.email || 'Guest checkout',
+        has_customer_email: Boolean(cart.customers?.email),
+        email_consented: Boolean(cart.customers?.consent_email),
+        recovery_url: cart.recovery_url || null,
+        cart_value: Number(cart.cart_value),
+        currency: cart.currency || storeCurrency,
+        status: cart.status === 'pending' ? 'abandoned' : cart.status,
+        abandoned_at: cart.abandoned_at,
+      })),
     } });
+  } catch (error) { next(error); }
+};
+
+exports.triggerCartRecoveryAction = async (req, res, next) => {
+  try {
+    const cartId = String(req.params.id || '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cartId)) {
+      return res.status(400).json({ success: false, error: 'Invalid cart identifier.' });
+    }
+    const org = await getUserOrganization(req.user.id, req.user.tenantId);
+    const storeIds = org ? await getOrgStoreIds(org.id) : [];
+    const cart = await prisma.abandoned_carts.findFirst({
+      where: { id: cartId, store_id: { in: storeIds } },
+      select: {
+        id: true, store_id: true, status: true, cart_value: true, currency: true, recovery_url: true,
+        customers: { select: { email: true, full_name: true, consent_email: true } },
+        stores: { select: { shop_domain: true } },
+      },
+    });
+    if (!cart) return res.status(404).json({ success: false, error: 'Abandoned cart not found.' });
+
+    const mode = req.body?.mode === 'mark_recovered' ? 'mark_recovered' : 'queue_recovery';
+    const nextStatus = mode === 'mark_recovered' ? 'recovered' : 'in_sequence';
+    await prisma.abandoned_carts.update({
+      where: { id: cart.id },
+      data: {
+        status: nextStatus,
+        ...(mode === 'mark_recovered' ? { recovered_at: new Date() } : {}),
+        updated_at: new Date(),
+      },
+    });
+
+    let emailSent = false;
+    let deliveryNote = mode === 'mark_recovered'
+      ? 'Cart marked recovered in Revluma ledger.'
+      : 'Added to active recovery workflow.';
+
+    if (mode === 'queue_recovery' && cart.customers?.email && cart.customers?.consent_email === true) {
+      const { isEmailConfigured, sendMail } = require('../utils/mailer');
+      if (isEmailConfigured() && cart.recovery_url) {
+        try {
+          await sendMail({
+            to: cart.customers.email,
+            subject: `Your cart at ${cart.stores?.shop_domain || 'our store'} is waiting`,
+            text: `Hi ${cart.customers.full_name || 'there'}, complete your checkout here: ${cart.recovery_url}`,
+          });
+          emailSent = true;
+          deliveryNote = 'Recovery email dispatched to opted-in shopper.';
+        } catch {
+          deliveryNote = 'Cart queued for recovery. Recovery link ready to share manually.';
+        }
+      } else if (cart.recovery_url) {
+        deliveryNote = 'Recovery workflow armed. Direct Shopify checkout link ready to share.';
+      }
+    } else if (mode === 'queue_recovery' && cart.recovery_url) {
+      deliveryNote = 'Shopper email consent not present — direct Shopify recovery checkout link ready.';
+    }
+
+    await prisma.audit_logs.create({
+      data: {
+        organization_id: org.id,
+        user_id: req.user.id,
+        entity_type: 'abandoned_cart',
+        entity_id: cart.id,
+        action: mode === 'mark_recovered' ? 'cart_marked_recovered' : 'cart_recovery_triggered',
+        context: { status: nextStatus, email_sent: emailSent },
+      },
+    }).catch(() => {});
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        id: cart.id,
+        status: nextStatus,
+        email_sent: emailSent,
+        recovery_url: cart.recovery_url || null,
+        message: deliveryNote,
+      },
+    });
+  } catch (error) { next(error); }
+};
+
+exports.getWatchdog = async (req, res, next) => {
+  try {
+    const org = await getUserOrganization(req.user.id, req.user.tenantId);
+    if (!org) return res.status(200).json({ success: true, data: { has_store: false } });
+    const { getOrganizationWatchdog } = require('../services/watchdogService');
+    const data = await getOrganizationWatchdog(org.id);
+    return res.status(200).json({ success: true, data });
   } catch (error) { next(error); }
 };

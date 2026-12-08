@@ -536,7 +536,7 @@ export function resolveGaps(data: CommandCenterData): GapItem[] {
       // Never a percentage: confidence.numerical_score is typed null, and
       // printing "91%" for a finding the backend called "high" would invent the
       // precision. The band is the whole truth.
-      confidence: CONFIDENCE_WORD[finding.confidence?.classification] ?? "Confidence not reported",
+      confidence: CONFIDENCE_WORD[String(finding.confidence?.classification)] ?? "Confidence not reported",
       tone: finding.severity === "critical" ? "negative" : "attention",
       route: finding.next_step?.route || finding.investigation?.route || null,
     });

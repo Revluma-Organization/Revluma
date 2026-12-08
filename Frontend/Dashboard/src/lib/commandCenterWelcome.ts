@@ -656,10 +656,14 @@ export function resolveLastSynchronized(
     };
   }
 
+  // `data.evidence` is optional on the wire even though the contract declares
+  // it, so it is read defensively. A value check is used rather than the `in`
+  // operator: `in` narrows the false branch to `never` for a declared key.
+  const evidence = data.evidence;
   const hasKnownSyncMetadata = Boolean(
     syncBlock ||
-      (data.evidence &&
-        ("last_successful_sync_at" in data.evidence || Array.isArray(data.evidence.resources))),
+      (evidence &&
+        (evidence.last_successful_sync_at !== undefined || Array.isArray(evidence.resources))),
   );
 
   if (hasKnownSyncMetadata) {

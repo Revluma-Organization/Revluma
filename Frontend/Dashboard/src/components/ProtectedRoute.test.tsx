@@ -91,3 +91,55 @@ it('does not render persisted permissions before the session is verified', () =>
   expect(screen.queryByText('Unverified management controls')).not.toBeInTheDocument();
   expect(screen.getByLabelText('Loading session')).toBeInTheDocument();
 });
+
+it('waits for standalone Shopify cookie session bootstrap when ?shopify=connected is present', () => {
+  const replace = vi.fn();
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { pathname: '/dashboard', search: '?shopify=connected&shop=demo.myshopify.com', replace },
+  });
+  useAuthStore.setState({
+    user: null,
+    csrfToken: null,
+    isHydrated: true,
+    sessionVerified: false,
+    shopifyBootstrapAttempted: false,
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/dashboard?shopify=connected&shop=demo.myshopify.com']}>
+      <ProtectedRoute>
+        <div>Secret dashboard</div>
+      </ProtectedRoute>
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByLabelText('Loading session')).toBeInTheDocument();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it('waits for standalone Shopify cookie session bootstrap when ?shop=demo.myshopify.com is present on admin reopen', () => {
+  const replace = vi.fn();
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { pathname: '/dashboard', search: '?shop=demo.myshopify.com', replace },
+  });
+  useAuthStore.setState({
+    user: null,
+    csrfToken: null,
+    isHydrated: true,
+    sessionVerified: false,
+    shopifyBootstrapAttempted: false,
+  });
+
+  render(
+    <MemoryRouter initialEntries={['/dashboard?shop=demo.myshopify.com']}>
+      <ProtectedRoute>
+        <div>Secret dashboard</div>
+      </ProtectedRoute>
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByLabelText('Loading session')).toBeInTheDocument();
+  expect(replace).not.toHaveBeenCalled();
+});

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { SheetOverlay, SheetPortal, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StateBadge } from "./StateBadge";
 import { FindingFeedback } from "./FindingFeedback";
+import { ActionStudioCard } from "./ActionStudioCard";
 import { cc, palette, roleColor } from "./tokens";
 import {
   categoryLabelFor,
@@ -102,10 +103,11 @@ export function FindingDetailsDrawer({
   const SeverityIcon = severity.Icon;
   const verified = isVerifiedFinding(finding);
   const evidenceState = findingEvidenceAppState(finding);
-  const availableObservations = finding.evidence.observations.filter(
+  const availableObservations = (finding.evidence?.observations ?? []).filter(
     (obs) => obs.value !== null && obs.availability === "available",
   );
-  const refCount = finding.evidence.references.length;
+  const refCount = finding.evidence?.references?.length ?? 0;
+  const confidenceRationale = finding.confidence?.rationale ?? [];
   const confidenceText = confidenceTextFor(finding);
   const periodLabel = periodLabelFor(finding);
   const categoryLabel = categoryLabelFor(finding);
@@ -250,7 +252,9 @@ export function FindingDetailsDrawer({
                       <MetricValue item={obs} />
                     </p>
                     <p className="mt-0.5 text-[11px] capitalize text-ink-muted">
-                      {obs.period.replaceAll("_", " ")}
+                      {typeof obs.period === "string" && obs.period
+                        ? obs.period.replaceAll("_", " ")
+                        : "Observation"}
                     </p>
                   </div>
                 ))}
@@ -272,7 +276,7 @@ export function FindingDetailsDrawer({
               <span>
                 {refCount > 0
                   ? `${refCount} ${refCount === 1 ? "verified source" : "verified sources"}`
-                  : formatSourceLabel(finding.evidence.source)}
+                  : formatSourceLabel(finding.evidence?.source)}
               </span>
               <span aria-hidden="true">·</span>
               <span>{confidenceText}</span>
@@ -316,7 +320,7 @@ export function FindingDetailsDrawer({
                       </p>
                     )}
                     <p className="pt-0.5 text-[11px] text-band-faint">
-                      Read-only merchant action, not executed by Revluma.
+                      Preview first. Approve 1-click fixes with instant rollback.
                     </p>
                   </div>
                 ) : finding.recommendation.prerequisites.length > 0 ? (
@@ -330,6 +334,7 @@ export function FindingDetailsDrawer({
                     Review this signal in Rev Intelligence with its underlying records.
                   </p>
                 )}
+                <ActionStudioCard finding={finding} />
               </div>
             </div>
           </div>
@@ -369,8 +374,8 @@ export function FindingDetailsDrawer({
                     Confidence
                   </h3>
                   <ul className="mt-2 space-y-1 text-[12.5px] leading-relaxed text-slate-600">
-                    {(finding.confidence.rationale.length > 0
-                      ? finding.confidence.rationale
+                    {((confidenceRationale.length > 0)
+                      ? confidenceRationale
                       : [confidenceText]
                     ).map((item, idx) => (
                       <li key={idx}>{item}</li>
@@ -430,7 +435,9 @@ export function FindingDetailsDrawer({
               <div>
                 <dt className="font-medium text-ink-tertiary">Lifecycle validity</dt>
                 <dd className="mt-0.5 text-ink">
-                  {finding.lifecycle.current_validity.replaceAll("_", " ")}
+                  {typeof finding.lifecycle?.current_validity === "string"
+                    ? finding.lifecycle.current_validity.replaceAll("_", " ")
+                    : "Not recorded"}
                 </dd>
               </div>
               <div>
@@ -469,11 +476,11 @@ export function FindingDetailsDrawer({
               </div>
             )}
 
-            {finding.evidence.references.length > 0 && (
+            {refCount > 0 && (
               <div className="mt-3.5">
                 <p className="text-[12px] font-semibold text-ink">Evidence references</p>
                 <ul className="mt-1 space-y-0.5">
-                  {finding.evidence.references.map((ref) => (
+                  {(finding.evidence?.references ?? []).map((ref) => (
                     <li key={ref.id} className="font-mono text-[11px] text-slate-600">
                       {ref.source_type}: {ref.source_record_id}
                     </li>
@@ -482,9 +489,9 @@ export function FindingDetailsDrawer({
               </div>
             )}
 
-            {finding.evidence.duplicate_finding_ids.length > 0 && (
+            {(finding.evidence?.duplicate_finding_ids?.length ?? 0) > 0 && (
               <p className="mt-3 text-[11px] text-ink-tertiary">
-                Deduplicated records retained: {finding.evidence.duplicate_finding_ids.join(", ")}
+                Deduplicated records retained: {(finding.evidence?.duplicate_finding_ids ?? []).join(", ")}
               </p>
             )}
           </div>

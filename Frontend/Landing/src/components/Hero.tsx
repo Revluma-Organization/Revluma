@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { ArrowUpRight, UserPlus } from "lucide-react";
 import { CTA, HERO } from "@/content";
 import { useLandingConfig } from "@/config";
+import { handleSectionLinkClick } from "@/anchorScroll";
 import { at } from "@/motionTiming";
 import { usePointerParallax, useScrollProgress } from "@/useHeroMotion";
 import { HeroVisual } from "./HeroVisual";
@@ -16,7 +17,7 @@ const HEADLINE = [
 ];
 
 export function Hero() {
-  const { joinHref, signUpHref, onJoin } = useLandingConfig();
+  const { signUpHref } = useLandingConfig();
   const sectionRef = useRef<HTMLElement>(null);
   const copyRef = useRef<HTMLDivElement>(null);
   usePointerParallax(sectionRef);
@@ -54,8 +55,8 @@ export function Hero() {
 
           <div className="mt-9 lg:mt-[clamp(1.1rem,4svh,2.25rem)] flex flex-row flex-nowrap items-center gap-3 sm:gap-x-3.5">
             <a
-              href={joinHref}
-              onClick={onJoin}
+              href={CTA.primary.href}
+              onClick={handleSectionLinkClick(CTA.primary.href)}
               style={at(820)}
               data-magnetic
               className="m-pop m-shine group relative isolate overflow-hidden inline-flex min-h-[2.275rem] shrink-0 items-center gap-[0.7rem] whitespace-nowrap rounded-full text-left bg-ink py-[0.2625rem] pl-[1.05rem] pr-[0.2625rem] text-[0.665rem] font-semibold text-white transition-colors hover:bg-indigo-deep"

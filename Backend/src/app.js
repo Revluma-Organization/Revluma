@@ -32,9 +32,9 @@ const commerceActionRoutes = require('./route/commerceActionRoute');
 const merchantCapabilityRoutes = require('./route/merchantCapabilityRoute');
 const activityRoutes = require('./route/activityRoute');
 const pixelRoutes = require('./route/pixelRoute');
+const publicScanRoutes = require('./route/publicScanRoute');
 const funnelRoutes = require('./route/funnelRoute');
 const { serverErrorRecorder } = require('./services/merchantActivity');
-const subscriptionController = require('./controller/subscriptionController');
 const { prisma } = require('./configs/database');
 const { isRedisReady, isRedisConfigured } = require('./configs/redis');
 const { BUSINESS_STATE_JOB } = require('./services/schedulerLocks');
@@ -50,7 +50,11 @@ const NODE_BUILD = (() => {
       .execSync('git rev-parse --short=12 HEAD', { cwd: __dirname, stdio: ['ignore', 'pipe', 'ignore'] })
       .toString().trim();
   } catch {
-    return process.env.RENDER_GIT_COMMIT_SHA || 'unknown';
+    // Render exposes the deployed commit as RENDER_GIT_COMMIT. The old
+    // RENDER_GIT_COMMIT_SHA never existed, so a service without git metadata
+    // reported 'unknown' -- and 'unknown' is indistinguishable from 'no deploy
+    // has landed since the last one that worked'.
+    return (process.env.RENDER_GIT_COMMIT || process.env.GIT_COMMIT || '').slice(0, 12) || 'unknown';
   }
 })();
 
@@ -73,9 +77,10 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// ── Web Pixel collection: credential-free CORS for every merchant domain, so it
-// is mounted before the credentialed allowlist below (see route/pixelRoute.js).
+// ── Web Pixel collection & zero-login public storefront scanner: credential-free
+// endpoints mounted before the credentialed allowlist.
 app.use('/api/v1/pixel', pixelRoutes);
+app.use('/api/v1/public', publicScanRoutes);
 
 // ── CORS — explicit allowlist of origins Revluma controls (utils/corsOrigins).
 // Any listed origin can read credentialed responses, so nothing claimable by a
@@ -115,7 +120,6 @@ app.use((req, res, next) => {
 // Provider signatures cover the exact bytes, so webhook bodies must be raw.
 app.use('/api/v1/webhooks', express.raw({ type: 'application/json', limit: '2mb' }), commerceWebhookRoute);
 app.use('/api/v1/message-webhooks', express.raw({ type: 'application/json', limit: '2mb' }), messageWebhookRoute);
-app.post('/api/v1/subscriptions/webhook', express.raw({ type: 'application/json', limit: '1mb' }), subscriptionController.webhook);
 
 // ── Body parsing
 app.use(express.json({ limit: '1mb' })); // Prevent oversized JSON bodies
@@ -157,7 +161,15 @@ app.use('/internal', internalRoutes);
 
 // ── Health check
 app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    // Which build is serving. Without this, "is the fix live?" can only be
+    // answered by guessing from deploy times — the question that made the
+    // invisible-banner bug take a week to close. Same marker `/ready` reports,
+    // so the two probes cannot disagree.
+    release: NODE_BUILD,
+  });
 });
 
 app.get('/ready', async (req, res) => {

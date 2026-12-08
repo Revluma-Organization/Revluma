@@ -1,15 +1,31 @@
-import { FC, useState } from "react";
-import { motion } from "framer-motion";
-import { useLocation, useNavigate } from "react-router-dom";
-import { api } from "@/lib/api";
+import { useCallback, useEffect, useRef, useState, type FC } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { PaymentBrandLogo, type PaymentBrand } from "@/components/billing/PaymentBrandLogo";
+import { ApiError } from "@/lib/api";
+import {
+  initializeCheckout,
+  syncShopifyBilling,
+  verifyCheckoutPayment,
+} from "@/lib/billing";
+import { queryClient } from "@/lib/queryClient";
+import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
+import { settingsUi as ui } from "@/lib/settingsStyles";
+import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/store/authStore";
-import { ArrowLeft, Lock, ShieldCheck, CheckCircle2, Loader2, ExternalLink } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
-// Card details are never collected here. "Continue to Paystack" asks the
-// backend for a Paystack checkout (amount decided server-side, always USD)
-// and sends the merchant to Paystack's hosted page to pay.
-// Prices mirror the backend PLANS in subscriptionController.js.
+// All subscriptions are processed natively through Shopify App Billing.
+// Revluma redirects to Shopify's approval confirmation URL (`confirmation_url`)
+// and reconciles the active subscription when Shopify redirects back with `?charge_id=...`.
 export const CHECKOUT_PLANS = {
   starter: { name: "Starter", monthly: 19, annualPerMonth: 15 },
   premium: { name: "Premium", monthly: 29, annualPerMonth: 23 },
@@ -26,140 +42,376 @@ export function resolveCheckoutSelection(rawPlan: string | null | undefined, raw
   const cycle: Cycle = rawCycle === "annual" || rawCycle === "yearly" ? "annual" : "monthly";
   const config = CHECKOUT_PLANS[plan];
   const total = cycle === "annual" ? config.annualPerMonth * 12 : config.monthly;
-  return { plan, cycle, name: config.name, perMonth: cycle === "annual" ? config.annualPerMonth : config.monthly, total };
+  return {
+    plan,
+    cycle,
+    name: config.name,
+    perMonth: cycle === "annual" ? config.annualPerMonth : config.monthly,
+    total,
+  };
 }
 
 const usd = (amount: number) => `$${amount.toLocaleString("en-US")}`;
+
+const ACCEPTED_CHECKOUT_BRANDS: PaymentBrand[] = [
+  "shopify",
+  "visa",
+  "mastercard",
+  "amex",
+  "applepay",
+  "paypal",
+];
+
+type CheckoutStage =
+  | { kind: "idle"; notice?: string }
+  | { kind: "opening" }
+  | { kind: "confirming"; chargeId: string | null }
+  | { kind: "succeeded"; plan: string; billingCycle: string; test?: boolean }
+  | { kind: "error"; message: string; needsStore?: boolean; confirmationUrl?: string | null };
 
 export const Checkout: FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
+  const checkSession = useAuthStore((state) => state.checkSession);
 
-  // Plan and cycle come from the Subscription page (router state) or the
-  // upgrade modal (?plan=&interval= query string).
   const query = new URLSearchParams(location.search);
   const state = (location.state || {}) as { plan?: string; cycle?: string };
-  const selection = resolveCheckoutSelection(state.plan || query.get("plan"), state.cycle || query.get("interval"));
+  const selection = resolveCheckoutSelection(
+    state.plan || query.get("plan"),
+    state.cycle || query.get("interval") || query.get("cycle"),
+  );
+  const chargeIdParam = query.get("charge_id");
+  const referenceParam = query.get("reference");
 
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [stage, setStage] = useState<CheckoutStage>(() =>
+    chargeIdParam || referenceParam ? { kind: "confirming", chargeId: chargeIdParam } : { kind: "idle" },
+  );
+  const mountedRef = useRef(true);
+  const handledReturnRef = useRef(false);
 
-  const handleContinue = async () => {
-    setIsSubmitting(true);
-    setErrorMsg(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const confirmShopifyCharge = useCallback(
+    async (chargeId: string | null, reference: string | null) => {
+      setStage({ kind: "confirming", chargeId });
+      try {
+        if (reference && !chargeId) {
+          const verified = await verifyCheckoutPayment(reference);
+          if (!mountedRef.current) return;
+          if (verified.pending) {
+            setStage({
+              kind: "error",
+              message: verified.message,
+            });
+            return;
+          }
+          await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+          await checkSession().catch(() => {});
+          if (!mountedRef.current) return;
+          setStage({
+            kind: "succeeded",
+            plan: verified.plan,
+            billingCycle: verified.billing_cycle,
+          });
+          return;
+        }
+
+        const synced = await syncShopifyBilling({ chargeId, reference });
+        if (!mountedRef.current) return;
+        if (!synced.synced || !synced.active) {
+          setStage({
+            kind: "error",
+            needsStore: !synced.synced,
+            message: !synced.synced
+              ? "Connect your Shopify store before confirming your subscription."
+              : "Shopify has not activated this subscription yet. If you declined the charge, you were not billed.",
+          });
+          return;
+        }
+
+        await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+        await checkSession().catch(() => {});
+        if (!mountedRef.current) return;
+        setStage({
+          kind: "succeeded",
+          plan: synced.plan || selection.plan,
+          billingCycle: synced.billing_cycle || selection.cycle,
+          test: synced.test,
+        });
+      } catch (err: unknown) {
+        if (!mountedRef.current) return;
+        const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
+        setStage({
+          kind: "error",
+          needsStore: code === "SHOPIFY_STORE_REQUIRED",
+          message:
+            err instanceof Error
+              ? err.message
+              : "Could not confirm your Shopify subscription yet. Please try again.",
+        });
+      }
+    },
+    [checkSession, selection.cycle, selection.plan],
+  );
+
+  // When Shopify redirects back to /dashboard/checkout?charge_id=... (or ?reference=...),
+  // automatically verify and sync the active subscription.
+  useEffect(() => {
+    if (handledReturnRef.current) return;
+    if (!chargeIdParam && !referenceParam) return;
+    handledReturnRef.current = true;
+    void confirmShopifyCharge(chargeIdParam, referenceParam);
+  }, [chargeIdParam, referenceParam, confirmShopifyCharge]);
+
+  const handleContinueToShopify = async () => {
+    setStage({ kind: "opening" });
     try {
-      const res = await api.post<{ success: boolean; data?: { authorization_url: string }; error?: string }>(
-        "/subscriptions/initialize",
-        { plan: selection.plan, billing_cycle: selection.cycle, currency: "USD" },
-        { skipAuthRedirect: true },
-      );
-      if (res.data.data?.authorization_url) {
-        window.location.href = res.data.data.authorization_url;
+      const returnUrl =
+        typeof window !== "undefined" ? `${window.location.origin}/dashboard/checkout` : undefined;
+      const init = await initializeCheckout(selection.plan, selection.cycle, returnUrl);
+      if (!mountedRef.current) return;
+
+      const targetUrl = init.confirmation_url || init.authorization_url;
+      if (!targetUrl) {
+        setStage({
+          kind: "error",
+          message: "Shopify did not return a confirmation URL. Please try again.",
+        });
         return;
       }
-      setErrorMsg(res.data.error || "Could not start checkout. Please try again.");
+
+      navigateTopOrAppBridge(targetUrl);
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Network error. Check your connection and try again.");
+      if (!mountedRef.current) return;
+      const code = err instanceof ApiError ? (err.body as { code?: string } | null)?.code : undefined;
+      setStage({
+        kind: "error",
+        needsStore: code === "SHOPIFY_STORE_REQUIRED",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not start Shopify Billing. Check your connection and try again.",
+      });
     }
-    setIsSubmitting(false);
   };
 
+  const busy = stage.kind === "opening" || stage.kind === "confirming";
+
   return (
-    <div className="min-h-screen w-full bg-slate-50 px-4 py-12 dark:bg-neutral-950 sm:px-6 lg:px-8">
-      <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="mx-auto max-w-xl">
+    <div className="h-full w-full overflow-y-auto bg-workspace px-4 py-10 text-ink sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-xl pb-12">
         <div className="mb-8 flex items-center justify-between">
           <button
             type="button"
             onClick={() => navigate(-1)}
-            className="flex items-center gap-2 text-sm font-medium text-slate-500 transition-colors hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white"
+            disabled={stage.kind === "confirming"}
+            className={cn(ui.ghostButton, "-ml-2 px-2")}
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back</span>
           </button>
-          <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-            <Lock className="h-4 w-4" />
-            <span className="text-sm font-semibold">Secure checkout</span>
+          <div className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-success">
+            <Lock className="h-4 w-4" aria-hidden="true" />
+            <span>Shopify App Billing</span>
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Review your plan</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-neutral-400">You will pay on Paystack&apos;s secure page. Revluma never sees your card details.</p>
+        <h1 className="text-[1.625rem] font-semibold leading-tight tracking-[-0.025em] text-ink">
+          {stage.kind === "confirming" ? "Confirming subscription" : "Review and subscribe"}
+        </h1>
+        <p className="mt-1 text-[13.5px] leading-5 text-ink-muted">
+          You&apos;ll approve this subscription directly inside Shopify Admin — charges appear on your regular Shopify invoice.
+        </p>
 
-        <section aria-label="Order summary" className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800 dark:bg-neutral-900/50">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-neutral-400">Plan</p>
-              <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white" data-testid="checkout-plan">
-                Revluma {selection.name}
-              </p>
-              <p className="text-sm text-slate-500 dark:text-neutral-400">
-                {selection.cycle === "annual" ? `${usd(selection.perMonth)}/month, billed yearly` : "Billed monthly"}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-2xl font-bold text-slate-900 dark:text-white" data-testid="checkout-total">
-                {usd(selection.total)}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-neutral-400">USD {selection.cycle === "annual" ? "per year" : "per month"}</p>
-            </div>
-          </div>
-
-          <dl className="mt-6 space-y-3 border-t border-slate-100 pt-5 text-sm dark:border-neutral-800">
-            {user?.email && (
-              <div className="flex justify-between gap-4">
-                <dt className="text-slate-500 dark:text-neutral-400">Account</dt>
-                <dd className="truncate font-medium text-slate-900 dark:text-white">{user.email}</dd>
+        {stage.kind === "succeeded" ? (
+          <section
+            aria-label="Subscription confirmed"
+            data-testid="checkout-success"
+            className="mt-6 rounded-2xl border border-success-line bg-panel p-6 shadow-sm"
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success-soft text-success">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
               </div>
-            )}
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500 dark:text-neutral-400">Currency</dt>
-              <dd className="font-medium text-slate-900 dark:text-white">US dollars (USD)</dd>
+              <div className="min-w-0 flex-1">
+                <span className={ui.badgeSuccess}>Active</span>
+                <h2 className="mt-2 text-[18px] font-semibold text-ink">
+                  Revluma {CHECKOUT_PLANS[stage.plan as PlanId]?.name ?? selection.name} is active
+                </h2>
+                <p className="mt-1 text-[13.5px] leading-5 text-ink-muted">
+                  Billed {stage.billingCycle === "annual" ? "yearly" : "monthly"} in USD through Shopify App Billing. You can manage or cancel anytime from Settings → Billing or Shopify Admin.
+                </p>
+              </div>
             </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-slate-500 dark:text-neutral-400">Renews</dt>
-              <dd className="font-medium text-slate-900 dark:text-white">{selection.cycle === "annual" ? "Every year" : "Every month"}, cancel anytime</dd>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/overview", { replace: true })}
+                className={ui.primaryButton}
+              >
+                Go to dashboard
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/dashboard/settings/billing", { replace: true })}
+                className={ui.secondaryButton}
+              >
+                View billing
+              </button>
             </div>
-          </dl>
+          </section>
+        ) : stage.kind === "confirming" ? (
+          <section
+            aria-label="Verifying subscription"
+            data-testid="checkout-confirming"
+            className="mt-6 flex items-center gap-3 rounded-2xl border border-line bg-panel p-6"
+          >
+            <Loader2 className="h-5 w-5 animate-spin text-brand-strong" aria-hidden="true" />
+            <div>
+              <p className="text-[14px] font-semibold text-ink">Confirming your subscription with Shopify…</p>
+              <p className="mt-0.5 text-[13px] text-ink-muted">This only takes a moment.</p>
+            </div>
+          </section>
+        ) : (
+          <>
+            <section
+              aria-label="Order summary"
+              className="mt-6 rounded-2xl border border-line bg-panel p-6"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                    Plan
+                  </p>
+                  <p className="mt-1 text-[18px] font-semibold text-ink" data-testid="checkout-plan">
+                    Revluma {selection.name}
+                  </p>
+                  <p className="text-[13px] text-ink-muted">
+                    {selection.cycle === "annual"
+                      ? `${usd(selection.perMonth)}/month, billed yearly`
+                      : "Billed monthly"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[24px] font-semibold tabular-nums text-ink" data-testid="checkout-total">
+                    {usd(selection.total)}
+                  </p>
+                  <p className="text-[12px] text-ink-muted">
+                    USD {selection.cycle === "annual" ? "per year" : "per month"}
+                  </p>
+                </div>
+              </div>
 
-          <ul className="mt-5 space-y-2 text-sm text-slate-600 dark:text-neutral-300">
-            <li className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Pay by card on Paystack
-            </li>
-            <li className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500" /> Your plan is active as soon as payment is confirmed
-            </li>
-          </ul>
-        </section>
+              <dl className="mt-6 space-y-3 border-t border-line pt-5 text-[13.5px]">
+                {user?.email ? (
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-ink-muted">Account</dt>
+                    <dd className="truncate font-medium text-ink">{user.email}</dd>
+                  </div>
+                ) : null}
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">Billing provider</dt>
+                  <dd className="font-medium text-ink">Shopify App Billing</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">Currency</dt>
+                  <dd className="font-medium text-ink">US dollars (USD)</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">Renews</dt>
+                  <dd className="font-medium text-ink">
+                    {selection.cycle === "annual" ? "Every 365 days" : "Every 30 days"}, cancel anytime
+                  </dd>
+                </div>
+              </dl>
 
-        {errorMsg && (
-          <div role="alert" className="mt-5 rounded-lg border border-red-500/20 bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-400">
-            {errorMsg}
-          </div>
+              <div className="mt-5 border-t border-line pt-5">
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                  Accepted via Shopify Billing
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {ACCEPTED_CHECKOUT_BRANDS.map((brand) => (
+                    <PaymentBrandLogo key={brand} brand={brand} size="md" labelled />
+                  ))}
+                </div>
+                <p className="mt-2.5 text-[12.5px] leading-5 text-ink-muted">
+                  Billed securely through the payment method on your Shopify store account. Revluma never collects or sees your card number.
+                </p>
+              </div>
+            </section>
+
+            {stage.kind === "idle" && stage.notice ? (
+              <div
+                role="status"
+                className="mt-5 rounded-xl border border-line-strong bg-panel px-4 py-3 text-[13px] text-ink-soft"
+              >
+                {stage.notice}
+              </div>
+            ) : null}
+
+            {stage.kind === "error" ? (
+              <div
+                role="alert"
+                className="mt-5 space-y-2.5 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-[13px] text-danger"
+              >
+                <p>{stage.message}</p>
+                <div className="flex flex-wrap gap-3">
+                  {stage.needsStore ? (
+                    <Link
+                      to="/dashboard/integrations"
+                      className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                    >
+                      Connect Shopify store
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  ) : null}
+                  {chargeIdParam ? (
+                    <button
+                      type="button"
+                      onClick={() => void confirmShopifyCharge(chargeIdParam, referenceParam)}
+                      className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                      Check status again
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => void handleContinueToShopify()}
+              disabled={busy}
+              className={cn(ui.primaryButton, "mt-6 h-12 w-full rounded-xl text-[14.5px]")}
+            >
+              {stage.kind === "opening" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Opening Shopify confirmation…
+                </>
+              ) : (
+                <>
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  Approve {usd(selection.total)} in Shopify
+                </>
+              )}
+            </button>
+
+            <div className="mt-4 flex items-center justify-center gap-2 text-[12.5px] text-ink-muted">
+              <ShieldCheck className="h-4 w-4 text-success" aria-hidden="true" />
+              <span>Processed natively by Shopify App Billing on your Shopify invoice.</span>
+            </div>
+          </>
         )}
-
-        <Button
-          type="button"
-          onClick={handleContinue}
-          disabled={isSubmitting}
-          className="mt-6 flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-sky-600 text-base font-bold text-white shadow-xl shadow-sky-600/20 transition-all hover:bg-sky-500 active:scale-[0.99]"
-        >
-          {isSubmitting ? (
-            <>
-              <Loader2 className="h-5 w-5 animate-spin" /> Opening Paystack...
-            </>
-          ) : (
-            <>
-              Continue to Paystack <ExternalLink className="h-4 w-4" />
-            </>
-          )}
-        </Button>
-
-        <div className="mt-4 flex items-center justify-center gap-2 text-sm text-slate-500 dark:text-neutral-400">
-          <ShieldCheck className="h-4 w-4 text-emerald-500" />
-          <span>Payments are processed and secured by Paystack.</span>
-        </div>
-      </motion.div>
+      </div>
     </div>
   );
 };

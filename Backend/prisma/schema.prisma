@@ -80,6 +80,32 @@ model onboarding_tools {
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
+/// What goes on an invoice: legal entity, address, tax registration.
+///
+/// Deliberately separate from `organizations`. The workspace name is a product
+/// label; the invoicing entity is a legal one, and they diverge as soon as
+/// anyone has a VAT number, a subsidiary, or a finance department.
+model billing_profiles {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @unique @db.Uuid
+  legal_name      String?
+  email           String?
+  address_line1   String?
+  address_line2   String?
+  city            String?
+  state_region    String?
+  postal_code     String?
+  country         String?
+  tax_id          String?
+  tax_id_type     String?
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  organization    organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@index([organization_id])
+}
+
 model organizations {
   id                                String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   owner_id                          String                              @db.Uuid
@@ -104,6 +130,7 @@ model organizations {
   support_access_enabled            Boolean                             @default(true)
   ai_preferences                    ai_preferences?
   alert_queue                       alert_queue[]
+  billing_profiles                  billing_profiles?
   audit_logs                        audit_logs[]
   business_state_baselines          business_state_baselines?
   business_states                   business_states[]
@@ -1002,38 +1029,44 @@ model invite_tokens {
   @@index([token_hash], map: "idx_invite_tokens_hash")
 }
 
-/// Merchant subscription record — created after Paystack payment confirmed
+/// Merchant subscription record — managed via Shopify App Billing (or 7-day workspace trial)
 model subscriptions {
-  id                         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  organization_id            String        @unique @db.Uuid
-  plan                       String        @default("free")
-  billing_cycle              String        @default("monthly")
-  status                     String        @default("trialing")
-  paystack_customer_id       String?
-  paystack_subscription_code String?
-  paystack_plan_code         String?
-  amount_kobo                Int?
-  currency                   String?       @default("USD")
-  current_period_start       DateTime?     @db.Timestamptz(6)
-  current_period_end         DateTime?     @db.Timestamptz(6)
-  trial_ends_at              DateTime?     @db.Timestamptz(6)
-  cancelled_at               DateTime?     @db.Timestamptz(6)
-  created_at                 DateTime?     @default(now()) @db.Timestamptz(6)
-  updated_at                 DateTime?     @default(now()) @db.Timestamptz(6)
-  organizations              organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_sub_org")
+  id                       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id          String        @unique @db.Uuid
+  plan                     String        @default("free")
+  billing_cycle            String        @default("monthly")
+  status                   String        @default("trialing")
+  billing_provider         String        @default("shopify")
+  shopify_subscription_gid String?
+  shopify_charge_id        String?
+  shopify_shop_domain      String?
+  shopify_plan_name        String?
+  test                     Boolean       @default(false)
+  amount_cents             Int?
+  currency                 String?       @default("USD")
+  current_period_start     DateTime?     @db.Timestamptz(6)
+  current_period_end       DateTime?     @db.Timestamptz(6)
+  trial_ends_at            DateTime?     @db.Timestamptz(6)
+  cancelled_at             DateTime?     @db.Timestamptz(6)
+  created_at               DateTime?     @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime?     @default(now()) @db.Timestamptz(6)
+  organizations            organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_sub_org")
 
   @@index([organization_id], map: "idx_subscriptions_org")
   @@index([status], map: "idx_subscriptions_status")
+  @@index([shopify_subscription_gid], map: "idx_subscriptions_shopify_gid")
+  @@index([shopify_shop_domain], map: "idx_subscriptions_shopify_shop")
 }
 
-/// Payment transaction log — every Paystack event recorded here
+/// Billing transaction log — Shopify Billing events and charge records
 model payment_transactions {
   id                 String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organization_id    String        @db.Uuid
-  paystack_reference String        @unique
-  paystack_event     String
+  external_reference String        @unique
+  event_type         String
+  provider           String        @default("shopify")
   plan               String?
-  amount_kobo        Int?
+  amount_cents       Int?
   currency           String?       @default("USD")
   status             String?       @default("pending")
   metadata           Json?
@@ -1041,7 +1074,29 @@ model payment_transactions {
   organizations      organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_pt_org")
 
   @@index([organization_id], map: "idx_payment_tx_org")
-  @@index([paystack_reference], map: "idx_payment_tx_ref")
+  @@index([external_reference], map: "idx_payment_tx_ref")
+}
+
+/// Every webhook delivery claimed exactly once for idempotent processing.
+model webhook_events {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider        String    @default("shopify")
+  event_id        String?
+  event_name      String
+  dedupe_key      String
+  /// claimed -> processed | failed
+  status          String    @default("claimed")
+  attempts        Int       @default(1)
+  last_error      String?
+  organization_id String?   @db.Uuid
+  first_seen_at   DateTime  @default(now()) @db.Timestamptz(6)
+  received_at     DateTime  @default(now()) @db.Timestamptz(6)
+  completed_at    DateTime? @db.Timestamptz(6)
+
+  @@unique([provider, dedupe_key], map: "uniq_webhook_events_dedupe")
+  @@unique([provider, event_id], map: "uniq_webhook_events_provider_event")
+  @@index([received_at], map: "idx_webhook_events_received")
+  @@index([status, received_at], map: "idx_webhook_events_status")
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -2563,4 +2618,25 @@ model payout_report_runs {
   stores     stores   @relation(fields: [store_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([store_id, period, created_at(sort: Desc)], map: "idx_payout_report_runs_store_period")
+}
+
+/// Persisted public zero-login storefront audit cards served at
+/// getrevluma.com/scan/<id>. Stores public storefront telemetry only.
+model public_storefront_scans {
+  id             String   @id @db.Text
+  domain         String   @db.Text
+  compare_domain String?  @db.Text
+  is_sample      Boolean  @default(false)
+  score          Int
+  score_band     String   @db.Text
+  critical_count Int      @default(0)
+  warning_count  Int      @default(0)
+  pass_count     Int      @default(0)
+  report_version Int      @default(2)
+  report         Json
+  compare_report Json?
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([domain, created_at(sort: Desc)], map: "idx_public_storefront_scans_domain_created")
+  @@index([created_at(sort: Desc)], map: "idx_public_storefront_scans_created")
 }

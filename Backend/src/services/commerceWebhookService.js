@@ -983,6 +983,15 @@ async function processCommerceWebhook({ provider, store, topic, payload, occurre
   if (provider === 'shopify' && isPrivacyTopic(normalizedTopic)) {
     return handleShopifyPrivacyWebhook({ store, topic: normalizedTopic, payload });
   }
+  if (provider === 'shopify' && normalizedTopic === 'app_subscriptions/update') {
+    const { handleAppSubscriptionWebhook } = require('./shopifyBilling');
+    return handleAppSubscriptionWebhook(prisma, {
+      store,
+      payload,
+      occurredAt: occurredAt || new Date(),
+      eventId: eventReference || null,
+    });
+  }
   if (normalizedTopic.startsWith('products/')) {
     return handleProductWebhook(store, normalizedTopic, payload);
   }

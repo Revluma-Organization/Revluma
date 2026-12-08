@@ -147,7 +147,14 @@ export const Notifications: FC = () => {
     useEffect(() => {
     const fetchPreferences = async () => {
       try {
-        const res = await api.get("/settings/notifications");
+        const res = await api.get<{
+          data?: {
+            emailPreferences?: Record<string, boolean>;
+            inAppPreferences?: Record<string, boolean>;
+          };
+          emailPreferences?: Record<string, boolean>;
+          inAppPreferences?: Record<string, boolean>;
+        }>("/settings/notifications");
         
         const prefsData = res.data?.data || res.data;
 

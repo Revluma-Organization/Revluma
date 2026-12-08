@@ -60,7 +60,7 @@ const EXCLUDED_CONFIDENCE = new Set(["insufficient_evidence", "unable_to_determi
 export function isScoreableFinding(finding: Finding): boolean {
   if (!finding || finding.lifecycle?.invalidated) return false;
   if (finding.lifecycle?.state === "resolved" || finding.lifecycle?.state === "closed") return false;
-  if (EXCLUDED_CONFIDENCE.has(finding.confidence?.classification)) return false;
+  if (EXCLUDED_CONFIDENCE.has(String(finding.confidence?.classification))) return false;
   return true;
 }
 

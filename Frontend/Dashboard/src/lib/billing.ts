@@ -1,14 +1,16 @@
-import { api } from "@/lib/api";
+import { api, getApiBaseUrl } from "@/lib/api";
+import { getAccessToken } from "@/lib/auth/session";
 import { formatCurrency } from "@/lib/currency";
+import { snapshotFromSubscription } from "@/lib/subscriptionState";
 
 /**
  * Billing model for the dashboard.
  *
- * Plans mirror the public pricing page (Landing `PRICING`) and the backend
- * registry (subscriptionController `PLANS`): Starter $19, Premium $29, yearly
- * 20% off, Enterprise sold by the team. Invoices and the card on file come
- * from real Paystack payments (`/billing/invoices`, `/billing/payment-methods`).
- * Revluma never sees card numbers: only brand, last 4 and expiry.
+ * Plans mirror the public pricing page and the backend registry
+ * (`shopifyBilling.js` `PLANS`): Starter $19, Premium $29, yearly 20% off,
+ * Enterprise sold by the team. All paid subscriptions, trials, upgrades, and
+ * invoices flow through Shopify App Billing (`/billing/subscription`,
+ * `/billing/invoices`, `/billing/payment-methods`, `/subscriptions/initialize`).
  */
 
 export type BillingCycle = "monthly" | "yearly";
@@ -116,6 +118,10 @@ export interface CardOnFile extends CardSummary {
 }
 
 export interface PaymentMethodsResponse {
+  provider?: "shopify";
+  managed_in_shopify?: boolean;
+  shop_domain?: string | null;
+  manage_url?: string | null;
   default: CardOnFile | null;
   last_payment_at: string | null;
 }
@@ -156,6 +162,14 @@ export interface SubscriptionSummary {
   trial_ends_at?: string | null;
   cancelled_at?: string | null;
   created_at?: string | null;
+  billing_provider?: "shopify" | string;
+  manage_url?: string | null;
+  shopify_shop_domain?: string | null;
+  test?: boolean;
+  /** Computed server-side by `resolveSubscriptionState`; absent on older builds. */
+  read_only?: boolean;
+  days_remaining?: number | null;
+  reason?: string | null;
 }
 
 interface Envelope<T> { success: boolean; data: T }
@@ -177,6 +191,67 @@ export async function fetchInvoice(id: string): Promise<Invoice | null> {
   return res.data?.data ?? null;
 }
 
+/**
+ * Download an invoice as a PDF.
+ *
+ * Deliberately a fetch + blob rather than a plain `<a href>` to the endpoint: the
+ * route is behind `authenticateToken`, and a browser navigation cannot attach the
+ * `Authorization` header. A link would land the merchant on a 401 JSON page
+ * instead of a document.
+ *
+ * The server answers with a credit note for a refunded invoice, so one function
+ * covers both documents and the caller does not need to know which it will get.
+ */
+export async function downloadInvoicePdf(invoice: Invoice): Promise<void> {
+  const token = getAccessToken();
+  const res = await fetch(
+    `${getApiBaseUrl()}/billing/invoices/${encodeURIComponent(invoice.id)}/pdf`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
+  if (!res.ok) {
+    throw new Error(res.status === 404 ? "Invoice not found." : "Could not download the invoice.");
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${invoice.status === "refunded" ? "credit-note" : "invoice"}-${invoice.number}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Revoke on the next tick: Safari aborts the download if the URL disappears
+  // while it is still reading it.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** What a plan change costs today, before the merchant commits to it. */
+export interface PlanChangeQuote {
+  direction: "upgrade" | "downgrade" | "same";
+  due: number;
+  credit: number;
+  charge: number;
+  creditForward: number;
+  currency: string;
+  tax: number;
+  tax_label: string | null;
+  tax_note: string | null;
+  total_due: number;
+  daysRemaining?: number;
+  description: string;
+}
+
+export async function fetchPlanChangeQuote(
+  plan: Exclude<PlanId, "enterprise">,
+  cycle: BillingCycle,
+): Promise<PlanChangeQuote | null> {
+  const res = await api.get<Envelope<PlanChangeQuote>>(
+    `/billing/plan-change/quote?plan=${encodeURIComponent(plan)}&billing_cycle=${cycle === "yearly" ? "annual" : "monthly"}`,
+    undefined,
+    quiet,
+  );
+  return res.data?.data ?? null;
+}
+
 export async function fetchPaymentMethods(): Promise<PaymentMethodsResponse> {
   const res = await api.get<Envelope<PaymentMethodsResponse>>("/billing/payment-methods", undefined, quiet);
   return res.data?.data ?? { default: null, last_payment_at: null };
@@ -188,15 +263,36 @@ export async function startTrial(plan: PlanId, cycle: BillingCycle): Promise<voi
 
 // ── Subscription state ──────────────────────────────────────────────────────
 
-export type PlanState = "none" | "trialing" | "active" | "past_due" | "cancelled";
+export type PlanState = "none" | "trialing" | "active" | "past_due" | "expired" | "cancelled" | "refunded";
 
-export function planStateOf(sub: SubscriptionSummary | null | undefined): PlanState {
+/**
+ * The plan card's state, which is the billing page's answer to the same
+ * question the banner asks.
+ *
+ * It used to read `status` alone, which meant the settings page said "Free
+ * trial" with a smiling badge for a workspace whose trial had ended months ago —
+ * the banner and the billing page disagreed about the same account, and the
+ * merchant had no way to tell which was lying. The date decides here too, using
+ * the one classifier the rest of the dashboard already trusts.
+ *
+ * `expired` is its own state rather than folded into `cancelled`: a trial that
+ * ran out and a subscription someone stopped are different stories, and the
+ * page offers a different next step for each.
+ */
+export function planStateOf(sub: SubscriptionSummary | null | undefined, now: Date = new Date()): PlanState {
   if (!sub || !planById(sub.plan) || sub.plan === "free") return "none";
-  const status = String(sub.status || "").toLowerCase();
-  if (status === "trialing" || status === "in_trial") return "trialing";
-  if (status === "past_due") return "past_due";
-  if (status === "cancelled" || status === "canceled" || status === "expired") return "cancelled";
-  return "active";
+  const snapshot = snapshotFromSubscription(
+    {
+      status: sub.status,
+      read_only: (sub as { read_only?: boolean }).read_only,
+      days_remaining: (sub as { days_remaining?: number | null }).days_remaining,
+      trial_ends_at: sub.trial_ends_at ?? null,
+      current_period_end: sub.current_period_end ?? null,
+      plan: sub.plan,
+    },
+    now,
+  );
+  return snapshot?.status ?? "none";
 }
 
 /** The one action that makes sense on each plan card. */
@@ -204,6 +300,7 @@ export type PlanCta =
   | { kind: "current"; label: string }
   | { kind: "trial"; label: string }
   | { kind: "checkout"; label: string; quiet?: boolean }
+  | { kind: "change"; label: string; quiet?: boolean; direction: "upgrade" | "downgrade" | "same" }
   | { kind: "contact"; label: string };
 
 export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, cycle: BillingCycle): PlanCta {
@@ -211,15 +308,49 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
   const state = planStateOf(sub);
   const current = planById(sub?.plan);
   const sameCycle = fromBackendCycle(sub?.billing_cycle) === cycle;
+
+  // Nothing has ever been paid: a trial, a lapsed trial, or a workspace that has
+  // not chosen. All three start with a checkout, because a checkout is how the
+  // first card gets saved.
   if (state === "none") return { kind: "trial", label: "Start free trial" };
+
+  /**
+   * A live plan changes through `/plan-change`, never through checkout.
+   *
+   * This used to route every action to `/dashboard/checkout`, which the server
+   * refuses with a 409 while a plan is active — the "upgrade endpoint" the error
+   * message named did not exist, so an upgrade simply could not be completed.
+   * `plan-change` charges the prorated difference against the saved card.
+   */
+  const live = state === "active" || state === "past_due";
+
   if (current?.id === plan.id) {
     if (state === "active" && sameCycle) return { kind: "current", label: "Current plan" };
-    if (state === "trialing") return { kind: "checkout", label: "Subscribe now" };
-    if (state === "active") return { kind: "checkout", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly" };
+    // Changing cycle on the plan you already have is still a paid change.
+    if (live) return { kind: "change", label: cycle === "yearly" ? "Switch to yearly" : "Switch to monthly", direction: "same" };
+    // A live trial and a lapsed one have both never been charged, so both are a
+    // first purchase. "Resubscribe" is only honest for a plan that was paid for
+    // and then cancelled.
+    if (state === "trialing" || state === "expired") return { kind: "checkout", label: "Subscribe now" };
     return { kind: "checkout", label: "Resubscribe" };
   }
-  const upgrade = (current?.tier ?? 0) < plan.tier;
-  return upgrade ? { kind: "checkout", label: `Upgrade to ${plan.name}` } : { kind: "checkout", label: `Switch to ${plan.name}`, quiet: true };
+
+  if (live) {
+    const upgrade = (current?.tier ?? 0) < plan.tier;
+    return upgrade
+      ? { kind: "change", label: `Upgrade to ${plan.name}`, direction: "upgrade" }
+      : { kind: "change", label: `Switch to ${plan.name}`, quiet: true, direction: "downgrade" };
+  }
+
+  /**
+   * trialing or expired on a different plan: there is no card on file yet.
+   *
+   * A lapsed trial has never been charged, so "Subscribe now" names a first
+   * purchase honestly. "Resubscribe" would imply a subscription that never
+   * existed, and "Choose a plan" was vaguer than it needed to be — the plan is
+   * right there on the card.
+   */
+  return { kind: "checkout", label: "Subscribe now" };
 }
 
 // ── Formatting ──────────────────────────────────────────────────────────────
@@ -268,6 +399,7 @@ export function brandLabel(brand: string | null | undefined): string {
 
 export function channelLabel(channel: string | null | undefined): string | null {
   const labels: Record<string, string> = {
+    shopify_billing: "Shopify Billing",
     card: "Card",
     bank: "Bank account",
     bank_transfer: "Bank transfer",
@@ -286,10 +418,10 @@ export function formatExpiry(card: Pick<CardSummary, "exp_month" | "exp_year">):
   return `${String(card.exp_month).padStart(2, "0")}/${String(card.exp_year).slice(-2)}`;
 }
 
-/** Short description for a payment: "Visa •••• 4081", "Bank transfer", ... */
+/** Short description for a payment: "Visa •••• 4081", "Shopify Billing", ... */
 export function describePayment(card: CardSummary | null | undefined, channel?: string | null): string {
   if (card?.last4) return `${brandLabel(card.brand)} •••• ${card.last4}`;
-  return channelLabel(card?.channel ?? channel) ?? "Paystack";
+  return channelLabel(card?.channel ?? channel) ?? "Shopify Billing";
 }
 
 /** Expired, expiring within 60 days, or fine. */
@@ -379,7 +511,7 @@ td{padding:14px 0;border-bottom:1px solid #f0f0f3;vertical-align:top}.num{text-a
 <div style="text-align:right"><h1>Invoice</h1><div class="muted">${escapeHtml(invoice.number)}</div><span class="badge ${invoice.status}">${status}</span></div></div>
 <div class="grid">
 <div><div class="label">Billed to</div><div><strong>${escapeHtml(invoice.bill_to.name ?? "Your workspace")}</strong></div><div class="muted">${escapeHtml(invoice.bill_to.email ?? "")}</div></div>
-<div><div class="label">From</div><div><strong>Revluma</strong></div><div class="muted">Payments processed by Paystack</div></div>
+<div><div class="label">From</div><div><strong>Revluma</strong></div><div class="muted">Billed via Shopify App Billing</div></div>
 <div><div class="label">Date issued</div><div>${escapeHtml(formatBillingDate(invoice.issued_at) ?? "-")}</div></div>
 <div><div class="label">Date paid</div><div>${escapeHtml(formatBillingDate(invoice.paid_at) ?? "-")}</div></div>
 <div><div class="label">Payment method</div><div>${escapeHtml(describePayment(invoice.payment.card, invoice.payment.channel))}</div></div>
@@ -392,7 +524,14 @@ td{padding:14px 0;border-bottom:1px solid #f0f0f3;vertical-align:top}.num{text-a
 </div><script>window.addEventListener("load",function(){setTimeout(function(){window.print()},150)})</script></body></html>`;
 }
 
-/** Opens the invoice in a print window; returns false when pop-ups are blocked. */
+/**
+ * Opens the invoice in a print window; returns false when pop-ups are blocked.
+ *
+ * Superseded by `downloadInvoicePdf`, which fetches a real server-rendered PDF.
+ * Kept because `invoiceDocumentHtml` is still the readable fallback for a browser
+ * that cannot download, and because removing a public helper to save a line is a
+ * worse trade than leaving a documented one behind.
+ */
 export function printInvoice(invoice: Invoice): boolean {
   const win = window.open("", "_blank", "width=860,height=1000");
   if (!win) return false;
@@ -401,4 +540,290 @@ export function printInvoice(invoice: Invoice): boolean {
   win.document.write(invoiceDocumentHtml(invoice));
   win.document.close();
   return true;
+}
+
+// ── Plan changes, cancellation, past-due recovery ───────────────────────────
+//
+// These are the endpoints that make billing close. Before them the dashboard
+// sent every action to `/dashboard/checkout`, which the server refuses with a
+// 409 while a plan is active — so an upgrade had nowhere to go.
+
+export interface PlanChangeResult {
+  requires_confirmation?: boolean;
+  mode?: "graphql" | "managed_pricing";
+  confirmation_url?: string | null;
+  authorization_url?: string | null;
+  reference?: string;
+  subscription_gid?: string | null;
+  plan: string;
+  billing_cycle: string;
+  shop_domain?: string;
+  test?: boolean;
+  direction?: "upgrade" | "downgrade" | "same";
+  due_today_minor?: number;
+  credit_remaining_minor?: number;
+  period_end?: string | null;
+  recurring?: boolean;
+}
+
+export class PlanChangePaymentRequired extends Error {
+  constructor(
+    readonly authorizationUrl: string | null,
+    readonly dueTodayMinor: number | null,
+    readonly reference: string | null,
+  ) {
+    super("Confirmation required in Shopify Admin to change plan");
+    this.name = "PlanChangePaymentRequired";
+  }
+}
+
+/**
+ * Change plan through Shopify App Billing.
+ *
+ * Shopify requires merchant approval via a `confirmation_url` whenever the
+ * recurring AppSubscription changes. If the server returns `confirmation_url`
+ * (or `PAYMENT_REQUIRED`), the caller sends the merchant to Shopify Admin.
+ */
+export async function changePlan(
+  plan: PlanId,
+  cycle: BillingCycle,
+  returnUrl?: string,
+): Promise<PlanChangeResult> {
+  const res = await api.post<Envelope<PlanChangeResult> & { data?: PlanChangeResult }>(
+    "/billing/subscriptions/plan-change",
+    {
+      plan,
+      billing_cycle: toBackendCycle(cycle),
+      ...(returnUrl ? { return_url: returnUrl } : {}),
+    },
+    quiet,
+  );
+  const payload = res.data as unknown as {
+    success?: boolean;
+    data?: PlanChangeResult;
+    code?: string;
+    error?: string;
+    detail?: { authorization_url?: string | null; due_today_minor?: number | null; reference?: string | null };
+  };
+  if (payload?.code === "PAYMENT_REQUIRED") {
+    throw new PlanChangePaymentRequired(
+      payload.detail?.authorization_url ?? null,
+      payload.detail?.due_today_minor ?? null,
+      payload.detail?.reference ?? null,
+    );
+  }
+  if (!payload?.data) throw new Error(payload?.error || "Could not change plan.");
+  return payload.data;
+}
+
+/**
+ * Turn off auto-renewal via Shopify App Billing.
+ */
+export async function cancelPlan(): Promise<{ periodEnd: string | null; shopifyCancelled: boolean; needsAttention: boolean }> {
+  const res = await api.post<{ success?: boolean; data?: { period_end?: string | null; shopify_cancelled?: boolean; needs_attention?: boolean } }>(
+    "/billing/subscriptions/cancel",
+    {},
+    quiet,
+  );
+  const data = res.data?.data;
+  return {
+    periodEnd: data?.period_end ?? null,
+    shopifyCancelled: data?.shopify_cancelled === true,
+    needsAttention: data?.needs_attention === true,
+  };
+}
+
+export interface SyncBillingResult {
+  synced: boolean;
+  active?: boolean;
+  status?: string;
+  plan?: string;
+  billing_cycle?: string;
+  period_end?: string | null;
+  shop_domain?: string | null;
+  test?: boolean;
+}
+
+export async function syncShopifyBilling(params?: {
+  chargeId?: string | null;
+  reference?: string | null;
+}): Promise<SyncBillingResult> {
+  const res = await api.post<Envelope<SyncBillingResult>>(
+    "/billing/subscriptions/sync",
+    {
+      ...(params?.chargeId ? { charge_id: params.chargeId } : {}),
+      ...(params?.reference ? { reference: params.reference } : {}),
+    },
+    quiet,
+  );
+  return res.data?.data ?? { synced: false };
+}
+
+export interface CheckoutInitializeResult {
+  mode?: "graphql" | "managed_pricing";
+  confirmation_url: string | null;
+  authorization_url: string | null;
+  reference: string;
+  subscription_gid?: string | null;
+  charge_id?: string | null;
+  plan: string;
+  billing_cycle: string;
+  shop_domain?: string;
+  test?: boolean;
+}
+
+export type CheckoutVerifyResult =
+  | {
+      pending: false;
+      plan: string;
+      billing_cycle: string;
+      status: string;
+      recurring: boolean;
+      already_verified?: boolean;
+    }
+  | {
+      pending: true;
+      message: string;
+    };
+
+export async function initializeCheckout(
+  plan: "starter" | "premium",
+  billingCycle: "monthly" | "annual",
+  returnUrl?: string,
+): Promise<CheckoutInitializeResult> {
+  const res = await api.post<{ success?: boolean; data?: CheckoutInitializeResult; error?: string }>(
+    "/subscriptions/initialize",
+    {
+      plan,
+      billing_cycle: billingCycle,
+      currency: "USD",
+      ...(returnUrl ? { return_url: returnUrl } : {}),
+    },
+    { skipAuthRedirect: true },
+  );
+  if (!res.data?.data) {
+    throw new Error(res.data?.error || "Could not start Shopify checkout. Please try again.");
+  }
+  return res.data.data;
+}
+
+export async function verifyCheckoutPayment(reference: string): Promise<CheckoutVerifyResult> {
+  const res = await api.get<{
+    success?: boolean;
+    pending?: boolean;
+    error?: string;
+    message?: string;
+    data?: {
+      plan?: string;
+      billing_cycle?: string;
+      status?: string;
+      recurring?: boolean;
+      already_verified?: boolean;
+    };
+  }>(`/subscriptions/verify/${encodeURIComponent(reference)}`, undefined, { skipAuthRedirect: true });
+
+  if (res.status === 202 || res.data?.pending) {
+    return {
+      pending: true,
+      message:
+        res.data?.error ||
+        res.data?.message ||
+        "Waiting for Shopify to confirm your subscription.",
+    };
+  }
+
+  const data = res.data?.data;
+  if (!res.data?.success || !data) {
+    throw new Error(res.data?.error || "Shopify subscription could not be verified yet. Please try again.");
+  }
+
+  return {
+    pending: false,
+    plan: data.plan || "starter",
+    billing_cycle: data.billing_cycle || "monthly",
+    status: data.status || "active",
+    recurring: data.recurring !== false,
+    already_verified: data.already_verified,
+  };
+}
+
+// ── Billing details (the invoicing identity) ────────────────────────────────
+
+export interface BillingProfile {
+  legal_name: string | null;
+  email: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state_region: string | null;
+  postal_code: string | null;
+  country: string | null;
+  tax_id: string | null;
+  tax_id_type: string | null;
+}
+
+export const EMPTY_BILLING_PROFILE: BillingProfile = {
+  legal_name: null, email: null, address_line1: null, address_line2: null,
+  city: null, state_region: null, postal_code: null, country: null,
+  tax_id: null, tax_id_type: null,
+};
+
+export interface BillingInformation {
+  profile: BillingProfile | null;
+  /** What the invoice says if the merchant has saved nothing. */
+  fallback: { name: string | null; email: string | null };
+  country_hint: string | null;
+}
+
+export async function fetchBillingInformation(): Promise<BillingInformation> {
+  const res = await api.get<Envelope<BillingInformation>>("/billing/billing-information", undefined, quiet);
+  return res.data?.data ?? { profile: null, fallback: { name: null, email: null }, country_hint: null };
+}
+
+export async function saveBillingInformation(profile: BillingProfile): Promise<BillingProfile> {
+  const res = await api.put<Envelope<{ profile: BillingProfile }>>("/billing/billing-information", profile, quiet);
+  return res.data?.data?.profile ?? profile;
+}
+
+/**
+ * Everything the Billing surface needs, fetched once.
+ */
+export interface BillingSnapshot {
+  subscription: SubscriptionSummary | null;
+  card: CardOnFile | null;
+  manageUrl: string | null;
+  shopDomain: string | null;
+  invoices: Invoice[];
+  /** Per-source failure, so one dead endpoint does not blank the whole page. */
+  failed: { subscription: boolean; card: boolean; invoices: boolean };
+}
+
+export async function fetchBillingSnapshot(): Promise<BillingSnapshot> {
+  const [sub, methods, invoices] = await Promise.allSettled([
+    fetchSubscription(),
+    fetchPaymentMethods(),
+    fetchInvoices(),
+  ]);
+  return {
+    subscription: sub.status === "fulfilled" ? sub.value : null,
+    card: methods.status === "fulfilled" ? methods.value.default : null,
+    manageUrl:
+      methods.status === "fulfilled"
+        ? methods.value.manage_url ?? (sub.status === "fulfilled" ? sub.value?.manage_url ?? null : null)
+        : sub.status === "fulfilled"
+          ? sub.value?.manage_url ?? null
+          : null,
+    shopDomain:
+      methods.status === "fulfilled"
+        ? methods.value.shop_domain ?? (sub.status === "fulfilled" ? sub.value?.shopify_shop_domain ?? null : null)
+        : sub.status === "fulfilled"
+          ? sub.value?.shopify_shop_domain ?? null
+          : null,
+    invoices: invoices.status === "fulfilled" ? invoices.value : [],
+    failed: {
+      subscription: sub.status === "rejected",
+      card: methods.status === "rejected",
+      invoices: invoices.status === "rejected",
+    },
+  };
 }

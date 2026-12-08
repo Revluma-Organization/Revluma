@@ -483,9 +483,9 @@ class RevlumaAuth {
     }
 
     // After onboarding: back to the page they came from (an install link skips
-    // the plan page entirely), otherwise choose a plan.
+    // the plan page entirely), otherwise open subscription plans in the dashboard.
     destinationAfterOnboarding() {
-        return this.takeNext() || '/auth/choose-plan.html';
+        return this.takeNext() || '/dashboard/settings/subscription';
     }
 
     // --- SILENT TOKEN REFRESH ---

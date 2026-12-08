@@ -2232,16 +2232,29 @@ def _priority_text(priority: dict | None, explanation: dict | None,
     if not explanation or not ranked:
         lines.append("I could not build a ranking from the recorded findings.")
         return lines
+    money_summary = priority.get("money_summary") or []
+    if money_summary:
+        totals = ", ".join(entry["formatted"] for entry in money_summary if entry.get("formatted"))
+        if totals:
+            lines.append(f"Store-wide conservative exposure (deduplicated across overlapping findings): {totals}.")
     top = ranked[0]
     lines.append(f"1. **{explanation['title']}** — {explanation['observed']}")
     lines.append(f"   Why it matters: {explanation['why_it_matters']}")
     lines.append(f"   Evidence: {explanation['evidence']}")
     lines.append(f"   Why it ranks ahead: {explanation['why_ranks_ahead']}")
+    if explanation.get("connected_findings"):
+        linked = "; ".join(f"{item['title']} ({item['relation'].replace('_', ' ')})" for item in explanation["connected_findings"])
+        lines.append(f"   Connected open findings: {linked} (association only, not proven causation).")
     lines.append(f"   Not established: {explanation['uncertain']}")
+    if explanation.get("verification"):
+        lines.append(f"   How progress is verified: {explanation['verification']}")
     lines.append(f"   Next step: {explanation['next_step']} Nothing has been executed; Rev is read-only.")
     for entry in ranked[1:4]:
+        exposure = (f"exposure {entry['money_exposure']['formatted']}; "
+                    if isinstance(entry.get("money_exposure"), dict) and entry["money_exposure"].get("formatted")
+                    else "")
         lines.append(f"{entry['rank']}. **{entry['title']}** — "
-                     f"{'recorded severity ' + entry['severity'] + '; ' if entry.get('severity') else 'no recorded severity; '}")
+                     f"{'recorded severity ' + entry['severity'] + '; ' if entry.get('severity') else 'no recorded severity; '}{exposure}")
     if priority.get("tie"):
         tie = priority["tie"]
         lines.append(f"Note: {tie['statement']}")
@@ -2249,8 +2262,8 @@ def _priority_text(priority: dict | None, explanation: dict | None,
         title = entry.get("title") or entry.get("finding_id") or "a recorded finding"
         note = (f" — {entry['note']}" if entry.get("note") else "")
         lines.append(f"Not ranked: {title} (excluded as {entry.get('reason')}).{note}")
-    lines.append("This ranking uses only recorded attributes (severity, freshness, measured order "
-                 "sample). It is not a scored impact model, and nothing has been executed.")
+    lines.append("This ranking uses only recorded attributes (severity, freshness, measured evidence, "
+                 "and conservative exposure when recorded). It is not a scored impact model, and nothing has been executed.")
     if change_note:
         lines.append("## How this differs from what I told you before")
         lines.append(change_note.get("statement", ""))

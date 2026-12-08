@@ -123,7 +123,12 @@ function buildSyncDiagnostics(store, rows = []) {
 function legacyConnection(store) {
   if (!store) return { state: 'not_connected', reason: 'AUTHORIZATION_REQUIRED' };
   if (['inactive', 'deleted', 'disconnected', 'revoked'].includes(store.status) || !store.access_token) {
-    return { state: 'disconnected', reason: store.status === 'revoked' ? 'AUTHORIZATION_REVOKED' : 'AUTHORIZATION_REQUIRED' };
+    const fallbackReason = store.status === 'revoked' ? 'AUTHORIZATION_REVOKED' : 'AUTHORIZATION_REQUIRED';
+    const reason = store.integration_reason_code && store.integration_reason_code !== 'CONNECTED'
+      ? store.integration_reason_code
+      : fallbackReason;
+    const state = store.integration_state === 'authorization_revoked' ? 'authorization_revoked' : 'disconnected';
+    return { state, reason };
   }
   if (store.integration_state === 'reconnecting' && store.integration_changed_at && Date.now() - new Date(store.integration_changed_at).getTime() > 10 * 60 * 1000) {
     return { state: 'reconnect_failed', reason: 'OAUTH_STATE_INVALID' };

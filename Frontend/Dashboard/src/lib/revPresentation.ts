@@ -319,7 +319,7 @@ export function deriveAnswerState(payload: RevAnswerPayload, streaming: boolean)
   if (streaming) return "streaming";
   const state = evidenceState(payload.evidence);
   const degraded = recordList<SpecialistsSummary>(payload.specialists).some(specialist => specialist.status !== "success")
-    || ["partial", "insufficient_data", "failed"].includes(payload.investigation?.status)
+    || ["partial", "insufficient_data", "failed"].includes(String(payload.investigation?.status))
     || recordList<InvestigationStep>(payload.investigation?.steps)
       .some(step => step.status !== "completed" && step.status !== "skipped");
   return state === "verified" && degraded ? "partial" : state;

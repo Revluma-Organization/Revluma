@@ -1,13 +1,15 @@
-import { useState, useEffect } from "react";
-import { api } from "@/lib/api";
+import { useState, useEffect, useCallback } from "react";
+import { api, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { ShoppingCart, TrendingUp, RefreshCw, PackageOpen } from "lucide-react";
+import { CheckCircle2, Copy, Loader2, Mail, PackageOpen, RefreshCw, ShoppingCart, TrendingUp } from "lucide-react";
 import { DESIGN_TOKENS } from "@/lib/DesignConstants";
 
 interface CartRow {
   id: string;
   customer_name: string;
+  customer_email?: string | null;
+  recovery_url?: string | null;
   cart_value: number;
   currency: string | null;
   status: "abandoned" | "in_sequence" | "recovered" | "lost";
@@ -32,29 +34,76 @@ export default function CartRecovery() {
   const [carts, setCarts] = useState<CartRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const response = await api.get<{ success: boolean; data: { stats: { total_abandoned: number; total_recovered: number; recovery_rate: number }; carts: CartRow[] } }>("/dashboard/cart-recovery");
+      const { stats: nextStats, carts: nextCarts } = response.data.data;
+      setStats({ total_abandoned: String(nextStats.total_abandoned), total_recovered: String(nextStats.total_recovered), recovery_rate: nextStats.recovery_rate + "%" });
+      setCarts(nextCarts);
+      setError(null);
+      setUpdatedAt(new Date());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load cart recovery data");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-    const load = async () => {
-      try {
-        const response = await api.get<{ success: boolean; data: { stats: { total_abandoned: number; total_recovered: number; recovery_rate: number }; carts: CartRow[] } }>("/dashboard/cart-recovery");
-        if (!active) return;
-        const { stats: nextStats, carts: nextCarts } = response.data.data;
-        setStats({ total_abandoned: String(nextStats.total_abandoned), total_recovered: String(nextStats.total_recovered), recovery_rate: nextStats.recovery_rate + "%" });
-        setCarts(nextCarts);
-        setError(null);
-        setUpdatedAt(new Date());
-      } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Unable to load cart recovery data");
-      } finally {
-        if (active) setLoading(false);
-      }
+    const run = async () => {
+      if (!active) return;
+      await load();
     };
-    void load();
-    const interval = window.setInterval(() => { void load(); }, 15000);
+    void run();
+    const interval = window.setInterval(() => { void run(); }, 15000);
     return () => { active = false; window.clearInterval(interval); };
-  }, []);
+  }, [load]);
+
+  const handleAction = async (cartId: string, action: "queue_recovery" | "mark_recovered") => {
+    setBusyId(cartId);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await api.post<{ success: boolean; data?: { queued?: boolean; skipped?: boolean; reason?: string; status?: string } }>(
+        `/dashboard/cart-recovery/${encodeURIComponent(cartId)}/action`,
+        { action },
+      );
+      if (action === "mark_recovered") {
+        setNotice("Checkout marked as recovered.");
+      } else if (res.data?.data?.queued) {
+        setNotice("Recovery outreach queued via your store recovery transport.");
+      } else {
+        setNotice(res.data?.data?.reason || "Cart recovery request recorded.");
+      }
+      await load();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const body = err.body as { error?: string; code?: string } | undefined;
+        setError(body?.error || err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "Unable to perform cart action.");
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCopyLink = async (cart: CartRow) => {
+    if (!cart.recovery_url) return;
+    try {
+      await navigator.clipboard.writeText(cart.recovery_url);
+      setCopiedId(cart.id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === cart.id ? null : prev)), 2000);
+    } catch {
+      setError("Could not copy link to clipboard.");
+    }
+  };
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-6">
@@ -65,6 +114,7 @@ export default function CartRecovery() {
       />
 
       {error && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600">Live data unavailable: {error}</div>}
+      {notice && <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">{notice}</div>}
       {updatedAt && <p className="text-xs text-t3">Live data · updated {updatedAt.toLocaleTimeString()} · refreshes every 15 seconds</p>}
 
       {/* Stat tiles */}
@@ -162,7 +212,48 @@ export default function CartRecovery() {
                     </td>
                     <td className="py-3 text-right text-t3">{new Date(c.abandoned_at).toLocaleString()}</td>
                     <td className="py-3 pr-1 text-right">
-                      <span className="text-t3">—</span>
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {c.recovery_url && (
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyLink(c)}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-bg-2 px-2.5 py-1 text-[11px] font-semibold text-t1 transition-colors hover:bg-bg-3"
+                            title="Copy Shopify checkout recovery link"
+                          >
+                            {copiedId === c.id ? (
+                              <CheckCircle2 className="h-3 w-3 text-emerald-500" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            <span>{copiedId === c.id ? "Copied" : "Copy link"}</span>
+                          </button>
+                        )}
+                        {c.status !== "recovered" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAction(c.id, "queue_recovery")}
+                            disabled={busyId === c.id}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg bg-[#2B13CF] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#230FB0] disabled:opacity-50"
+                          >
+                            {busyId === c.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Mail className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            <span>{c.status === "in_sequence" ? "Queued" : "Send recovery"}</span>
+                          </button>
+                        )}
+                        {c.status !== "recovered" && (
+                          <button
+                            type="button"
+                            onClick={() => void handleAction(c.id, "mark_recovered")}
+                            disabled={busyId === c.id}
+                            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-bg-2 px-2.5 py-1 text-[11px] font-semibold text-t2 transition-colors hover:bg-bg-3 disabled:opacity-50"
+                          >
+                            <span>Mark recovered</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

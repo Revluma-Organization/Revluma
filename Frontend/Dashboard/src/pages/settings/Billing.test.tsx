@@ -4,7 +4,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { invoice } from "@/lib/billing.fixtures";
 
 const apiMock = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
-vi.mock("@/lib/api", () => ({ api: apiMock, ApiError: class extends Error {} }));
+const navigateTopMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", () => ({ api: apiMock, ApiError: class extends Error { status: number; body: unknown; constructor(s: number, m: string, b?: unknown) { super(m); this.status = s; this.body = b; } } }));
+vi.mock("@/lib/shopify/appBridge", () => ({
+  navigateTopOrAppBridge: (...args: unknown[]) => navigateTopMock(...args),
+}));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
 
 import Subscription from "./Subscription";
@@ -15,8 +19,11 @@ import BillingOverview from "./BillingOverview";
 type Routes = Record<string, unknown>;
 function serve(routes: Routes) {
   apiMock.get.mockImplementation(async (url: string) => {
-    if (url in routes) {
-      const value = routes[url];
+    // Match with or without a query string: the real client sends
+    // `/billing/plan-change/quote?plan=…&billing_cycle=…` as one URL.
+    const key = url in routes ? url : url.split("?")[0];
+    if (key in routes) {
+      const value = routes[key];
       if (value instanceof Error) throw value;
       return { data: { success: true, data: value } };
     }
@@ -39,6 +46,7 @@ function renderAt(element: React.ReactElement, path = "/") {
 
 beforeEach(() => {
   Object.values(apiMock).forEach((fn) => fn.mockReset());
+  navigateTopMock.mockReset();
 });
 
 describe("Plan tab", () => {
@@ -69,40 +77,97 @@ describe("Plan tab", () => {
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/billing/start-trial", { plan: "premium", billing_cycle: "annual" }, expect.anything()));
   });
 
-  it("marks the current plan and sends upgrades to checkout", async () => {
-    serve({ "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" } });
+  it("quotes a plan change before charging for it", async () => {
+    serve({
+      "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" },
+      "/billing/plan-change/quote": {
+        direction: "upgrade", due: 1000, credit: 0, charge: 1000, creditForward: 0,
+        currency: "USD", tax: 0, tax_label: null, tax_note: null, total_due: 1000,
+        daysRemaining: 16, description: "Prorated upgrade",
+      },
+    });
+    apiMock.post.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          requires_confirmation: true,
+          confirmation_url: "https://admin.shopify.com/store/demo/charges/999/confirm_recurring",
+          plan: "premium",
+          billing_cycle: "monthly",
+        },
+      },
+    });
+
     renderAt(<Subscription />);
     expect(await screen.findByText(/Renews Dec 20, 2026/)).toBeInTheDocument();
     expect(within(screen.getByTestId("plan-card-starter")).getByRole("button", { name: /current plan/i })).toBeDisabled();
+
     fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Upgrade to Premium/ }));
-    expect(await screen.findByText("checkout page")).toBeInTheDocument();
+
+    // The click must NOT change plans immediately. It opens a quote first.
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Upgrade to Premium");
+    await waitFor(() => expect(dialog).toHaveTextContent("$10.00"));
+    expect(dialog).toHaveTextContent(/Estimated today/i);
+    expect(apiMock.post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: /Continue \(\$10\.00\)/i }));
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(
+      "/billing/subscriptions/plan-change",
+      expect.objectContaining({ plan: "premium", billing_cycle: "monthly" }),
+      expect.anything(),
+    ));
+    expect(navigateTopMock).toHaveBeenCalledWith(
+      "https://admin.shopify.com/store/demo/charges/999/confirm_recurring",
+    );
   });
 });
 
 describe("Payment methods tab", () => {
-  it("shows the accepted brands and an empty state before the first payment", async () => {
-    serve({ "/billing/payment-methods": { default: null, last_payment_at: null } });
+  it("shows Shopify Billing management and accepted brands before any invoice", async () => {
+    serve({
+      "/billing/payment-methods": {
+        provider: "shopify",
+        managed_in_shopify: true,
+        shop_domain: "demo.myshopify.com",
+        manage_url: "https://admin.shopify.com/store/demo/settings/billing",
+        default: null,
+        last_payment_at: null,
+      },
+    });
     renderAt(<PaymentMethods />);
-    expect(await screen.findByTestId("card-empty")).toHaveTextContent("No card on file yet");
-    for (const name of ["Visa", "Mastercard", "Verve", "American Express", "Apple Pay", "Google Pay", "PayPal", "Stripe", "Paystack"]) {
-      expect(screen.getByRole("img", { name })).toBeInTheDocument();
+    expect(await screen.findByTestId("card-empty")).toHaveTextContent("Managed through Shopify Billing");
+    expect(screen.getByRole("button", { name: /Manage billing in Shopify Admin/i })).toBeInTheDocument();
+    for (const name of ["Shopify Billing", "Visa", "Mastercard", "American Express", "Apple Pay", "Google Pay", "PayPal"]) {
+      expect(screen.getAllByRole("img", { name }).length).toBeGreaterThan(0);
     }
   });
 
-  it("shows the real card on file without any card number", async () => {
-    serve({ "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at } });
+  it("shows historical card details alongside Shopify Admin management link", async () => {
+    serve({
+      "/billing/payment-methods": {
+        provider: "shopify",
+        managed_in_shopify: true,
+        manage_url: "https://admin.shopify.com/store/demo/settings/billing",
+        default: card,
+        last_payment_at: card.last_used_at,
+      },
+    });
     renderAt(<PaymentMethods />);
-    const panel = await screen.findByTestId("card-on-file");
+    const panel = await screen.findByTestId("payment-method");
     expect(panel).toHaveTextContent("Visa ending in 4081");
     expect(panel).toHaveTextContent("12/30");
     expect(panel).toHaveTextContent("Test Bank");
-    expect(panel).toHaveTextContent("Default");
+    expect(panel).toHaveTextContent("On file");
+
+    fireEvent.click(screen.getByRole("button", { name: /Update in Shopify Admin/i }));
+    expect(navigateTopMock).toHaveBeenCalledWith("https://admin.shopify.com/store/demo/settings/billing");
   });
 
   it("offers a retry when the request fails", async () => {
     serve({ "/billing/payment-methods": new Error("down") });
     renderAt(<PaymentMethods />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't load");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t load/i);
   });
 });
 
@@ -152,21 +217,38 @@ describe("Billing overview", () => {
       "/billing/subscription": { plan: "premium", billing_cycle: "annual", status: "active", current_period_end: "2027-11-20T10:00:00Z" },
       "/billing/payment-methods": { default: card, last_payment_at: card.last_used_at },
       "/billing/invoices": [invoice],
+      "/billing/billing-information": { profile: null, fallback: { name: "Acme", email: "ap@acme.test" }, country_hint: "NG" },
     });
     renderAt(<BillingOverview />);
-    const planPanel = await screen.findByText("Premium plan");
-    expect(planPanel).toBeInTheDocument();
-    expect(screen.getByTestId("overview-plan")).toHaveTextContent("$23/month, billed yearly ($276)");
-    expect(screen.getByTestId("overview-card")).toHaveTextContent("Visa •••• 4081");
+
+    // The plan card answers what you're on, what it costs and when it renews,
+    // in one region — the shape borrowed from ChatGPT's billing panel.
+    const planCard = await screen.findByTestId("plan-card");
+    expect(planCard).toHaveTextContent("Premium plan");
+    expect(planCard).toHaveTextContent("$23");
+    expect(planCard).toHaveTextContent("Renews");
+    expect(planCard).toHaveTextContent("Automatic");
+
+    expect(screen.getByTestId("payment-method")).toHaveTextContent("Visa ending in 4081");
+    expect(screen.getByTestId("invoices-section")).toHaveTextContent("RVL-202611-3F2A9C1E");
+
     fireEvent.click(screen.getByRole("button", { name: /Open invoice RVL-202611-3F2A9C1E/ }));
     expect(await screen.findByTestId("invoice-detail")).toBeInTheDocument();
   });
 
   it("never invents a plan or usage when there is no data", async () => {
-    serve({ "/billing/subscription": null, "/billing/payment-methods": { default: null, last_payment_at: null }, "/billing/invoices": [] });
+    serve({
+      "/billing/subscription": null,
+      "/billing/payment-methods": { default: null, last_payment_at: null },
+      "/billing/invoices": [],
+      "/billing/billing-information": { profile: null, fallback: { name: null, email: null }, country_hint: null },
+    });
     renderAt(<BillingOverview />);
-    expect(await screen.findByText("No plan yet")).toBeInTheDocument();
+    const planCard = await screen.findByTestId("plan-card");
+    expect(planCard).toHaveTextContent("No plan yet");
+    // Nothing invented: no phantom plan, plan price, or usage numbers.
     expect(screen.queryByText(/Free Plan|Tracked Visitors|API Requests/)).not.toBeInTheDocument();
-    expect(screen.getByTestId("overview-invoice")).toHaveTextContent("No invoices yet");
+    expect(screen.getByTestId("invoices-empty")).toHaveTextContent("No invoices yet");
+    expect(screen.getByTestId("card-empty")).toHaveTextContent("Managed through Shopify Billing");
   });
 });

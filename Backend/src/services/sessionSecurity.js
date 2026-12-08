@@ -48,7 +48,7 @@ const SECURE_ACCOUNT_PURPOSE = 'secure_account';
 const EVENT_RETENTION_MS = 365 * DAY_MS;
 const SESSION_RETENTION_MS = 90 * DAY_MS;
 
-const AUTH_METHODS = new Set(['password', 'google', 'apple']);
+const AUTH_METHODS = new Set(['password', 'google', 'apple', 'shopify']);
 
 const REVOKE_REASONS = Object.freeze({
   USER: 'revoked_by_user',

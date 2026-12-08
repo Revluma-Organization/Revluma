@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const source = readFileSync('../assets/js/theme.js', 'utf8');
 const css = readFileSync('../assets/css/auth-theme.css', 'utf8');
-const pages = ['login', 'signup', 'verifyemail', 'forgottenpassword', 'onboarding', 'choose-plan', 'payment-success'];
+const pages = ['login', 'signup', 'verifyemail', 'forgottenpassword', 'onboarding'];
 type StorageFixture = Record<string, string>;
 const saved = (preference: unknown, theme = 'light') => ({ 'rv-theme': JSON.stringify({ state: { preference, theme } }) });
 const windows: JSDOM[] = [];

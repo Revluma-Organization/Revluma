@@ -96,7 +96,7 @@ jobs:
             prisma/migrations/20261213000000_leak_precision_ledger/migration.sql \
             prisma/migrations/20261214000000_abandoned_cart_identity/migration.sql \
             prisma/migrations/20261215000000_order_money_foundations/migration.sql \
-            prisma/migrations/20261216000000_payout_reports/migration.sql
+            prisma/migrations/20261221000000_payout_reports/migration.sql
           do
             echo "applying $migration"
             psql -h 127.0.0.1 -U postgres -d revluma_rc -v ON_ERROR_STOP=1 -f "$migration"
@@ -357,5 +357,11 @@ jobs:
         run: npm ci --include=dev
       - name: Vitest suite
         run: npx vitest run
+      # Non-negotiable guard. Three production crashes reached users because a
+      # required-looking `Finding` field was absent on the wire and nothing was
+      # checking. `tsconfig.app.json` now enables `strictNullChecks` and marks
+      # those fields optional; this step keeps it that way.
+      - name: Type check (strictNullChecks)
+        run: npm run typecheck
       - name: Production build
         run: npm run build

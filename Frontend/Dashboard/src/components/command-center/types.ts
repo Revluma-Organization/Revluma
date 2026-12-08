@@ -52,26 +52,47 @@ export type SignalEvaluationCoverage = {
   signals: SignalEvaluationItem[];
 };
 
+/**
+ * A finding, as the Command Center receives it.
+ *
+ * The fields marked optional below genuinely can be absent on the wire, and
+ * they used to be declared as required. That mattered: `tsc` therefore had no
+ * reason to object to `finding.confidence.classification.replaceAll(...)`, and
+ * three separate production crashes on `/dashboard/overview` traced back to a
+ * required-looking field that was not there. A declared type is not a guarantee
+ * about the wire — when the two disagree, believe the wire.
+ *
+ * Everything optional here is rendered through a guard. If you add a field the
+ * backend may omit, mark it optional; the compiler will then find every unsafe
+ * read for you, which is the entire point.
+ */
 export type Finding = {
   contract_version: "command-center-priority-finding-v1";
-  id: string; organization_id: string; store_id: string; category: string; type: string;
+  id: string; organization_id: string; store_id: string; type: string;
+  /** Optional: some producers record only `signal_category`. */
+  category?: string | null;
   signal_category?: SignalCategoryId;
   evaluation_state?: SignalEvaluationState;
   severity: "critical" | "high" | "medium" | "low";
   title: string; description: string;
   priority: { method_version: "finding-priority-v1"; classification: string; rationale: string[];
     tie: { finding_ids: string[]; statement: string } | null };
-  reporting_period: { kind: string; timezone: string; start: string | null; end: string | null;
-    current_start: string | null; current_end: string | null; comparison_start: string | null; comparison_end: string | null };
+  /** `kind`/`timezone` are optional: a finding written before either existed has neither. */
+  reporting_period?: { kind?: string; timezone?: string; start: string | null; end: string | null;
+    current_start?: string | null; current_end?: string | null; comparison_start?: string | null; comparison_end?: string | null } | null;
   detected_at: string; last_verified_at: string | null;
   evidence_freshness: { state: string; as_of: string | null; observed_at: string | null; age_seconds: number | null; reason: string | null };
   coverage: { state: string; complete: boolean; source: string | null; run_id: string | null };
-  confidence: { classification: "high" | "moderate" | "low" | "insufficient_evidence" | "unable_to_determine"; rationale: string[]; numerical_score: null };
+  /** `classification` and `rationale` are both optional in practice. */
+  confidence?: { classification?: "high" | "moderate" | "low" | "insufficient_evidence" | "unable_to_determine";
+    rationale?: string[]; numerical_score: null } | null;
   limitations: string[]; unknowns: string[];
-  lifecycle: { state: string; current_validity: string; invalidated: boolean };
-  evidence: { classification: string; source: string;
-    observations: { label: string; value: number | string | null; unit: string; currency: string | null; period: string; availability: string }[];
-    references: { id: string; source_type: string; source_record_id: string }[]; duplicate_finding_ids: string[] };
+  lifecycle?: { state: string; current_validity: string; invalidated: boolean } | null;
+  evidence?: { classification?: string; source?: string;
+    observations?: { label: string; value: number | string | null; unit: string; currency: string | null;
+      /** Optional: `count(...)` and `money(...)` omit it for most finding types. */
+      period?: string; availability: string }[];
+    references?: { id: string; source_type: string; source_record_id: string }[]; duplicate_finding_ids?: string[] } | null;
   recommendation: { available: boolean; step: string | null; rationale: string | null; expected_result: string | null;
     validation_method: string | null; prerequisites: string[]; lifecycle_state?: string; read_only: true; executed: false };
   investigation: { finding_id: string; route: string; context_contract: "rev-selected-finding-v1"; revalidate_on_open: true };

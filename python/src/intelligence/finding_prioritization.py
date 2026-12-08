@@ -97,23 +97,97 @@ def _record(item: Any) -> dict | None:
     return value
 
 
+def _money_exposure(record: dict) -> tuple[float, str | None, dict | None]:
+    contract = record.get("finding_contract")
+    if not isinstance(contract, dict):
+        return 0.0, None, None
+    money = contract.get("money")
+    if not isinstance(money, dict):
+        return 0.0, None, None
+    amount = money.get("headline_amount")
+    if amount is None:
+        amount = money.get("low")
+    currency = money.get("currency")
+    try:
+        numeric = float(amount) if amount is not None else 0.0
+    except (TypeError, ValueError):
+        numeric = 0.0
+    if numeric > 0 and isinstance(currency, str) and len(currency) == 3:
+        return numeric, currency, money
+    return 0.0, None, None
+
+
+def _deduplicated_money_summary(candidates: list[dict]) -> list[dict]:
+    """Conservative deduplicated money exposure per store currency.
+
+    Within each (store_id, currency, overlap_group), only the largest
+    conservative headline (`low`) counts so findings describing the same
+    dollars never double-count.
+    """
+    groups: dict[tuple[str, str, str], float] = {}
+    for candidate in candidates:
+        record = candidate["record"]
+        amount, currency, _ = _money_exposure(record)
+        if amount <= 0 or not currency:
+            continue
+        contract = record.get("finding_contract") or {}
+        store_id = str(record.get("store_id") or "")
+        overlap_group = str(contract.get("overlap_group") or record.get("finding_id") or "")
+        key = (store_id, currency, overlap_group)
+        if amount > groups.get(key, 0.0):
+            groups[key] = amount
+    by_currency: dict[str, float] = {}
+    for (_, currency, _), amount in groups.items():
+        by_currency[currency] = round(by_currency.get(currency, 0.0) + amount, 2)
+    return [
+        {"currency": currency, "conservative_amount": amount,
+         "formatted": _money_text(amount, currency)}
+        for currency, amount in sorted(by_currency.items())
+    ]
+
+
 def _evidence_sentence(record: dict) -> str:
     """What the finding's own supporting evidence records (verbatim data)."""
     evidence = record.get("supporting_evidence") or {}
     currency = evidence.get("currency")
-    if evidence.get("currentCount") is None and evidence.get("currentRevenue") is None:
-        return "The finding's supporting evidence records no measured order sample."
-    current_count = (f"{evidence.get('currentCount')} orders"
-                     if evidence.get("currentCount") is not None else "order count unavailable")
-    previous_count = (f"{evidence.get('previousCount')} orders"
-                      if evidence.get("previousCount") is not None else "order count unavailable")
-    current_revenue = (f"{_money_text(evidence.get('currentRevenue'), currency)} recorded value"
-                       if evidence.get("currentRevenue") is not None else "recorded value unavailable")
-    previous_revenue = (f"{_money_text(evidence.get('previousRevenue'), currency)} recorded value"
-                        if evidence.get("previousRevenue") is not None else "recorded value unavailable")
-    return (f"Its recorded evidence: {previous_count} / {previous_revenue} in the previous "
-            f"window versus {current_count} / {current_revenue} in the current window "
-            f"(source: {evidence.get('coverage_source') or 'recorded coverage'}).")
+    amount, contract_currency, money = _money_exposure(record)
+    if evidence.get("currentCount") is not None or evidence.get("currentRevenue") is not None:
+        current_count = (f"{evidence.get('currentCount')} orders"
+                         if evidence.get("currentCount") is not None else "order count unavailable")
+        previous_count = (f"{evidence.get('previousCount')} orders"
+                          if evidence.get("previousCount") is not None else "order count unavailable")
+        current_revenue = (f"{_money_text(evidence.get('currentRevenue'), currency)} recorded value"
+                           if evidence.get("currentRevenue") is not None else "recorded value unavailable")
+        previous_revenue = (f"{_money_text(evidence.get('previousRevenue'), currency)} recorded value"
+                            if evidence.get("previousRevenue") is not None else "recorded value unavailable")
+        return (f"Its recorded evidence: {previous_count} / {previous_revenue} in the previous "
+                f"window versus {current_count} / {current_revenue} in the current window "
+                f"(source: {evidence.get('coverage_source') or 'recorded coverage'}).")
+    parts: list[str] = []
+    if amount > 0 and contract_currency and money:
+        low_txt = _money_text(money.get("low"), contract_currency)
+        high_txt = _money_text(money.get("high"), contract_currency)
+        range_txt = f"{low_txt} to {high_txt}" if high_txt != low_txt else low_txt
+        parts.append(f"recorded conservative exposure {range_txt} (method: {money.get('method_id') or 'recorded'})")
+    if evidence.get("openAbandonedCount") is not None:
+        parts.append(f"{evidence.get('openAbandonedCount')} open abandoned checkouts")
+    elif evidence.get("abandonedCheckoutsCount") is not None:
+        parts.append(f"{evidence.get('abandonedCheckoutsCount')} abandoned checkouts ({evidence.get('convertedSharePct', 0)}% converted)")
+    if evidence.get("discountedSharePct") is not None:
+        parts.append(f"{evidence.get('discountedSharePct')}% of orders discounted")
+    if evidence.get("failureSharePct") is not None:
+        parts.append(f"{evidence.get('failureSharePct')}% failed payment attempts")
+    if evidence.get("nonBuyingSharePct") is not None:
+        parts.append(f"{evidence.get('nonBuyingSharePct')}% non-buying sessions")
+    if evidence.get("unfulfilledOrdersCount") is not None:
+        parts.append(f"{evidence.get('unfulfilledOrdersCount')} aged unfulfilled orders")
+    if evidence.get("outOfStockVariantsCount") is not None:
+        parts.append(f"{evidence.get('outOfStockVariantsCount')} out-of-stock physical variants")
+    if evidence.get("verifiedSessions") is not None and not parts:
+        parts.append(f"{evidence.get('verifiedSessions')} verified storefront sessions")
+    if parts:
+        return "Its recorded evidence: " + "; ".join(parts) + "."
+    return "The finding's supporting evidence records no measured order sample."
 
 
 def prioritize_findings(items: list[Any], *, now: datetime | None = None) -> dict:
@@ -189,14 +263,14 @@ def prioritize_findings(items: list[Any], *, now: datetime | None = None) -> dic
 
     def sort_key(candidate: dict) -> tuple:
         record = candidate["record"]
-        evidence = record.get("supporting_evidence") or {}
-        has_sample = bool(record.get("underlying_order_records")) or \
-            evidence.get("currentCount") is not None
         updated = _iso(candidate["updated_at"]) or datetime.fromtimestamp(0, tz=timezone.utc)
+        money_amount, _, _ = _money_exposure(record)
         return (
             _severity_rank(candidate["severity"]),
             _freshness_rank(candidate["freshness_item"]),
-            0 if has_sample else 1,
+            0 if _has_sample(candidate) else 1,
+            0 if money_amount > 0 else 1,
+            -money_amount,
             -updated.timestamp(),
             candidate["finding_id"] or "",
         )
@@ -209,6 +283,8 @@ def prioritize_findings(items: list[Any], *, now: datetime | None = None) -> dic
         severity_rank, severity_label = _severity_rank(candidate["severity"])
         freshness_rank, freshness_state = _freshness_rank(candidate["freshness_item"])
         evidence = record.get("supporting_evidence") or {}
+        money_amount, money_currency, _ = _money_exposure(record)
+        contract = record.get("finding_contract") if isinstance(record.get("finding_contract"), dict) else {}
         ranked.append({
             "rank": index,
             "finding_id": candidate["finding_id"],
@@ -219,18 +295,27 @@ def prioritize_findings(items: list[Any], *, now: datetime | None = None) -> dic
             "freshness": freshness_state,
             "lifecycle_status": record.get("lifecycle_status"),
             "current_validity": record.get("current_validity"),
-            "measured_order_sample": bool(record.get("underlying_order_records"))
-            or evidence.get("currentCount") is not None,
+            "measured_order_sample": _has_sample(candidate),
+            "money_exposure": ({"amount": money_amount, "currency": money_currency,
+                                "formatted": _money_text(money_amount, money_currency)}
+                               if money_amount > 0 and money_currency else None),
+            "confidence_level": (contract.get("confidence") or {}).get("level"),
+            "cause_links": contract.get("cause_links") or [],
+            "verification_plan": contract.get("verification_plan"),
             "duplicates": candidate["duplicates"],
             "reasons": _rank_reasons(severity_label, freshness_state,
-                                     evidence, record.get("underlying_order_records")),
+                                     evidence, record.get("underlying_order_records"),
+                                     money_amount=money_amount, money_currency=money_currency),
         })
     if len(ranked) >= 2:
         first, second = candidates[0], candidates[1]
+        first_money, _, _ = _money_exposure(first["record"])
+        second_money, _, _ = _money_exposure(second["record"])
         same_slots = (
             _severity_rank(first["severity"]) == _severity_rank(second["severity"])
             and _freshness_rank(first["freshness_item"]) == _freshness_rank(second["freshness_item"])
             and _has_sample(first) == _has_sample(second)
+            and first_money == second_money
         )
         if same_slots:
             tie_report = {
@@ -251,6 +336,7 @@ def prioritize_findings(items: list[Any], *, now: datetime | None = None) -> dic
         "method_version": PRIORITY_METHOD_VERSION,
         "ranked": ranked,
         "tie": tie_report,
+        "money_summary": _deduplicated_money_summary(candidates),
         "excluded": excluded[:10],
         "no_valid_findings": no_valid,
         "no_valid_findings_reason": reason,
@@ -261,17 +347,33 @@ def prioritize_findings(items: list[Any], *, now: datetime | None = None) -> dic
 def _has_sample(candidate: dict) -> bool:
     record = candidate["record"]
     evidence = record.get("supporting_evidence") or {}
-    return bool(record.get("underlying_order_records")) or evidence.get("currentCount") is not None
+    if bool(record.get("underlying_order_records")) or evidence.get("currentCount") is not None:
+        return True
+    money_amount, _, _ = _money_exposure(record)
+    if money_amount > 0:
+        return True
+    contract = record.get("finding_contract") if isinstance(record.get("finding_contract"), dict) else {}
+    sample_n = (contract.get("confidence") or {}).get("sample_size")
+    if isinstance(sample_n, int) and sample_n > 0:
+        return True
+    return any(
+        isinstance(evidence.get(key), (int, float)) and not isinstance(evidence.get(key), bool) and evidence.get(key) > 0
+        for key in ("verifiedSessions", "openAbandonedCount", "outOfStockVariantsCount",
+                    "unfulfilledOrdersCount", "zeroPriceVariantsCount")
+    )
 
 
 def _rank_reasons(severity_label: str, freshness_state: str,
-                  evidence: dict, order_records: Any) -> list[str]:
+                  evidence: dict, order_records: Any,
+                  *, money_amount: float = 0.0, money_currency: str | None = None) -> list[str]:
     reasons = []
     if severity_label != "no_recorded_severity":
         reasons.append(f"recorded severity {severity_label}")
     else:
         reasons.append("no recorded severity (ranks below findings with one)")
     reasons.append(f"last verified update {freshness_state}")
+    if money_amount > 0 and money_currency:
+        reasons.append(f"recorded conservative exposure {_money_text(money_amount, money_currency)}")
     if evidence.get("coverage_run_id"):
         reasons.append(f"source evidence certified by run {evidence.get('coverage_run_id')}")
     if order_records:
@@ -323,9 +425,16 @@ def explain_priority(priority: dict | None, items: list[Any]) -> dict | None:
             why_ahead.append(f"it has a recorded severity ({top.get('severity')}) and the "
                              "next candidate has none recorded")
         elif top.get("severity") and second.get("severity") and top.get("severity") == second.get("severity"):
+            top_money = (top.get("money_exposure") or {}).get("amount") or 0.0
+            sec_money = (second.get("money_exposure") or {}).get("amount") or 0.0
             if top.get("freshness") == "fresh" and second.get("freshness") != "fresh":
                 why_ahead.append("both record the same severity; this one's evidence was "
                                  "verified more recently")
+            elif top_money != sec_money:
+                top_fmt = (top.get("money_exposure") or {}).get("formatted") or "no recorded exposure"
+                sec_fmt = (second.get("money_exposure") or {}).get("formatted") or "no recorded exposure"
+                why_ahead.append(f"both record the same severity and freshness; this one has higher "
+                                 f"recorded conservative exposure ({top_fmt} versus {sec_fmt})")
             else:
                 why_ahead.append("the recorded attributes are equal; the order between "
                                  "them is a stable identifier tie-break, not a judgement")
@@ -339,6 +448,15 @@ def explain_priority(priority: dict | None, items: list[Any]) -> dict | None:
     next_step = (f"Recorded recommended action: {action.get('description')}"
                  if action.get("description")
                  else "Review the underlying order records for this finding in Shopify Admin.")
+    links = top.get("cause_links") or []
+    link_types = {link.get("type"): link.get("relation") for link in links if isinstance(link, dict) and link.get("type")}
+    connected_findings = [
+        {"finding_id": entry["finding_id"], "title": entry["title"],
+         "type": entry.get("type"), "relation": link_types[entry["type"]]}
+        for entry in (priority.get("ranked") or [])[1:]
+        if entry.get("type") in link_types
+    ][:4]
+    verification_plan = top.get("verification_plan") if isinstance(top.get("verification_plan"), dict) else {}
     return {
         "finding_id": top["finding_id"],
         "title": top["title"],
@@ -352,7 +470,10 @@ def explain_priority(priority: dict | None, items: list[Any]) -> dict | None:
                                 "is recorded, which is itself a data gap to close."),
         "evidence": (f"Current validity {top.get('current_validity')}; lifecycle "
                      f"{top.get('lifecycle_status')}; "
-                     f"{'a measured order sample exists' if top.get('measured_order_sample') else 'no measured order sample was retrieved'}"
+                     + (f"recorded conservative exposure {top['money_exposure']['formatted']}; "
+                        if isinstance(top.get("money_exposure"), dict) and top["money_exposure"].get("formatted")
+                        else "")
+                     + f"{'measured store evidence exists' if top.get('measured_order_sample') else 'no measured sample was retrieved'}"
                      + (f"; source evidence certified by run {evidence.get('coverage_run_id')}"
                         if evidence.get("coverage_run_id") else "")),
         "why_ranks_ahead": ("; ".join(why_ahead) if why_ahead else
@@ -360,6 +481,8 @@ def explain_priority(priority: dict | None, items: list[Any]) -> dict | None:
         "uncertain": ("A finding is a recorded detection: it does not prove the underlying "
                       "cause, and nothing has been executed on it."),
         "next_step": next_step,
+        "connected_findings": connected_findings,
+        "verification": verification_plan.get("success_condition"),
     }
 
 

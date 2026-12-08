@@ -12,7 +12,7 @@
 // metadata, touch targets >= 44px, visible focus rings, aria labels, and a
 // skeleton (never a blank page) while the first response is in flight.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { useSyncProgress } from "@/hooks/useSyncProgress";
@@ -28,6 +28,8 @@ interface SyncProgressCardProps {
   enabled?: boolean;
   /** Provided when a permanent failure requires the existing reconnect flow. */
   onReconnect?: () => void;
+  /** Invoked when a polled sync transitions from running/queued to a terminal state. */
+  onSyncSettled?: () => void;
   className?: string;
   /** The store already completed a sync; a running job is a background refresh. */
   previouslySynced?: boolean;
@@ -96,12 +98,26 @@ export function SyncProgressCard({
   storeId,
   enabled = true,
   onReconnect,
+  onSyncSettled,
   className,
   previouslySynced = false,
 }: SyncProgressCardProps) {
   const { progress, loading, error, refetch } = useSyncProgress(storeId, { enabled });
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const prevJobStatusRef = useRef<SyncProgressModel["job"]["status"] | null>(null);
+  const onSyncSettledRef = useRef(onSyncSettled);
+  onSyncSettledRef.current = onSyncSettled;
+
+  const currentJobStatus = progress?.job.status ?? null;
+  useEffect(() => {
+    if (!currentJobStatus) return;
+    const prev = prevJobStatusRef.current;
+    prevJobStatusRef.current = currentJobStatus;
+    if ((prev === "running" || prev === "queued") && TERMINAL_JOB_STATUSES.has(currentJobStatus)) {
+      onSyncSettledRef.current?.();
+    }
+  }, [currentJobStatus]);
 
   const handleRetry = async () => {
     setSubmitting(true);
@@ -166,6 +182,15 @@ export function SyncProgressCard({
 
   return (
     <div className={cn("w-full min-w-0", className)}>
+      {inFlight && !previouslySynced && (
+        <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-800 dark:text-sky-200">
+          <span>
+            {requiredDomains.every((d) => d.status === "ok")
+              ? "Phase 2: Workspace unlocked · syncing extended telemetry in background"
+              : "Phase 1: Fast-pass core sync (orders, products, policies, discounts)"}
+          </span>
+        </div>
+      )}
       {/* Status line + honest progress bar */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -181,7 +206,7 @@ export function SyncProgressCard({
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={showPercent ? overall.percent : undefined}
+          aria-valuenow={showPercent ? overall.percent ?? undefined : undefined}
           aria-label={`Synchronization progress: ${line}`}
           aria-busy={inFlight || undefined}
         >

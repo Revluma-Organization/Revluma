@@ -71,9 +71,27 @@ async function connectPixel(prisma, store, { graphql = shopifyGraphql, env = pro
       id = read?.webPixel?.id || null;
     }
     let result;
+    let updatedExisting = Boolean(id);
     if (id) {
       const data = await graphql(store, UPDATE, { id, webPixel });
       result = data?.webPixelUpdate;
+      if (userErrorMessage(result?.userErrors) || !result?.webPixel?.id) {
+        // After an uninstall/reinstall, Shopify deletes the prior webPixel ID while
+        // store_pixel_connections may still hold the stale GID. Probe Shopify directly
+        // and create a new pixel when none exists for this installation.
+        const read = await graphql(store, READ, {}).catch(() => null);
+        const liveId = read?.webPixel?.id || null;
+        if (liveId && liveId !== id) {
+          id = liveId;
+          const retry = await graphql(store, UPDATE, { id, webPixel });
+          result = retry?.webPixelUpdate;
+        } else if (!liveId) {
+          id = null;
+          updatedExisting = false;
+          const created = await graphql(store, CREATE, { webPixel });
+          result = created?.webPixelCreate;
+        }
+      }
     } else {
       const data = await graphql(store, CREATE, { webPixel });
       result = data?.webPixelCreate;
@@ -85,8 +103,8 @@ async function connectPixel(prisma, store, { graphql = shopifyGraphql, env = pro
       return { status: 'failed', error: message || 'no_pixel_id' };
     }
     await saveConnection(prisma, store, { status: 'awaiting_events', web_pixel_id: result.webPixel.id, last_error: null, enabled_at: new Date() });
-    await recorder.recordSuccess(store.id, DOMAIN, { discovered: 1, inserted: id ? 0 : 1, updated: id ? 1 : 0, paginationComplete: true }, prisma);
-    logger.info('web_pixel_connected', { store_id: store.id, updated: Boolean(id) });
+    await recorder.recordSuccess(store.id, DOMAIN, { discovered: 1, inserted: updatedExisting ? 0 : 1, updated: updatedExisting ? 1 : 0, paginationComplete: true }, prisma);
+    logger.info('web_pixel_connected', { store_id: store.id, updated: updatedExisting });
     return { status: 'connected', web_pixel_id: result.webPixel.id };
   } catch (error) {
     const reason = String(error?.message || 'Pixel registration failed').slice(0, 280);
@@ -102,10 +120,44 @@ async function disconnectPixel(prisma, store, { graphql = shopifyGraphql } = {})
   if (existing?.web_pixel_id) {
     const data = await graphql(store, DELETE, { id: existing.web_pixel_id });
     const message = userErrorMessage(data?.webPixelDelete?.userErrors);
-    if (message) return { status: 'failed', error: message };
+    if (message) {
+      const read = await graphql(store, READ, {}).catch(() => null);
+      if (!read || read.webPixel?.id) {
+        return { status: 'failed', error: message };
+      }
+    }
   }
   await saveConnection(prisma, store, { status: 'removed', web_pixel_id: null, last_error: null });
   return { status: 'removed' };
+}
+
+/**
+ * Verify a previously-enabled pixel still exists on Shopify after OAuth
+ * reconnect/reinstall (Shopify deletes web pixels on uninstall). Non-throwing
+ * when GraphQL fails; resets stale active rows to `not_installed` only when
+ * Shopify definitively returns `webPixel: null`.
+ */
+async function reconcilePixelState(prisma, store, { graphql = shopifyGraphql } = {}) {
+  if (!store?.id || !store?.access_token || typeof prisma?.store_pixel_connections?.findUnique !== 'function') {
+    return null;
+  }
+  const existing = await prisma.store_pixel_connections.findUnique({
+    where: { store_id: store.id },
+    select: { status: true, web_pixel_id: true },
+  });
+  if (!existing || !['active', 'awaiting_events', 'silent'].includes(existing.status)) {
+    return existing || null;
+  }
+  const read = await graphql(store, READ, {}).catch(() => null);
+  if (!read || !Object.prototype.hasOwnProperty.call(read, 'webPixel')) return existing;
+  const liveId = read.webPixel?.id || null;
+  if (!liveId) {
+    return saveConnection(prisma, store, { status: 'not_installed', web_pixel_id: null, last_error: null });
+  }
+  if (liveId !== existing.web_pixel_id) {
+    return saveConnection(prisma, store, { web_pixel_id: liveId, last_error: null });
+  }
+  return existing;
 }
 
 /** Merchant-facing state; never includes the tracking key. */
@@ -141,4 +193,5 @@ module.exports = {
   connectPixel,
   disconnectPixel,
   pixelStatus,
+  reconcilePixelState,
 };

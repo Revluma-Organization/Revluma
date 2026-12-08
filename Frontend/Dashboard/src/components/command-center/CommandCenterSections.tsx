@@ -71,10 +71,13 @@ function SectionHeader({ id, title, description, aside }: { id: string; title: s
   </div>;
 }
 
-function Availability({ value }: { value: string }) {
-  const positive = value === "available" || value === "fresh" || value === "connected" || value === "healthy";
-  const negative = value === "retrieval_failed" || value === "failed" || value === "critical";
-  const warning = ["stale", "partial", "attention", "deteriorating"].includes(value);
+function Availability({ value }: { value: string | null | undefined }) {
+  // API payloads can contain absent status values even when the TypeScript contract is narrower.
+  // Render an honest unknown state rather than allowing a malformed value to crash the page.
+  const safeValue = typeof value === "string" && value.length > 0 ? value : "unknown";
+  const positive = safeValue === "available" || safeValue === "fresh" || safeValue === "connected" || safeValue === "healthy";
+  const negative = safeValue === "retrieval_failed" || safeValue === "failed" || safeValue === "critical";
+  const warning = ["stale", "partial", "attention", "deteriorating"].includes(safeValue);
   const Icon = positive ? CheckCircle2 : AlertCircle;
   return (
     <span
@@ -84,7 +87,7 @@ function Availability({ value }: { value: string }) {
       )}
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      {availabilityLabel[value] || value.replaceAll("_", " ")}
+      {availabilityLabel[safeValue] || safeValue.replaceAll("_", " ")}
     </span>
   );
 }
@@ -97,7 +100,7 @@ function MetricValue({ metric }: { metric: BusinessMetric }) {
   return metric.value!.toLocaleString();
 }
 
-type HealthItem = { id: string; label: string; value: React.ReactNode; availability: string; detail: string; freshness: string; icon: React.ElementType };
+type HealthItem = { id: string; label: string; value: React.ReactNode; availability: string; detail: React.ReactNode; freshness: string; icon: React.ElementType };
 function resourceFor(data: CommandCenterData, id: string) { return data.evidence.resources.find(item => item.resource === id) || null; }
 
 const canonicalIcons = { revenue: CircleDollarSign, orders: ShoppingBag, checkouts: ShoppingCart, product_availability: PackageCheck, integration: PlugZap };
@@ -156,7 +159,7 @@ export function HealthIndicators({ data, layout = "grid", embedded = false }: { 
   const inventory = resourceFor(data, "inventory.levels");
   const items: HealthItem[] = [
     { id: "revenue", label: "Revenue", icon: CircleDollarSign, value: revenue ? <MetricValue metric={revenue} /> : "—", availability: revenue?.availability || "unknown", detail: change && change.value !== null ? <>Day-over-day <MetricValue metric={change} /></> : revenue?.availability_reason || "Current UTC-day net sales", freshness: revenue?.reporting_period.timezone ? `${revenue.reporting_period.timezone} snapshot` : "Period unavailable" },
-    { id: "orders", label: "Orders", icon: ShoppingBag, value: availabilityLabel[orders?.availability || "unknown"], availability: orders?.availability || "unknown", detail: orders ? `Coverage ${orders.coverage.replaceAll("_", " ")}` : "Order evidence is unavailable", freshness: orders ? `${orders.freshness} evidence` : "Freshness unknown" },
+    { id: "orders", label: "Orders", icon: ShoppingBag, value: availabilityLabel[orders?.availability || "unknown"], availability: orders?.availability || "unknown", detail: orders ? `Coverage ${typeof orders.coverage === "string" ? orders.coverage.replaceAll("_", " ") : "unknown"}` : "Order evidence is unavailable", freshness: orders ? `${orders.freshness} evidence` : "Freshness unknown" },
     { id: "checkouts", label: "Checkouts", icon: ShoppingCart, value: checkout ? <MetricValue metric={checkout} /> : "—", availability: checkout?.availability || "unknown", detail: checkout ? "Open abandoned checkouts · last 48 hours" : "Checkout evidence is unavailable", freshness: checkout ? `${checkout.reporting_period.timezone} snapshot` : "Freshness unknown" },
     { id: "product-availability", label: "Product availability", icon: PackageCheck, value: availabilityLabel[inventory?.availability || "unknown"], availability: inventory?.availability || "unknown", detail: inventory?.reason || (inventory ? "Inventory levels evidence" : "Inventory evidence is unavailable"), freshness: inventory ? `${inventory.freshness} evidence` : "Freshness unknown" },
     { id: "integration", label: "Integration", icon: PlugZap, value: data.integration ? INTEGRATION_STATE_LABELS[data.integration.overall_status] : "Not connected", availability: data.integration?.overall_status || "unknown", detail: data.integration?.status_explanation || "No verified integration state is available", freshness: data.evidence.last_successful_sync_at ? `Last sync ${relative(data.evidence.last_successful_sync_at)}` : "No successful sync recorded" },
@@ -225,7 +228,7 @@ function CanonicalOperationalActivity({ data }: { data: CommandCenterData }) {
     {items.length ? <ul className={cn("divide-y", cc.divider)}>{items.map(item => {
       const investigate = item.type === "finding" && item.finding_id;
       const integrations = item.link === "/integrations";
-      return <li key={item.event_id} className="flex gap-3 px-5 py-4 sm:px-6"><span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", item.severity === "critical" ? "bg-danger" : item.severity === "warning" || item.severity === "attention" ? "bg-warning-strong" : item.type === "finding" ? "bg-brand" : "bg-ink-faint")} aria-hidden="true" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs font-semibold text-ink">{item.title}</p><span className={cn("text-[10px] font-medium uppercase tracking-wide", cc.muted)}>{item.type.replaceAll("_", " ")} · {item.severity}</span></div>{item.detail && <p className={cn("mt-1 break-words", cc.metadata)}>{item.detail}</p>}<p className={cn("mt-1 tabular-nums", cc.metadata)}>Occurred {dateTime(item.occurred_at)}{new Date(item.received_at).getTime() - new Date(item.occurred_at).getTime() > 300_000 ? ` · recorded ${relative(item.received_at)}` : ""}</p>{investigate && <button type="button" onClick={() => openRoute(`/dashboard/rev-intell?finding=${encodeURIComponent(item.finding_id!)}`)} className={cn("mt-2 min-h-9", cc.disclosure)}>Investigate event <ArrowRight className="inline h-3 w-3" /></button>}{integrations && <button type="button" onClick={() => openRoute("/dashboard/integrations")} className={cn("mt-2 min-h-9", cc.disclosure)}>Review integration <ArrowRight className="inline h-3 w-3" /></button>}</div></li>;
+      return <li key={item.event_id} className="flex gap-3 px-5 py-4 sm:px-6"><span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", item.severity === "critical" ? "bg-danger" : item.severity === "warning" || item.severity === "attention" ? "bg-warning-strong" : item.type === "finding" ? "bg-brand" : "bg-ink-faint")} aria-hidden="true" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-x-2 gap-y-1"><p className="text-xs font-semibold text-ink">{item.title}</p><span className={cn("text-[10px] font-medium uppercase tracking-wide", cc.muted)}>{typeof item.type === "string" ? item.type.replaceAll("_", " ") : "Activity"} · {item.severity}</span></div>{item.detail && <p className={cn("mt-1 break-words", cc.metadata)}>{item.detail}</p>}<p className={cn("mt-1 tabular-nums", cc.metadata)}>Occurred {dateTime(item.occurred_at)}{new Date(item.received_at).getTime() - new Date(item.occurred_at).getTime() > 300_000 ? ` · recorded ${relative(item.received_at)}` : ""}</p>{investigate && <button type="button" onClick={() => openRoute(`/dashboard/rev-intell?finding=${encodeURIComponent(item.finding_id!)}`)} className={cn("mt-2 min-h-9", cc.disclosure)}>Investigate event <ArrowRight className="inline h-3 w-3" /></button>}{integrations && <button type="button" onClick={() => openRoute("/dashboard/integrations")} className={cn("mt-2 min-h-9", cc.disclosure)}>Review integration <ArrowRight className="inline h-3 w-3" /></button>}</div></li>;
     })}</ul> : <div className="px-5 py-4 sm:px-6"><p className="text-xs font-semibold text-ink">No operational activity to show</p><p className={cn("mt-1", cc.metadata)}>No activity could be confirmed for this {contract.window_days}-day window. An empty feed may mean no matching records or unavailable source evidence; it does not prove that nothing happened.</p></div>}
     {failed && <p role="alert" className={cn("px-5 pb-3 sm:px-6", cc.warning)}>More activity could not be loaded. The events already shown are unchanged.</p>}
     {hasMore && cursor && <div className="px-5 pb-5 pt-2 sm:px-6"><button type="button" onClick={() => void loadMore()} disabled={pending} className={cc.secondary}>{pending ? "Loading…" : `Load more (${Math.max(0, total - items.length)} remaining)`}</button></div>}
@@ -243,7 +246,7 @@ export function OperationalActivity({ data }: { data: CommandCenterData }) {
 
 function EvidenceRow({ resource }: { resource: EvidenceResource }) {
   return <div className={cn("grid gap-2 border-b py-3 last:border-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start sm:gap-4", cc.divider)}>
-    <div className="min-w-0"><p className="text-xs font-semibold capitalize text-ink">{resource.label}</p><p className={cn("mt-1", cc.metadata)}>{resource.reason || `${resource.freshness} evidence · coverage ${resource.coverage.replaceAll("_", " ")}`}</p></div>
+    <div className="min-w-0"><p className="text-xs font-semibold capitalize text-ink">{resource.label}</p><p className={cn("mt-1", cc.metadata)}>{resource.reason || `${resource.freshness} evidence · coverage ${(typeof resource.coverage === "string" ? resource.coverage.replaceAll("_", " ") : "unknown")}`}</p></div>
     <div className="text-left sm:text-right"><Availability value={resource.availability} /><p className={cn("mt-1 tabular-nums", cc.metadata)} title={dateTime(resource.last_success_at)}>Last success {relative(resource.last_success_at)}</p></div>
   </div>;
 }

@@ -3,6 +3,7 @@ import { Menu, X } from "lucide-react";
 import icon from "@/assets/revluma-icon.png";
 import { CTA } from "@/content";
 import { useLandingConfig } from "@/config";
+import { handleSectionLinkClick } from "@/anchorScroll";
 
 /**
  * Floating pill navigation (approved design): a dark capsule holding the
@@ -24,7 +25,7 @@ const ON_DARK_FOCUS = "focus-visible:outline-white";
 export function Navbar() {
   const [open, setOpen] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
-  const { navLinks, signInHref, joinHref, onJoin } = useLandingConfig();
+  const { navLinks, signInHref, signUpHref } = useLandingConfig();
   const textLinks = [...navLinks, { label: "Sign In", href: signInHref }];
 
   // Close the mobile menu on Escape, on a tap anywhere outside the nav and
@@ -72,6 +73,7 @@ export function Navbar() {
                 <li key={link.href}>
                   <a
                     href={link.href}
+                    onClick={handleSectionLinkClick(link.href)}
                     className={`relative whitespace-nowrap rounded-md text-[0.95rem] text-white/90 transition-colors duration-200 before:absolute before:-inset-x-3 before:-inset-y-1.5 before:-z-10 before:scale-90 before:rounded-full before:bg-white/10 before:opacity-0 before:transition before:duration-200 before:ease-out before:content-[''] hover:text-white hover:before:scale-100 hover:before:opacity-100 ${ON_DARK_FOCUS}`}
                   >
                     {link.label}
@@ -82,8 +84,7 @@ export function Navbar() {
 
             <div className="flex h-full items-center gap-1">
               <a
-                href={joinHref}
-                onClick={onJoin}
+                href={signUpHref}
                 className={`inline-flex h-full items-center whitespace-nowrap rounded-full bg-white px-4 text-[0.9rem] font-medium text-[#1C1C1C] transition-colors hover:bg-white/90 sm:px-5 sm:text-[0.95rem] ${ON_DARK_FOCUS}`}
               >
                 {CTA.primaryShort.label}
@@ -109,7 +110,10 @@ export function Navbar() {
                 <li key={link.href}>
                   <a
                     href={link.href}
-                    onClick={() => setOpen(false)}
+                    onClick={(event) => {
+                      setOpen(false);
+                      handleSectionLinkClick(link.href)(event);
+                    }}
                     className={`flex min-h-12 items-center rounded-2xl px-4 text-base text-white/90 transition-colors hover:bg-white/[0.06] hover:text-white ${ON_DARK_FOCUS}`}
                   >
                     {link.label}
@@ -118,11 +122,8 @@ export function Navbar() {
               ))}
             </ul>
             <a
-              href={joinHref}
-              onClick={(event) => {
-                setOpen(false);
-                onJoin?.(event);
-              }}
+              href={signUpHref}
+              onClick={() => setOpen(false)}
               className={`mt-2 flex h-12 items-center justify-center rounded-full bg-white text-[0.95rem] font-medium text-[#1C1C1C] ${ON_DARK_FOCUS}`}
             >
               {CTA.primaryShort.label}

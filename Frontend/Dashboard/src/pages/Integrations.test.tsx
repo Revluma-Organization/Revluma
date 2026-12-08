@@ -513,3 +513,175 @@ describe('Storefront insight placement', () => {
     expect(screen.queryByRole('region', { name: 'Storefront insight' })).toBeNull();
   });
 });
+
+describe('Shopify disconnect and live revocation sync', () => {
+  beforeEach(() => { vi.restoreAllMocks(); });
+
+  it('refreshes Integrations into disconnected state when StoreConnectionCheck discovers SHOPIFY_AUTHORIZATION_INVALID', async () => {
+    let revoked = false;
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/connection-check')) {
+        revoked = true;
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: {
+            success: true,
+            data: {
+              contract_version: 'rev-connection-check-v1',
+              store_id: 'shop',
+              overall: 'error',
+              checked_at: '2026-12-08T12:00:00Z',
+              duration_ms: 420,
+              checks: [
+                { id: 'connection', status: 'error', title: 'Shopify connection', code: 'SHOPIFY_AUTHORIZATION_INVALID', action: 'reconnect', message: 'Shopify did not accept Revluma’s access.' },
+              ],
+            },
+          },
+        });
+      }
+      if (String(url).includes('/funnel/pixel')) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+        });
+      }
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) {
+        return Promise.resolve(statesResponse([canonicalState(revoked ? 'authorization_revoked' : 'connected')]));
+      }
+      return Promise.resolve(storesResponse([
+        revoked
+          ? { ...connectedStore, connection_status: 'disconnected', reconnect_eligible: true }
+          : connectedStore,
+      ]));
+    });
+
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    expect(await screen.findByText('0 Shopify stores connected')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Reconnect Shopify/i })).toBeInTheDocument();
+  });
+
+  it('allows disconnecting a connected Shopify store with inline confirmation', async () => {
+    let disconnected = false;
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/funnel/pixel')) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+        });
+      }
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) {
+        return Promise.resolve(statesResponse([canonicalState(disconnected ? 'disconnected' : 'connected')]));
+      }
+      return Promise.resolve(storesResponse([
+        disconnected
+          ? { ...connectedStore, connection_status: 'disconnected', reconnect_eligible: true }
+          : connectedStore,
+      ]));
+    });
+    const postSpy = vi.spyOn(api, 'post').mockImplementation(async (url: string) => {
+      if (url === '/shopify/disconnect') {
+        disconnected = true;
+        return { ok: true, status: 200, data: { success: true, data: { store_id: 'shop', connection_state: 'disconnected' } } } as never;
+      }
+      return { ok: true, status: 200, data: { success: true } } as never;
+    });
+
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    const disconnectBtn = await screen.findByRole('button', { name: 'Disconnect' });
+    fireEvent.click(disconnectBtn);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm disconnect' }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/shopify/disconnect', { store_id: 'shop' }));
+    expect(await screen.findByText('0 Shopify stores connected')).toBeInTheDocument();
+  });
+
+  it('keeps MerchantJourneyStatus synchronized when polled sync/integration states settle', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let phase: 'running' | 'completed' = 'running';
+    let journeyCalls = 0;
+
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/stores/journey')) {
+        journeyCalls += 1;
+        const state = phase === 'running' ? 'authorization_required' : 'returning_merchant';
+        const title = phase === 'running' ? 'Shopify authorization is required again' : 'Welcome back';
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: {
+            success: true,
+            data: {
+              contract_version: 'rev-merchant-journey-v1',
+              organization_id: 'org-1',
+              selected_store_id: 'shop',
+              selected: {
+                state, title, explanation: 'Authoritative status explanation.',
+                next_route: phase === 'running' ? '/dashboard/integrations' : '/dashboard/overview',
+                can_enter_workspace: phase === 'completed',
+                store: { id: 'shop', shop_domain: 'shop.myshopify.com' },
+                required_resources: [{ resource: 'orders', state: phase === 'running' ? 'running' : 'succeeded', pagination_complete: phase === 'completed' }],
+                limited_capabilities: [],
+              },
+              stores: [{ id: 'shop', shop_domain: 'shop.myshopify.com', state, can_enter_workspace: phase === 'completed' }],
+            },
+          },
+        });
+      }
+      if (String(url).includes('/sync-progress')) {
+        const jobStatus = phase === 'running' ? 'running' : 'completed';
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: {
+            success: true,
+            data: {
+              contract_version: 'rev-sync-progress-v1',
+              store: { id: 'shop', shop_domain: 'shop.myshopify.com' },
+              job: {
+                id: 'job-1', status: jobStatus, reason: 'x', started_at: '2026-12-08T14:48:28Z',
+                updated_at: '2026-12-08T14:51:31Z', completed_at: phase === 'completed' ? '2026-12-08T14:51:31Z' : null,
+                heartbeat_at: '2026-12-08T14:50:00Z', stalled: false, stall_threshold_seconds: 7200,
+              },
+              overall: {
+                stage: phase === 'running' ? 'orders_sync' : 'completed',
+                work: { total_units: phase === 'completed' ? 10 : null, completed_units: phase === 'completed' ? 10 : 0, failed_units: 0, remaining_units: phase === 'completed' ? 0 : null, total_known: phase === 'completed' },
+                records: { retrieved: 10, persisted: 10 },
+                measurable: phase === 'completed', estimated: false, percent: phase === 'completed' ? 100 : null,
+              },
+              domains: [
+                { domain: 'products', required: true, status: 'ok', work: { total_units: 5, completed_units: 5, failed_units: 0, remaining_units: 0, total_known: true }, records: { discovered: 5, persisted: 5, pages_completed: 1, pagination_complete: true }, checkpoint_available: true, error_code: null, percent: 100, failure: null },
+                { domain: 'orders', required: true, status: phase === 'running' ? 'running' : 'ok', work: { total_units: phase === 'completed' ? 5 : null, completed_units: phase === 'completed' ? 5 : 0, failed_units: 0, remaining_units: phase === 'completed' ? 0 : null, total_known: phase === 'completed' }, records: { discovered: 5, persisted: 5, pages_completed: 1, pagination_complete: phase === 'completed' }, checkpoint_available: true, error_code: null, percent: phase === 'completed' ? 100 : null, failure: null },
+                { domain: 'abandoned_checkouts', required: true, status: 'ok', work: { total_units: 1, completed_units: 1, failed_units: 0, remaining_units: 0, total_known: true }, records: { discovered: 1, persisted: 1, pages_completed: 1, pagination_complete: true }, checkpoint_available: true, error_code: null, percent: 100, failure: null },
+              ],
+              retry: { actionable: false, scope: 'all', reason_code: null, retry_eligible: false, manual_retry_eligible: false, merchant_action_required: false, next_step: 'none', next_eligible_at: null, attempt: 0, max_auto_attempts: 5, backoff_exhausted: false },
+            },
+          },
+        });
+      }
+      if (String(url).includes('/funnel/pixel')) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+        });
+      }
+      if (String(url).includes('/integration-states')) {
+        return Promise.resolve(statesResponse([canonicalState(phase === 'running' ? 'synchronizing' : 'connected')]));
+      }
+      return Promise.resolve(storesResponse([
+        phase === 'running'
+          ? { ...connectedStore, setup_status: 'in_progress', sync_status: 'in_progress' }
+          : connectedStore,
+      ]));
+    });
+
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    expect(await screen.findByText('Shopify authorization is required again')).toBeInTheDocument();
+    const initialJourneyCalls = journeyCalls;
+
+    phase = 'completed';
+    await vi.advanceTimersByTimeAsync(4_500);
+
+    await waitFor(() => expect(screen.getByText('Welcome back')).toBeInTheDocument());
+    expect(journeyCalls).toBeGreaterThan(initialJourneyCalls);
+    vi.useRealTimers();
+  });
+});

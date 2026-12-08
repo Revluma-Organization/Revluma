@@ -194,3 +194,72 @@ test('a source being refreshed stays available on its last successful retrieval,
   assert.equal(byId.collections.availability, 'partial', 'completed but uncertified coverage is partial, not unknown');
   assert.ok(Object.values(byId).every(item => item.availability !== 'unknown'));
 });
+
+test('composeBriefing builds connected causal themes and surfaces conservative store money at risk', () => {
+  const primary = finding({
+    id: 'f-recovery',
+    type: 'abandoned_checkout_recovery_gap',
+    title: '45 abandoned checkouts did not become orders',
+    evidence: {
+      verified: true,
+      complete: true,
+      source: 'abandoned_checkouts',
+      storeId: 'store-1',
+      currency: 'USD',
+      abandonedCheckoutsCount: 45,
+      knownCustomerCheckoutsCount: 45,
+      convertedCheckoutsCount: 0,
+      convertedSharePct: 0,
+      unconvertedContactableValue: 642.3,
+      currentStart: '2026-09-01T00:00:00Z',
+      currentEnd: '2026-11-08T00:00:00Z',
+      observed_at: NOW.toISOString(),
+      contract_v2: {
+        version: 2,
+        finding_kind: 'money',
+        non_money_type: null,
+        certainty_class: 'deterministic',
+        money: {
+          low: 642.3,
+          likely: 642.3,
+          high: 642.3,
+          currency: 'USD',
+          period: { kind: 'window', days: 90, start: '2026-09-01T00:00:00Z', end: '2026-11-08T00:00:00Z' },
+          method_id: 'known_customer_abandoned_checkouts_v1',
+          basis: 'Contactable abandoned checkouts.',
+          inputs: {},
+          headline: 'low',
+          headline_amount: 642.3,
+        },
+        confidence: { level: 'recorded', interval: null, sample_size: { n: 45, minimum: null }, test: { name: 'recorded_fact', statistic: null, threshold: null }, baseline: { kind: 'none_recorded_state', description: 'Recorded' }, benchmark: null },
+        recurrence: { seen: 1, windows: 1, window: '28d' },
+        overlap_group: 'abandoned_checkouts',
+        cause_links: [{ type: 'payment_decline_pattern', relation: 'possible_cause', observed: true }],
+        verification_plan: { metric: 'known_customer_checkout_completion_share', success_condition: 'At least 5% convert.', recheck: 'next_window', window_days: 90 },
+      },
+    },
+  });
+  const related = finding({
+    id: 'f-pay',
+    type: 'payment_decline_pattern',
+    title: 'Card payment declines are elevated',
+    evidence: { verified: true, complete: true, source: 'order_transactions', storeId: 'store-1', observed_at: NOW.toISOString() },
+  });
+  const briefing = composeBriefing({
+    snapshot: snapshot(),
+    status: 'current',
+    state: integration(),
+    findings: [primary, related],
+    presentedFindings: [
+      { id: 'f-recovery', type: 'abandoned_checkout_recovery_gap', title: primary.title, severity: 'high', description: primary.description, finding_contract: primary.evidence.contract_v2, connected_findings: [{ id: 'f-pay', type: 'payment_decline_pattern', title: related.title, relation: 'possible_cause' }], investigation: { route: '/dashboard/rev-intell?finding=f-recovery' }, confidence: { classification: 'high' }, evidence: { classification: 'verified_observation' } },
+      { id: 'f-pay', type: 'payment_decline_pattern', title: related.title, severity: 'medium', description: related.description, finding_contract: { cause_links: [] }, connected_findings: [], investigation: { route: '/dashboard/rev-intell?finding=f-pay' }, confidence: { classification: 'high' }, evidence: { classification: 'verified_observation' } },
+    ],
+    warnings: [],
+    moneyAtRiskSummary: { currencies: [{ currency: 'USD', low: 642.3 }] },
+    now: NOW,
+  });
+  assert.equal(briefing.connected_themes.length, 1);
+  assert.equal(briefing.connected_themes[0].anchor_finding_id, 'f-recovery');
+  assert.match(briefing.connected_themes[0].statement, /association does not prove causation/);
+  assert.match(briefing.implication, /\$642\.30/);
+});

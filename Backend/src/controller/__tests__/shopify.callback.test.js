@@ -332,7 +332,7 @@ async function verifyAuthorizationDenialAndRetrySetup() {
   const denied = callbackRequest({ error: 'access_denied' }, {});
   await denied.invoke();
   assert.strictEqual(new URL(denied.response.redirectUrl).searchParams.get('shopify'), 'cancelled');
-  assert.deepStrictEqual(denied.response.clearedCookies.sort(), ['oauth_user', 'shopify_organization', 'shopify_reauth_store', 'shopify_reconnect_attempt', 'shopify_reconnect_store', 'shopify_shop', 'shopify_state', 'shopify_user']);
+  assert.deepStrictEqual(denied.response.clearedCookies.sort(), ['oauth_user', 'shopify_launch_install', 'shopify_organization', 'shopify_reauth_store', 'shopify_reconnect_attempt', 'shopify_reconnect_store', 'shopify_shop', 'shopify_state', 'shopify_user']);
 
   let retryResponse;
   const res = {

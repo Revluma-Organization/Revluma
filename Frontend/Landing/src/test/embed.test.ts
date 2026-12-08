@@ -46,6 +46,7 @@ describe("Homepage hero embed", () => {
     const { SECTIONS } = await import("@/embed");
     expect(Object.keys(SECTIONS)).toEqual([
       "revluma-hero",
+      "live-scan",
       "platform",
       "how-it-works",
       "meet-rev",

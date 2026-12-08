@@ -2,6 +2,7 @@ api_version = "2026-10"
 type = "web_pixel_extension"
 name = "Revluma analytics pixel"
 handle = "revluma-pixel"
+uid = "243c5680-1b2f-a23b-afa4-a15c1864a0f3e9b94e4a"
 runtime_context = "strict"
 
 # Runs only when the shopper allows analytics (or where the store's privacy

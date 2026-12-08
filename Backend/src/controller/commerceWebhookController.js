@@ -28,6 +28,16 @@ function providerHeaders(provider, req) {
   };
 }
 
+const { isPrivacyTopic } = require('../services/privacyWebhookService');
+
+const STATELESS_SHOPIFY_TOPICS = new Set([
+  'customers/data_request',
+  'customers/redact',
+  'shop/redact',
+  'app/uninstalled',
+  'app_subscriptions/update',
+]);
+
 exports.receive = async (req, res, next) => {
   const provider = req.params.provider;
   const rawBody = Buffer.isBuffer(req.body) ? req.body : null;
@@ -41,8 +51,20 @@ exports.receive = async (req, res, next) => {
     : verifyWooCommerceSignature(rawBody, headers.signature);
   if (!valid) return res.status(401).json({ success: false, error: 'Invalid webhook signature.' });
 
+  const normalizedTopic = String(headers.topic || '').trim().toLowerCase();
   const store = await findStore(provider, headers.domain);
-  if (!store) return res.status(404).json({ success: false, error: 'Webhook store not found.' });
+  if (!store) {
+    if (provider === 'shopify' && (isPrivacyTopic(normalizedTopic) || STATELESS_SHOPIFY_TOPICS.has(normalizedTopic))) {
+      logger.info('shopify_stateless_webhook_acknowledged', { topic: normalizedTopic });
+      return res.status(200).json({
+        success: true,
+        acknowledged: true,
+        store_found: false,
+        topic: normalizedTopic,
+      });
+    }
+    return res.status(404).json({ success: false, error: 'Webhook store not found.' });
+  }
 
   const delivery = await claimDelivery(provider, deliveryId(req, rawBody), store.id, headers.topic);
   if (!delivery) return res.status(200).json({ success: true, duplicate: true });

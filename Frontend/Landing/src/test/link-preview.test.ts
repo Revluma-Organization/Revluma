@@ -8,6 +8,7 @@ const FRONTEND = resolve(__dirname, "../../..");
 
 const PAGES = [
   { file: "index.html", url: "https://getrevluma.com/", image: "landing.jpg" },
+  { file: "scan.html", url: "https://getrevluma.com/scan", image: "scan.jpg" },
   { file: "waitlist.html", url: "https://getrevluma.com/waitlist", image: "waitlist.jpg" },
   { file: "updates.html", url: "https://getrevluma.com/updates", image: "updates.jpg" },
 ];

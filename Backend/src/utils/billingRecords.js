@@ -1,10 +1,9 @@
 /**
- * Billing records: turn Paystack payment rows into invoices and a card on file.
+ * Billing records: turn payment transaction rows into merchant invoices.
  *
- * Revluma never sees card numbers. Paystack returns an `authorization` object
- * after a successful charge; only display-safe fields are kept from it (brand,
- * last 4, expiry, issuing bank, channel). The reusable `authorization_code`,
- * `signature` and `bin` are dropped here and are never stored or returned.
+ * Subscriptions and invoices are billed through Shopify App Billing. Revluma
+ * never sees or stores raw card numbers. Display-safe summary fields are kept
+ * when present while any legacy gateway tokens are dropped.
  */
 
 const PLAN_LABELS = { starter: 'Starter', premium: 'Premium' };
@@ -98,18 +97,38 @@ function invoiceNumber(row) {
   return `RVL-${stamp}-${suffix}`;
 }
 
-/** Shape a payment_transactions row as an invoice for the dashboard. */
-function toInvoice(row) {
+/**
+ * Shape a payment_transactions row as an invoice for the dashboard.
+ *
+ * `country` is the workspace's billing country, from `organizations.country`,
+ * and it decides whether tax appears on the invoice. Prices are quoted
+ * tax-exclusive, so the amount Paystack charged is the sum of the plan line and
+ * the tax line, never both at once.
+ *
+ * Existing rows were charged with no tax, so a historic invoice must not sprout
+ * a VAT line that was never collected. `metadata.tax_minor` is the record of what
+ * was actually charged: absent means zero, which is the truth about every
+ * invoice issued before this existed.
+ */
+function toInvoice(row, { country = null } = {}) {
   const meta = asObject(row.metadata);
   const plan = typeof row.plan === 'string' ? row.plan.toLowerCase() : null;
   const planName = PLAN_LABELS[plan] || 'Revluma';
   const cycle = meta.billing_cycle === 'annual' ? 'annual' : 'monthly';
-  const amount = Number.isFinite(Number(row.amount_kobo)) ? Number(row.amount_kobo) : 0;
+  const rawMinor = row.amount_cents ?? row.amount_kobo;
+  const amount = Number.isFinite(Number(rawMinor)) ? Number(rawMinor) : 0;
   const paidAt = isoOrNull(meta.paid_at) || isoOrNull(row.created_at);
   const periodStart = isoOrNull(meta.period_start) || paidAt;
   const periodEnd = isoOrNull(meta.period_end) || (periodStart ? addPeriod(periodStart, cycle).toISOString() : null);
   const card = meta.card && typeof meta.card === 'object' ? safeCardFromAuthorization(meta.card) : null;
   const description = `Revluma ${planName} plan, billed ${cycle === 'annual' ? 'yearly' : 'monthly'}`;
+
+  // Tax actually charged on this row. Never recomputed, because the rate may
+  // have changed since; the invoice has to match the money that moved.
+  const chargedTax = Number.isFinite(Number(meta.tax_minor)) ? Number(meta.tax_minor) : 0;
+  const taxLabel = typeof meta.tax_label === 'string' && meta.tax_label ? meta.tax_label : (chargedTax ? 'Tax' : null);
+  const subtotal = amount - chargedTax;
+  const provider = cleanText(row.provider, 30) || 'shopify';
 
   return {
     id:            row.id,
@@ -123,17 +142,21 @@ function toInvoice(row) {
     period_start:  periodStart,
     period_end:    periodEnd,
     currency:      String(row.currency || 'USD').toUpperCase(),
-    subtotal:      amount,
-    tax:           0,
+    subtotal:      subtotal,
+    tax:           chargedTax,
+    tax_label:     taxLabel,
     total:         amount,
     amount_paid:   row.status === 'refunded' ? 0 : amount,
     line_items: [
-      { description, quantity: 1, unit_amount: amount, amount },
+      { description, quantity: 1, unit_amount: subtotal, amount: subtotal },
+      ...(chargedTax
+        ? [{ description: taxLabel, quantity: 1, unit_amount: chargedTax, amount: chargedTax, kind: 'tax' }]
+        : []),
     ],
     payment: {
-      provider:  'paystack',
-      reference: cleanText(row.paystack_reference, 100),
-      channel:   card?.channel || cleanText(meta.channel, 30),
+      provider,
+      reference: cleanText(row.external_reference || row.paystack_reference, 120),
+      channel:   card?.channel || cleanText(meta.channel, 30) || (provider === 'shopify' ? 'shopify_billing' : null),
       card,
     },
   };

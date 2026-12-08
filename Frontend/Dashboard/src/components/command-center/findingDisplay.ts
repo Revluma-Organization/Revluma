@@ -42,7 +42,7 @@ export const relativeTime = (value: string | null) => {
   return `${days}d ago`;
 };
 
-export type Observation = Finding["evidence"]["observations"][number];
+export type Observation = NonNullable<NonNullable<Finding["evidence"]>["observations"]>[number];
 
 export function observationText(item: Observation): string {
   if (item.value === null || item.availability !== "available") return "Unavailable";
@@ -76,7 +76,7 @@ export function selectQueueFindings(
 export function isVerifiedFinding(finding: Finding): boolean {
   return (
     finding.evidence?.classification === "verified_observation" &&
-    ["high", "moderate"].includes(finding.confidence?.classification)
+    ["high", "moderate"].includes(String(finding.confidence?.classification))
   );
 }
 
@@ -91,22 +91,38 @@ export function findingEvidenceAppState(finding: Finding): CommandCenterAppState
   return "unavailable";
 }
 
-export function formatSourceLabel(source: string): string {
-  return source.replaceAll("_", " ");
+/**
+ * Render a backend enum as words.
+ *
+ * Every caller here feeds this from a payload field, and payload fields are
+ * not guaranteed to be present: `signal_category`, `confidence.classification`,
+ * `reporting_period.kind` and `evidence.source` are all optional on the wire,
+ * and a missing one previously reached `.replaceAll()` directly and threw
+ *
+ *   TypeError: Cannot read properties of undefined (reading 'replaceAll')
+ *
+ * which the top-level boundary turned into a blank page. Keeping the guard in
+ * one place means a new caller cannot reintroduce it.
+ */
+function words(value: unknown, fallback: string): string {
+  return typeof value === "string" && value ? value.replaceAll("_", " ") : fallback;
+}
+
+export function formatSourceLabel(source: unknown): string {
+  return words(source, "store");
 }
 
 export function categoryLabelFor(finding: Finding): string {
-  return finding.signal_category
-    ? SIGNAL_CATEGORY_LABELS[finding.signal_category]
-    : formatSourceLabel(finding.evidence.source);
+  const mapped = finding.signal_category ? SIGNAL_CATEGORY_LABELS[finding.signal_category] : undefined;
+  return mapped || formatSourceLabel(finding.evidence?.source);
 }
 
 export function confidenceTextFor(finding: Finding): string {
-  return `${finding.confidence.classification.replaceAll("_", " ")} confidence`;
+  return `${words(finding.confidence?.classification, "Unclassified")} confidence`;
 }
 
 export function confidenceLabelFor(finding: Finding): string {
-  const text = finding.confidence.classification.replaceAll("_", " ");
+  const text = words(finding.confidence?.classification, "unclassified");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -116,7 +132,7 @@ export function confidenceLabelFor(finding: Finding): string {
  * which case the card omits the window chip instead of inventing one.
  */
 export function evidenceWindowLabelFor(finding: Finding): string | null {
-  const { current_start, current_end } = finding.reporting_period;
+  const { current_start, current_end } = finding.reporting_period ?? {};
   if (!current_start || !current_end) return null;
   const start = new Date(current_start).getTime();
   const end = new Date(current_end).getTime();
@@ -127,7 +143,9 @@ export function evidenceWindowLabelFor(finding: Finding): string | null {
 }
 
 export function periodLabelFor(finding: Finding): string {
-  return `${finding.reporting_period.kind.replaceAll("_", " ")} · ${finding.reporting_period.timezone}`;
+  const kind = words(finding.reporting_period?.kind, "period");
+  const timezone = finding.reporting_period?.timezone || "UTC";
+  return `${kind} · ${timezone}`;
 }
 
 export function verificationLabelFor(finding: Finding, isPrimary: boolean): string {

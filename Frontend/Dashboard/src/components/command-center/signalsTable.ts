@@ -69,7 +69,7 @@ export interface SignalFilterInput {
 }
 
 function searchableText(finding: Finding): string {
-  return [finding.title, finding.description, categoryLabelFor(finding), formatSourceLabel(finding.evidence.source)]
+  return [finding.title, finding.description, categoryLabelFor(finding), formatSourceLabel(finding.evidence?.source)]
     .join("\n")
     .toLowerCase();
 }

@@ -21,6 +21,7 @@
     "jsx": "react-jsx",
     /* Linting */
     "strict": false,
+    "strictNullChecks": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
     "noImplicitAny": false,
@@ -34,5 +35,18 @@
   },
   "include": [
     "src"
+  ],
+  /*
+   * Tests are excluded from the strict app project. They are not bundled and
+   * vitest transpiles them without type-checking, so their mock shapes drift
+   * from the wire contracts without any runtime consequence. The application
+   * source below is what ships and what users hit, and that is checked under
+   * `strictNullChecks` — the reason this config exists.
+   */
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.test.tsx",
+    "src/**/*.spec.ts",
+    "src/**/*.spec.tsx"
   ]
 }

@@ -39,8 +39,10 @@ describe("StoreConnectionCheck", () => {
       { id: "connection", status: "error", title: "Shopify connection", code: "SHOPIFY_AUTHORIZATION_INVALID", action: "reconnect", message: "Shopify did not accept Revluma’s access." },
     ] }) as never);
     const onReconnect = vi.fn();
-    render(<StoreConnectionCheck storeId="store-1" onReconnect={onReconnect} />);
+    const onAuthorizationInvalidated = vi.fn();
+    render(<StoreConnectionCheck storeId="store-1" onReconnect={onReconnect} onAuthorizationInvalidated={onAuthorizationInvalidated} />);
     expect(await screen.findByText(/Needs attention/)).toBeInTheDocument();
+    expect(onAuthorizationInvalidated).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Reconnect Shopify" }));
     expect(onReconnect).toHaveBeenCalled();
   });

@@ -4,12 +4,17 @@ import { AlertCircle, ArrowRight, Check, Loader2, LockKeyhole, RefreshCw } from 
 import { toast } from "sonner";
 import { BillingPageHeader, brandSurface, panelClass } from "@/components/billing/BillingPageHeader";
 import { PlanEmblem } from "@/components/billing/PlanEmblem";
+import { PlanChangeConfirm } from "@/components/billing/PlanChangeConfirm";
+import { useLocation } from "react-router-dom";
 import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
   ENTERPRISE_CONTACT_HREF, PLAN_CATALOG, TRIAL_DAYS, YEARLY_SAVING_LABEL, fetchSubscription, formatBillingDate,
-  fromBackendCycle, planById, planCta, planStateOf, startTrial, toBackendCycle,
+  changePlan, formatMoney, fromBackendCycle, planById, planCta,
+  cancelPlan, planStateOf, PlanChangePaymentRequired, startTrial, syncShopifyBilling, toBackendCycle,
   type BillingCycle, type PlanCta as Cta, type PlanDefinition, type PlanState, type SubscriptionSummary,
 } from "@/lib/billing";
+import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
+import { queryClient } from "@/lib/queryClient";
 import { settingsUi as ui } from "@/lib/settingsStyles";
 import { cn } from "@/lib/utils";
 
@@ -67,6 +72,8 @@ function statusLine(state: PlanState, sub: SubscriptionSummary | null): string |
     case "active": return renews ? `Renews ${renews}.` : "Active.";
     case "past_due": return "Your last payment did not go through. Subscribe again to keep access.";
     case "cancelled": return renews ? `Cancelled. Access continues until ${renews}.` : "Cancelled.";
+    case "expired": return "Read-only. Everything you have made is still here — choose a plan to start new work.";
+    case "refunded": return "Your last payment was refunded. Read-only until you choose a plan again.";
     default: return null;
   }
 }
@@ -75,10 +82,105 @@ const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className
   trialing: { label: "Free trial", className: ui.badgeBrand },
   active: { label: "Active", className: ui.badgeSuccess },
   past_due: { label: "Payment due", className: ui.badgeWarning },
+  expired: { label: "Read-only", className: ui.badgeWarning },
   cancelled: { label: "Cancelled", className: ui.badgeNeutral },
+  refunded: { label: "Refunded", className: ui.badgeNeutral },
 };
 
-function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSummary | null; loading: boolean; error: boolean; onRetry: () => void }) {
+function PastDueActions({
+  manageUrl,
+  onSettled,
+}: {
+  manageUrl?: string | null;
+  onSettled: () => Promise<void> | void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      const result = await syncShopifyBilling();
+      if (result.active) {
+        toast.success("Shopify subscription confirmed. Your workspace is active again.");
+      } else {
+        toast.error("Your Shopify subscription is still pending or past due. Update your billing method in Shopify Admin.");
+      }
+      await queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+      await onSettled();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "Could not check Shopify billing status.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-2">
+      {manageUrl ? (
+        <button
+          type="button"
+          onClick={() => navigateTopOrAppBridge(manageUrl)}
+          className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md bg-brand-strong px-2.5 text-[12px] font-semibold text-white")}
+        >
+          Manage in Shopify
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={() => void refresh()}
+        disabled={busy}
+        className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md border border-line-strong px-2.5 text-[12px] font-semibold text-ink disabled:opacity-60")}
+      >
+        {busy ? "Checking…" : "Refresh status"}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Turn off auto-renewal.
+ *
+ * Deliberately understated and behind a confirm: cancelling is not a mistake to
+ * make easy, and the merchant is told exactly what happens and when access ends,
+ * because "cancel" that silently stops billing today would be a lie about what
+ * they paid for.
+ */
+function CancelLink({ onSettled }: { onSettled: () => Promise<void> | void }) {
+  const [busy, setBusy] = useState(false);
+
+  const cancel = async () => {
+    const confirmed = window.confirm(
+      "Turn off auto-renewal? Your plan keeps working until the end of the period you have paid for, and nothing is charged again after that.",
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    try {
+      const result = await cancelPlan();
+      if (result.needsAttention) {
+        // The local record says cancelled but the card may still be chargeable.
+        toast.error("Cancelled here, but we could not confirm with the payment provider. Email support@getrevluma.com so we can check it.");
+      } else {
+        toast.success("Auto-renewal is off. You keep access until the end of your paid period.");
+      }
+      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+      await onSettled();
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : "We couldn't cancel. Try again in a moment.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={() => void cancel()} disabled={busy} className={cn(ui.focusRing, "inline-flex h-7 items-center rounded-md border border-line-strong px-2.5 text-[12px] font-semibold text-ink-muted hover:text-ink disabled:opacity-60")}>
+        {busy ? "Cancelling…" : "Turn off auto-renewal"}
+      </button>
+    </div>
+  );
+}
+
+function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSummary | null; loading: boolean; error: boolean; onRetry: (() => void) | ((...args: never[]) => void) }) {
   if (loading) {
     return <div className={cn(panelClass, "h-[72px] animate-pulse bg-skeleton/40")} aria-busy="true" aria-label="Loading your plan" />;
   }
@@ -115,6 +217,8 @@ function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSum
             <span className={badge.className}>{badge.label}</span>
           </p>
           <p className="text-[13px] text-ink-muted">{statusLine(state, sub)}</p>
+          {state === "past_due" ? <PastDueActions manageUrl={sub?.manage_url} onSettled={() => onRetry()} /> : null}
+          {state === "active" ? <CancelLink onSettled={() => onRetry()} /> : null}
         </div>
       </div>
     </div>
@@ -238,6 +342,8 @@ export const Subscription: FC = () => {
   const [error, setError] = useState(false);
   const [cycle, setCycle] = useState<BillingCycle>("monthly");
   const [busyPlan, setBusyPlan] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ plan: PlanDefinition; direction: "upgrade" | "downgrade" | "same" } | null>(null);
+  const { pathname } = useLocation();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -260,16 +366,73 @@ export const Subscription: FC = () => {
       navigate("/dashboard/checkout", { state: { plan: plan.id, cycle: toBackendCycle(cycle) } });
       return;
     }
+
+    /**
+     * A live plan changes in place.
+     *
+     * The charge is prorated against the days already paid for and taken from the
+     * saved card, so there is no second checkout page and no re-entering details.
+     * The one exception is a card that insists on 3-D Secure for a repeat charge:
+     * that comes back as a URL and is a redirect, not an error.
+     */
+    /**
+     * A live plan changes through a quote, never straight to a charge.
+     *
+     * Upgrades are charged the prorated difference immediately, so the merchant
+     * sees the exact amount — tax included — before they commit. The number
+     * comes from the server; the browser never does this arithmetic.
+     */
+    if (cta.kind === "change" && plan.id !== "enterprise") {
+      setPending({ plan, direction: cta.direction });
+      return;
+    }
     if (cta.kind !== "trial" || plan.id === "enterprise") return;
     setBusyPlan(plan.id);
     try {
       await startTrial(plan.id, cycle);
       toast.success(`Your ${TRIAL_DAYS}-day ${plan.name} trial has started.`);
+      // The shell's banner polls on a five-minute interval; a merchant who just
+      // bought a trial should not keep staring at "Your trial has ended" until
+      // it comes round. Drop the cached snapshot so the next render refetches.
+      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
       await load();
     } catch {
       toast.error("We couldn't start the trial. It may already have been used on this workspace.");
     } finally {
       setBusyPlan(null);
+    }
+  };
+
+  /** Runs only after the merchant has seen and accepted the quoted amount. */
+  const confirmChange = async () => {
+    if (!pending) return;
+    const { plan } = pending;
+    setBusyPlan(plan.id);
+    try {
+      const returnUrl =
+        typeof window !== "undefined" ? `${window.location.origin}/dashboard/checkout` : undefined;
+      const result = await changePlan(plan.id, cycle, returnUrl);
+      const confirmationUrl = result.confirmation_url || result.authorization_url;
+      if (confirmationUrl) {
+        navigateTopOrAppBridge(confirmationUrl);
+        return;
+      }
+      toast.success(
+        (result.due_today_minor ?? 0) > 0
+          ? `You're on ${plan.name}. We charged ${formatMoney(result.due_today_minor ?? 0, "USD")} today and your renewal date is unchanged.`
+          : `You're on ${plan.name}. Your renewal date is unchanged.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
+      await load();
+    } catch (error) {
+      if (error instanceof PlanChangePaymentRequired && error.authorizationUrl) {
+        navigateTopOrAppBridge(error.authorizationUrl);
+        return;
+      }
+      toast.error(error instanceof Error ? error.message : "We couldn't change your plan.");
+    } finally {
+      setBusyPlan(null);
+      setPending(null);
     }
   };
 
@@ -301,13 +464,22 @@ export const Subscription: FC = () => {
           <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
           <span>
             {TRIAL_DAYS}-day free trial on Starter and Premium. Prices in USD, cancel any time.
-            <span className="block text-ink-muted">Payments are processed securely by Paystack; Revluma never sees your card number.</span>
+            <span className="block text-ink-muted">Billed through Shopify App Billing on your Shopify invoice; Revluma never sees your card number.</span>
           </span>
         </p>
-        <div className="flex shrink-0 items-center gap-1.5" aria-label="Accepted cards" role="group">
-          {(["visa", "mastercard", "verve", "amex"] as const).map((brand) => <PaymentBrandLogo key={brand} brand={brand} size="sm" labelled />)}
+        <div className="flex shrink-0 items-center gap-1.5" aria-label="Accepted payment methods" role="group">
+          {(["shopify", "visa", "mastercard", "amex"] as const).map((brand) => <PaymentBrandLogo key={brand} brand={brand} size="sm" labelled />)}
         </div>
       </footer>
+
+      <PlanChangeConfirm
+        open={pending !== null}
+        plan={pending?.plan ?? null}
+        direction={pending?.direction ?? "same"}
+        cycle={cycle}
+        onCancel={() => setPending(null)}
+        onConfirm={confirmChange}
+      />
     </div>
   );
 };

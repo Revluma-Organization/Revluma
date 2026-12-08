@@ -470,7 +470,7 @@ function fallbackFeaturedIntelligence(
   if (selected) {
     const isVerified =
       selected.evidence?.classification === "verified_observation" &&
-      ["high", "moderate"].includes(selected.confidence?.classification);
+      ["high", "moderate"].includes(String(selected.confidence?.classification));
     return {
       status: "qualified",
       empty: null,
@@ -483,17 +483,17 @@ function fallbackFeaturedIntelligence(
           selected.recommendation?.rationale ?? FINDING_WHY_IT_MATTERS[selected.type] ?? null,
         evidence_summary:
           FINDING_EVIDENCE_SUMMARY[selected.type] ??
-          `Verified ${selected.evidence.source.replaceAll("_", " ")} records.`,
+          `Verified ${(selected.evidence?.source ?? "store").replaceAll("_", " ")} records.`,
         verification_status: isVerified ? "verified" : "hypothesis",
-        confidence: selected.confidence.classification,
+        confidence: selected.confidence?.classification ?? "unclassified",
         severity: selected.severity,
-        category: selected.category,
+        category: selected.category ?? "finding",
         detected_at: selected.detected_at,
         last_verified_at: selected.last_verified_at,
         is_new: isNew(selected.detected_at),
         action_label: "Examine supporting evidence",
         action_route: selected.investigation.route,
-        references: selected.evidence.references ?? [],
+        references: selected.evidence?.references ?? [],
       },
     };
   }

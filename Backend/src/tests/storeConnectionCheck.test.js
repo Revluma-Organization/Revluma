@@ -135,3 +135,86 @@ test('the read-only support view never records verification', async () => {
   assert.equal(result.overall, 'ok');
   assert.equal(fake.writes.length, 0);
 });
+
+function transactionalDb(initialStore = {}) {
+  const state = {
+    id: STORE.id,
+    shop_domain: STORE.shop_domain,
+    status: 'active',
+    access_token: 'enc',
+    refresh_token: 'ref',
+    integration_state: 'connected',
+    integration_reason_code: 'CONNECTED',
+    integration_version: 1,
+    integration_changed_at: new Date('2026-12-04T00:00:00Z'),
+    authorization_verified_at: new Date('2026-12-04T00:00:00Z'),
+    ...initialStore,
+  };
+  const events = [];
+  const base = db();
+  return {
+    state,
+    events,
+    ...base,
+    $transaction: async (fn) => fn({
+      stores: {
+        findUnique: async ({ where }) => (where.id === state.id ? { ...state } : null),
+        updateMany: async ({ where, data }) => {
+          if (where.id !== state.id || where.integration_version !== state.integration_version) return { count: 0 };
+          const { integration_version: versionPatch, ...rest } = data;
+          Object.assign(state, rest);
+          if (versionPatch?.increment) state.integration_version += versionPatch.increment;
+          return { count: 1 };
+        },
+      },
+      integration_lifecycle_events: {
+        findUnique: async () => null,
+        create: async ({ data }) => {
+          const ev = { id: `ev-${events.length + 1}`, ...data };
+          events.push(ev);
+          return ev;
+        },
+      },
+    }),
+  };
+}
+
+test('401 / SHOPIFY_REFRESH_TOKEN_INVALID persists authorization_revoked and clears unusable tokens when transactional db is present', async () => {
+  for (const error of [
+    Object.assign(new Error('unauthorized'), { status: 401 }),
+    Object.assign(new Error('refresh rejected'), { code: 'SHOPIFY_REFRESH_TOKEN_INVALID' }),
+  ]) {
+    const tdb = transactionalDb();
+    const result = await checkStoreConnection({
+      db: tdb,
+      store: { ...tdb.state },
+      now: NOW,
+      graphql: async () => { throw error; },
+    });
+    assert.equal(result.overall, 'error');
+    assert.equal(result.authorization_revoked, true);
+    assert.equal(tdb.state.status, 'disconnected');
+    assert.equal(tdb.state.integration_state, 'authorization_revoked');
+    assert.equal(tdb.state.integration_reason_code, 'AUTHORIZATION_REVOKED');
+    assert.equal(tdb.state.access_token, null);
+    assert.equal(tdb.events.length, 1);
+    assert.equal(tdb.events[0].event_type, 'authorization_revoked');
+    assert.equal(tdb.events[0].source, 'shopify_connection_check');
+  }
+});
+
+test('transient errors (429, 503, timeout, 403) and support mode NEVER revoke an active store', async () => {
+  for (const [label, opts] of [
+    ['rate limited', { graphql: async () => { throw Object.assign(new Error('429'), { status: 429 }); } }],
+    ['unavailable', { graphql: async () => { throw Object.assign(new Error('503'), { status: 503 }); } }],
+    ['forbidden', { graphql: async () => { throw Object.assign(new Error('403'), { status: 403 }); } }],
+    ['support mode on 401', { recordVerification: false, graphql: async () => { throw Object.assign(new Error('401'), { status: 401 }); } }],
+  ]) {
+    const tdb = transactionalDb();
+    const result = await checkStoreConnection({ db: tdb, store: { ...tdb.state }, now: NOW, ...opts });
+    assert.equal(result.authorization_revoked, undefined, label);
+    assert.equal(tdb.state.status, 'active', label);
+    assert.equal(tdb.state.access_token, 'enc', label);
+    assert.equal(tdb.events.length, 0, label);
+  }
+});

@@ -212,6 +212,28 @@ async function acquireLock(lockName, options = {}) {
 }
 
 /**
+ * Shorten a thrown error into something safe to persist. Prisma's validation
+ * errors carry a multi-line message with the offending call and a docs link;
+ * the first line names the argument and is the part an operator needs.
+ */
+function truncateErrorDetail(error, limit = 500) {
+    const raw = error?.message;
+    if (typeof raw !== 'string') return null;
+    // Prisma leads with "Invalid `prisma.x.y()` invocation:" and trails with a
+    // docs link; neither names the problem. The clause that does is in between.
+    const informative = raw
+        .split('\n')
+        .map(line => line.trim())
+        .filter(line => line
+            && !line.startsWith('Invalid `prisma')
+            && !line.startsWith('Note:')
+            && !line.startsWith('https://'));
+    const detail = informative.join(' — ');
+    if (!detail) return null;
+    return detail.length > limit ? `${detail.slice(0, limit - 1)}…` : detail;
+}
+
+/**
  * Release a lock this instance owns and record the pass outcome. `outcome`
  * is passed to releaseDbLock: { result, error, status }.
  */
@@ -1140,9 +1162,22 @@ async function runStoreSync() {
         log.call(logger, 'scheduler_store_sync_completed', result);
     } catch (error) {
         const errorType = error.code || error.name || 'scheduler_error';
-        logger.error('scheduler_store_sync_failed', { error_type: errorType });
-        raiseAlert('store_sync_pass_failed', { severity: 'critical', subject: STORE_SYNC_JOB, error_type: errorType });
-        outcome = { status: 'failed', error: errorType, result: { latency_ms: Date.now() - startedAt } };
+        // `errorType` is only the class name, which is not enough to act on: a
+        // PrismaClientValidationError reads identically whether the cause is a
+        // bad filter, a bad value or a missing field. Production spent an hour
+        // with `last_error = 'PrismaClientValidationError'` and no way to tell
+        // which clause was wrong. Keep the message too, bounded, so the next
+        // failure names its own cause.
+        const detail = truncateErrorDetail(error);
+        logger.error('scheduler_store_sync_failed', { error_type: errorType, error_detail: detail });
+        raiseAlert('store_sync_pass_failed', {
+            severity: 'critical', subject: STORE_SYNC_JOB, error_type: errorType, error_detail: detail,
+        });
+        outcome = {
+            status: 'failed',
+            error: detail ? `${errorType}: ${detail}` : errorType,
+            result: { latency_ms: Date.now() - startedAt },
+        };
     } finally {
         clearInterval(lockHeartbeat);
         storeSyncRunning = false;
@@ -1150,8 +1185,36 @@ async function runStoreSync() {
     }
 }
 
-// Order-history certification on its own cadence (see
-// intelligenceShopifyCoverageProducer.runCoverageCertificationPass).
+// Billing housekeeping:
+// `billing-webhook-maintenance` (every 6h) releases abandoned webhook event
+// claims and prunes processed/failed `webhook_events` rows past retention.
+const BILLING_WEBHOOK_MAINTENANCE_INTERVAL_MS = intSetting('BILLING_WEBHOOK_MAINTENANCE_INTERVAL_MS', String(6 * 60 * 60 * 1000), 5 * 60 * 1000);
+let billingWebhookMaintenanceRunning = false;
+let billingWebhookMaintenanceTimer = null;
+
+async function runBillingWebhookMaintenance() {
+    if (billingWebhookMaintenanceRunning) return;
+    const lock = await acquireLock('billing-webhook-maintenance', { ttlSeconds: 900 });
+    if (!lock) return;
+    billingWebhookMaintenanceRunning = true;
+    let outcome = {};
+    try {
+        const webhookEvents = require('./webhookEvents');
+        const stale = await webhookEvents.releaseStaleClaims(prisma, { now: new Date() });
+        const pruned = await webhookEvents.prune(prisma, { now: new Date() });
+        outcome = { status: 'completed', result: { ...stale, ...pruned } };
+        (stale.released > 0 ? logger.warn : logger.info)
+            .call(logger, 'scheduler_billing_webhook_maintenance_completed', outcome.result);
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'webhook_maintenance_error';
+        logger.warn('scheduler_billing_webhook_maintenance_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        billingWebhookMaintenanceRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
 const ORDER_COVERAGE_INTERVAL_MS = intSetting('ORDER_COVERAGE_INTERVAL_MS', String(60 * 60 * 1000), 60 * 1000);
 let orderCoverageRunning = false;
 let orderCoverageTimer = null;
@@ -1507,6 +1570,9 @@ function startScheduler() {
         BUSINESS_STATE_INTERVAL_MS
     );
 
+    billingWebhookMaintenanceTimer = setInterval(() => { void runBillingWebhookMaintenance(); }, BILLING_WEBHOOK_MAINTENANCE_INTERVAL_MS);
+    billingWebhookMaintenanceTimer.unref?.();
+
     orderCoverageTimer = setInterval(() => { void runOrderCoverageCertification(); }, ORDER_COVERAGE_INTERVAL_MS);
     orderCoverageTimer.unref?.();
     leakReplayTimer = setInterval(() => { void runLeakReplay(); }, LEAK_REPLAY_INTERVAL_MS);
@@ -1594,6 +1660,11 @@ function stopScheduler() {
     }
 
     logger.info('scheduler_stopping');
+
+    if (billingWebhookMaintenanceTimer) {
+        clearInterval(billingWebhookMaintenanceTimer);
+        billingWebhookMaintenanceTimer = null;
+    }
 
     if (orderCoverageTimer) {
         clearInterval(orderCoverageTimer);

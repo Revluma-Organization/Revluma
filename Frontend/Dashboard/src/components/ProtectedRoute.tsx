@@ -2,6 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { WorkspaceSelection } from './WorkspaceSelection';
 import { LOGIN_PATH } from '@/lib/auth/constants';
+import { isShopifyEmbedded } from '@/lib/shopify/appBridge';
 import { Fragment, type ReactNode } from 'react';
 
 interface ProtectedRouteProps {
@@ -19,8 +20,11 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
   const isHydrated = useAuthStore((s) => s.isHydrated);
   const sessionUnavailable = useAuthStore((s) => s.sessionUnavailable);
   const loading = useAuthStore((s) => s.loading);
+  const shopifyBootstrapAttempted = useAuthStore((s) => s.shopifyBootstrapAttempted);
   const checkSession = useAuthStore((s) => s.checkSession);
+  const exchangeShopifySession = useAuthStore((s) => s.exchangeShopifySession);
   const location = useLocation();
+  const embeddedShopify = isShopifyEmbedded(location.search);
 
   // Revluma could not be reached to confirm the session (phone just woke,
   // offline, or the API is starting). The merchant is still signed in.
@@ -45,7 +49,20 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     );
   }
 
-  if (!isHydrated || (user && csrfToken && !sessionVerified)) {
+  const isAuthenticated = Boolean(user && csrfToken);
+  const searchParams = new URLSearchParams(location.search);
+  const shopParam = (searchParams.get('shop') || '').trim().toLowerCase();
+  const standaloneShopifyBootstrap =
+    !isAuthenticated &&
+    (searchParams.get('shopify') === 'connected' || /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shopParam)) &&
+    !shopifyBootstrapAttempted;
+
+  if (
+    !isHydrated ||
+    (user && csrfToken && !sessionVerified) ||
+    (embeddedShopify && loading && !isAuthenticated) ||
+    standaloneShopifyBootstrap
+  ) {
     return (
       <div
         className="flex min-h-screen items-center justify-center bg-background"
@@ -55,8 +72,27 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     );
   }
 
-  const isAuthenticated = Boolean(user && csrfToken);
   if (!isAuthenticated) {
+    if (embeddedShopify) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-background px-6">
+          <div role="status" className="w-full max-w-sm text-center">
+            <h1 className="text-base font-semibold text-t1">Connecting your Shopify store</h1>
+            <p className="mt-2 text-sm text-t2">
+              Revluma signs you in automatically from your Shopify Admin session. Click below to retry if needed.
+            </p>
+            <button
+              type="button"
+              onClick={() => { void exchangeShopifySession(); }}
+              disabled={loading}
+              className="mt-5 inline-flex h-9 items-center justify-center rounded border border-border-md bg-bg-3 px-4 text-sm font-medium text-t1 transition-colors hover:border-border-hv disabled:opacity-60"
+            >
+              {loading ? "Connecting…" : "Retry Shopify sign-in"}
+            </button>
+          </div>
+        </div>
+      );
+    }
     // Prefer hard navigate to the static login page (outside the SPA).
     // Navigate is used as a fallback for in-app /login route.
     if (typeof window !== 'undefined') {
@@ -67,6 +103,7 @@ export const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
+  if (!user) return null;
   if (!user.tenant_id) return <WorkspaceSelection />;
   // A workspace switch is a hard client-data boundary. Remount the complete
   // protected subtree so local pages, streams and non-React-query caches from

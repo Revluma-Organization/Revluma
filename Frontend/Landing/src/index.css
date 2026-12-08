@@ -1,6 +1,7 @@
 /* Section styles are bundled here so the embed can inline one stylesheet. */
 @import "./components/HeroVisual.css";
 @import "./components/SourceHub.css";
+@import "./components/scanner/scanner.css";
 @import "./components/features/features.css";
 @import "./components/how-it-works/how-it-works.css";
 @import "./components/meet-rev/meet-rev.css";
