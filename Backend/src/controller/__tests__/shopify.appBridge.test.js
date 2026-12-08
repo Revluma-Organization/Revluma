@@ -468,3 +468,90 @@ test('shopifyCallback completes standalone launch install by provisioning worksp
   assert.equal(billingWebhookEnsured, true);
   assert.equal(state.subscriptions[0].billing_provider, 'shopify');
 });
+
+test('launchShopify detects a revoked token (401) even before webhook delivery and launches OAuth', async () => {
+  const storeRow = {
+    id: 'store-revoked-1',
+    shop_domain: 'revoked-shop.myshopify.com',
+    platform: 'shopify',
+    access_token: 'enc',
+    status: 'active',
+    integration_state: 'connected',
+    integration_version: 1,
+    integration_changed_at: null,
+    authorization_verified_at: null,
+  };
+  const events = [];
+  const dbPath = require.resolve('../../configs/database');
+  const gqlPath = require.resolve('../../services/shopifyGraphql');
+  const lifePath = require.resolve('../../services/integrationLifecycleStore');
+  const prevDb = require.cache[dbPath];
+  const prevGql = require.cache[gqlPath];
+  const prevLife = require.cache[lifePath];
+  delete require.cache[lifePath];
+
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prisma: {
+        stores: { findFirst: async () => ({ ...storeRow }) },
+        $transaction: async (fn) => fn({
+          stores: {
+            findUnique: async () => ({ ...storeRow }),
+            updateMany: async ({ data }) => {
+              Object.assign(storeRow, data);
+              return { count: 1 };
+            },
+          },
+          integration_lifecycle_events: {
+            findUnique: async () => null,
+            create: async ({ data }) => { events.push(data); return { id: 'ev-1', ...data }; },
+          },
+        }),
+      },
+    },
+  };
+  require.cache[gqlPath] = {
+    id: gqlPath,
+    filename: gqlPath,
+    loaded: true,
+    exports: {
+      shopifyGraphql: async () => { throw Object.assign(new Error('401'), { status: 401 }); },
+    },
+  };
+  const ctrlPath = require.resolve('../shopifyController');
+  delete require.cache[ctrlPath];
+  const { launchShopify } = require('../shopifyController');
+
+  const query = { shop: 'revoked-shop.myshopify.com', timestamp: '1700000000' };
+  const msg = Object.keys(query).sort().map((k) => `${k}=${query[k]}`).join('&');
+  query.hmac = crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRET).update(msg).digest('hex');
+
+  let redirectUrl = null;
+  try {
+    await launchShopify(
+      { query, headers: { host: 'api.example.test' } },
+      {
+        cookie() {},
+        redirect(url) { redirectUrl = url; return this; },
+        status() { return { json() { return this; } }; },
+      },
+      (err) => { throw err; },
+    );
+  } finally {
+    if (prevDb) require.cache[dbPath] = prevDb; else delete require.cache[dbPath];
+    if (prevGql) require.cache[gqlPath] = prevGql; else delete require.cache[gqlPath];
+    if (prevLife) require.cache[lifePath] = prevLife; else delete require.cache[lifePath];
+  }
+
+  const parsed = new URL(redirectUrl);
+  assert.equal(parsed.origin, 'https://revoked-shop.myshopify.com');
+  assert.equal(parsed.pathname, '/admin/oauth/authorize');
+  assert.equal(storeRow.status, 'disconnected');
+  assert.equal(storeRow.access_token, null);
+  assert.equal(storeRow.integration_state, 'authorization_revoked');
+  assert.equal(events[0].event_type, 'authorization_revoked');
+  assert.equal(events[0].source, 'shopify_launch');
+});

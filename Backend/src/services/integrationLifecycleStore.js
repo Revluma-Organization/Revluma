@@ -32,6 +32,12 @@ async function recordIntegrationEvent({ storeId, type, reasonCode, observedAt = 
       },
     });
     if (updated.count !== 1) return { accepted: false, reason: 'concurrent_state_change' };
+    if (transition.clearAuthorization && typeof tx.store_pixel_connections?.updateMany === 'function') {
+      await tx.store_pixel_connections.updateMany({
+        where: { store_id: storeId },
+        data: { status: 'not_installed', web_pixel_id: null, last_error: null, updated_at: now },
+      });
+    }
     const event = await tx.integration_lifecycle_events.create({
       data: {
         store_id: storeId,

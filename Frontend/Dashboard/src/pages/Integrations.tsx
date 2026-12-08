@@ -26,6 +26,7 @@ import { explainWorkspaceError, resourceLanguage, resourceName } from "@/lib/wor
 import { workspaceDesign } from "@/lib/workspaceDesign";
 import { WorkspaceStatus } from "@/components/workspace/WorkspaceStatus";
 import { useAuthStore } from "@/store/authStore";
+import { isSupportMode } from "@/lib/support/supportMode";
 
 import { useIntegrationStates } from "@/hooks/useIntegrationStates";
 import { MerchantJourneyStatus } from "@/components/MerchantJourneyStatus";
@@ -230,6 +231,9 @@ export default function Integrations() {
   const [storeLoadError, setStoreLoadError] = useState(false);
   const [retryingStoreIds, setRetryingStoreIds] = useState<string[]>([]);
   const [reconnectingStoreIds, setReconnectingStoreIds] = useState<string[]>([]);
+  const [disconnectingStoreIds, setDisconnectingStoreIds] = useState<string[]>([]);
+  const [confirmDisconnectStoreId, setConfirmDisconnectStoreId] = useState<string | null>(null);
+  const [journeyRefreshKey, setJourneyRefreshKey] = useState(0);
   const [webhookDetailsStoreId, setWebhookDetailsStoreId] = useState<string | null>(null);
   const [retryFeedback, setRetryFeedback] = useState<{ storeId: string; state: "running" | "success" | "partial" | "failed"; message: string } | null>(null);
 
@@ -547,6 +551,43 @@ export default function Integrations() {
     }
   }
 
+  const handleStoreStatusSynchronized = useCallback(() => {
+    void fetchStatuses();
+    void refetchStates();
+    setJourneyRefreshKey((n) => n + 1);
+  }, [fetchStatuses, refetchStates]);
+
+  const handleMerchantJourneyRefreshed = useCallback(() => {
+    void fetchStatuses();
+    void refetchStates();
+  }, [fetchStatuses, refetchStates]);
+
+  async function handleDisconnectStore(store: ConnectedStore) {
+    if (disconnectingStoreIds.includes(store.id)) return;
+    setDisconnectingStoreIds((current) => [...current, store.id]);
+    try {
+      await api.post("/shopify/disconnect", { store_id: store.id });
+      setConfirmDisconnectStoreId(null);
+      showStatusCard(
+        "success",
+        "Shopify Store Disconnected",
+        `${store.shop_domain} has been disconnected from Revluma. You can reconnect it at any time.`,
+        "Got it",
+      );
+      await fetchStatuses();
+      void refetchStates();
+      setJourneyRefreshKey((n) => n + 1);
+    } catch (error) {
+      showStatusCard(
+        "error",
+        "Disconnect Failed",
+        getErrorMessage(error, "Revluma couldn’t disconnect this store right now. Please try again."),
+      );
+    } finally {
+      setDisconnectingStoreIds((current) => current.filter((id) => id !== store.id));
+    }
+  }
+
   function handleConnectClick(id: Platform["id"]) {
     if (id === "shopify") setShopifyModalOpen(true);
   }
@@ -601,7 +642,7 @@ export default function Integrations() {
     // Task 215 mobile guard: w-full + overflow-x-clip ensure no horizontal
     // page scroll at 320–430px; individual cards use min-w-0/break-words.
     <div className="mx-auto w-full max-w-[1480px] space-y-6 overflow-x-clip">
-      <MerchantJourneyStatus />
+      <MerchantJourneyStatus refreshTrigger={journeyRefreshKey} onStatusRefreshed={handleMerchantJourneyRefreshed} />
       {/* Page header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -809,6 +850,37 @@ export default function Integrations() {
                               </button>
                             )}
                             <button type="button" onClick={() => setWebhookDetailsStoreId(store.id)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">View diagnostics</button>
+                            {store.connection_status === "connected" && !isSupportMode() && (
+                              confirmDisconnectStoreId === store.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDisconnectStore(store)}
+                                    disabled={disconnectingStoreIds.includes(store.id)}
+                                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                                  >
+                                    {disconnectingStoreIds.includes(store.id) && <Loader2 className="h-4 w-4 animate-spin" />}
+                                    {disconnectingStoreIds.includes(store.id) ? "Disconnecting…" : "Confirm disconnect"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDisconnectStoreId(null)}
+                                    disabled={disconnectingStoreIds.includes(store.id)}
+                                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDisconnectStoreId(store.id)}
+                                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:bg-neutral-900 dark:text-red-300 dark:hover:bg-red-950/30"
+                                >
+                                  Disconnect
+                                </button>
+                              )
+                            )}
                           </div>
                           {!setupDone && !needsReconnect && !permissionAction && !recovering && store.connection_status === "connected" && (
                             <button type="button" onClick={() => { setWebhookDetailsStoreId(store.id); void handleRetryStoreSetup(store.id); }} disabled={isRetrying}
@@ -831,6 +903,7 @@ export default function Integrations() {
                               storeId={store.id}
                               onReconnect={() => void handleReconnect(store)}
                               onRetrySync={() => void handleRetryStoreSetup(store.id)}
+                              onAuthorizationInvalidated={handleStoreStatusSynchronized}
                             />
                           )}
                           {/*

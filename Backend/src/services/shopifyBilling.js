@@ -810,6 +810,22 @@ mutation CreateBillingWebhook($topic: WebhookSubscriptionTopic!, $subscription: 
 }
 `;
 
+const UPDATE_BILLING_WEBHOOK_MUTATION = `
+mutation UpdateBillingWebhook($id: ID!, $subscription: WebhookSubscriptionInput!) {
+  webhookSubscriptionUpdate(id: $id, webhookSubscription: $subscription) {
+    webhookSubscription {
+      id
+      topic
+      uri
+    }
+    userErrors {
+      field
+      message
+    }
+  }
+}
+`;
+
 async function ensureBillingWebhookSubscription(store, { graphql = shopifyGraphql, env = process.env } = {}) {
   const baseUrl = String(env.BACKEND_URL || '').trim().replace(/\/+$/, '');
   if (!store?.access_token || !/^https:\/\//i.test(baseUrl)) {
@@ -823,7 +839,27 @@ async function ensureBillingWebhookSubscription(store, { graphql = shopifyGraphq
       : [];
     const existing = nodes.find((node) => node?.topic === 'APP_SUBSCRIPTIONS_UPDATE');
     if (existing) {
-      return { ok: true, alreadyRegistered: true, uri: existing.uri || targetUri };
+      if (existing.uri === targetUri || !existing.id) {
+        return { ok: true, alreadyRegistered: true, uri: existing.uri || targetUri };
+      }
+      const updatedData = await graphql(store, UPDATE_BILLING_WEBHOOK_MUTATION, {
+        id: existing.id,
+        subscription: { uri: targetUri, format: 'JSON' },
+      });
+      const updateResult = updatedData?.webhookSubscriptionUpdate;
+      if (updateResult?.userErrors?.length || !updateResult?.webhookSubscription) {
+        logger.warn('shopify_billing_webhook_migration_rejected', {
+          store_id: store.id,
+          errors: (updateResult?.userErrors || []).slice(0, 3),
+        });
+        return { ok: false, reason: 'user_error' };
+      }
+      logger.info('shopify_billing_webhook_migrated', {
+        store_id: store.id,
+        from_uri: existing.uri || null,
+        to_uri: updateResult.webhookSubscription.uri || targetUri,
+      });
+      return { ok: true, alreadyRegistered: false, migrated: true, uri: updateResult.webhookSubscription.uri || targetUri };
     }
     const createdData = await graphql(store, CREATE_BILLING_WEBHOOK_MUTATION, {
       topic: 'APP_SUBSCRIPTIONS_UPDATE',

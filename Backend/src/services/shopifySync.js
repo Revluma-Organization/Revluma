@@ -897,8 +897,12 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
   } catch (error) {
     try {
       const { classifyShopifyError } = require('./integrationLifecycle');
+      const providerStatus = Number(error?.status || error?.providerStatus || error?.response?.status || 0);
       const reasonCode = classifyShopifyError(error);
-      if (['AUTHORIZATION_REQUIRED', 'AUTHORIZATION_EXPIRED', 'PERMISSIONS_MISSING'].includes(reasonCode)) {
+      if (providerStatus === 401 || error?.code === 'SHOPIFY_REFRESH_TOKEN_INVALID') {
+        const { recordIntegrationEvent } = require('./integrationLifecycleStore');
+        await recordIntegrationEvent({ storeId: store.id, type: 'authorization_revoked', reasonCode: 'AUTHORIZATION_REVOKED', source: 'shopify_sync', eventReference: `sync:${syncJobId}:authorization` });
+      } else if (['AUTHORIZATION_REQUIRED', 'AUTHORIZATION_EXPIRED', 'PERMISSIONS_MISSING'].includes(reasonCode)) {
         const { recordIntegrationEvent } = require('./integrationLifecycleStore');
         const type = reasonCode === 'AUTHORIZATION_REQUIRED' ? 'authorization_required' : reasonCode === 'AUTHORIZATION_EXPIRED' ? 'authorization_expired' : 'permissions_missing';
         await recordIntegrationEvent({ storeId: store.id, type, reasonCode, source: 'shopify_sync', eventReference: `sync:${syncJobId}:authorization` });

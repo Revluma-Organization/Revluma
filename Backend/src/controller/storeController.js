@@ -233,6 +233,39 @@ exports.getMerchantJourney = async (req, res, next) => {
     if (storeId !== undefined && (typeof storeId !== 'string' || !/^[0-9a-f-]{36}$/i.test(storeId))) {
       return res.status(400).json({ success: false, error: 'Invalid store_id.' });
     }
+    if (req.query.verify === '1' || req.query.verify === 'true') {
+      try {
+        const activeStores = await prisma.stores.findMany({
+          where: {
+            organization_id: organizationId,
+            platform: 'shopify',
+            status: { notIn: ['disconnected', 'inactive', 'deleted', 'revoked'] },
+            access_token: { not: null },
+            ...(storeId ? { id: storeId } : {}),
+          },
+          select: {
+            id: true, platform: true, shop_domain: true, status: true, access_token: true,
+            refresh_token: true, access_token_expires_at: true, refresh_token_expires_at: true,
+            last_synced_at: true, integration_state: true, integration_version: true,
+            integration_changed_at: true, authorization_verified_at: true,
+          },
+        });
+        if (Array.isArray(activeStores) && activeStores.length > 0) {
+          const { checkStoreConnection } = require('../services/storeConnectionCheck');
+          await Promise.allSettled(
+            activeStores.map((store) => checkStoreConnection({
+              db: prisma,
+              store,
+              shopifyMs: 6000,
+              budgetMs: 8000,
+              recordVerification: !req.user?.support,
+            })),
+          );
+        }
+      } catch {
+        // Best-effort live check on explicit refresh; falls back to recorded state.
+      }
+    }
     const states = await retrieveIntegrationStates({ organizationId });
     const candidates = states.filter(state => state.store?.id);
     const selectedState = storeId ? candidates.find(state => state.store.id === storeId) :
@@ -423,12 +456,15 @@ exports.checkConnection = async (req, res, next) => {
       where: { id: String(req.params.storeId || ''), organization_id: organizationId, platform: 'shopify' },
     });
     if (!store) return res.status(404).json({ success: false, error: 'Shopify store not found.' });
-    const cached = recentConnectionChecks.get(store.id);
+    const cacheKey = `${store.id}:${store.integration_version || 0}:${Boolean(store.access_token)}`;
+    const cached = recentConnectionChecks.get(cacheKey);
     if (cached && Date.now() - cached.at < 10_000) return res.status(200).json({ success: true, data: cached.result });
     const { checkStoreConnection } = require('../services/storeConnectionCheck');
     const result = await checkStoreConnection({ db: prisma, store, recordVerification: !req.user?.support });
-    recentConnectionChecks.set(store.id, { at: Date.now(), result });
-    if (recentConnectionChecks.size > 500) recentConnectionChecks.delete(recentConnectionChecks.keys().next().value);
+    if (!result.authorization_revoked) {
+      recentConnectionChecks.set(cacheKey, { at: Date.now(), result });
+      if (recentConnectionChecks.size > 500) recentConnectionChecks.delete(recentConnectionChecks.keys().next().value);
+    }
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
     next(error);

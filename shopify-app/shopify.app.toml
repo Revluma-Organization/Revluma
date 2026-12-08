@@ -28,20 +28,14 @@ redirect_urls = [
 [network_access]
 allowed_sources = [
   "https://api.getrevluma.com",
-  "https://revluma-backend-lqve.onrender.com",
 ]
 
 [webhooks]
 api_version = "2026-10"
 
-  [[webhooks.subscriptions]]
-  topics = ["app/uninstalled"]
-  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/app/uninstalled"
-
-  [[webhooks.subscriptions]]
-  topics = ["app_subscriptions/update"]
-  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/app_subscriptions/update"
-
+  # Note: While `use_legacy_install_flow = true` is set, Shopify CLI only permits
+  # `compliance_topics` in TOML; per-store `app/uninstalled`, `app_subscriptions/update`,
+  # and commerce webhooks are registered and migrated in-place via Admin GraphQL.
   [[webhooks.subscriptions]]
   compliance_topics = ["customers/data_request"]
   uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/customers/data_request"
