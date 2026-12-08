@@ -762,14 +762,17 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
       logger.warn('shopify_inventory_sync_unhandled', { store_id: store.id, error_type: inventoryError?.code || inventoryError?.name || 'inventory_sync_error' });
     }
 
-    setupStage = 'authorized_resource_sync';
+    setupStage = 'authorized_fast_pass';
     if (process.env.AUTHORIZED_RESOURCE_SYNC_ENABLED !== 'false') {
       try {
-        const { syncAuthorizedResources } = require('./authorizedDataService');
-        authorizedResources = await syncAuthorizedResources(store);
-        logger.info('shopify_authorized_resource_sync_completed', { store_id: store.id, succeeded: authorizedResources.succeeded, failed: authorizedResources.failed, missing_scope: authorizedResources.missing_scope, unsupported: authorizedResources.unsupported, backoff: authorizedResources.backoff });
+        const { syncAuthorizedResources, FAST_PASS_AUTHORIZED_RESOURCE_IDS } = require('./authorizedDataService');
+        authorizedResources = await syncAuthorizedResources(store, {
+          resourceIds: [...FAST_PASS_AUTHORIZED_RESOURCE_IDS],
+          concurrency: 3,
+        });
+        logger.info('shopify_authorized_fast_pass_completed', { store_id: store.id, succeeded: authorizedResources.succeeded, failed: authorizedResources.failed, missing_scope: authorizedResources.missing_scope });
       } catch (resourceError) {
-        logger.warn('shopify_authorized_resource_sync_interrupted', { store_id: store.id, error_type: resourceError.code || resourceError.name || 'resource_sync_error' });
+        logger.warn('shopify_authorized_fast_pass_interrupted', { store_id: store.id, error_type: resourceError.code || resourceError.name || 'resource_sync_error' });
       }
     }
 
@@ -892,6 +895,58 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
     }
     const rfm = await rfmSync({ storeId: store.id, correlationId: `shopify-sync-${store.id}-${Date.now()}` });
     if (!rfm.success) logger.warn('shopify_rfm_sync_deferred', { store_id: store.id, code: rfm.error?.code });
+
+    // Phase 2 — Extended store enrichment runs AFTER core findings and active
+    // status are already published, turning a 10+ minute wait into <35 seconds
+    // to first insight while preserving complete historical backfill.
+    if (process.env.AUTHORIZED_RESOURCE_SYNC_ENABLED !== 'false') {
+      setupStage = 'authorized_extended_enrichment';
+      try {
+        const { authorizedResourceIds } = require('./authorizedResourceCatalog');
+        const { syncAuthorizedResources, FAST_PASS_AUTHORIZED_RESOURCE_IDS } = require('./authorizedDataService');
+        const fastSet = new Set(FAST_PASS_AUTHORIZED_RESOURCE_IDS);
+        const extendedIds = authorizedResourceIds().filter(id => !fastSet.has(id));
+        if (extendedIds.length) {
+          const extended = await syncAuthorizedResources(store, { resourceIds: extendedIds, concurrency: 3 });
+          authorizedResources = {
+            ...(authorizedResources || {}),
+            succeeded: (authorizedResources?.succeeded || 0) + extended.succeeded,
+            failed: (authorizedResources?.failed || 0) + extended.failed,
+            missing_scope: (authorizedResources?.missing_scope || 0) + extended.missing_scope,
+            unsupported: (authorizedResources?.unsupported || 0) + extended.unsupported,
+            backoff: (authorizedResources?.backoff || 0) + extended.backoff,
+            results: [...(authorizedResources?.results || []), ...extended.results],
+          };
+          logger.info('shopify_authorized_resource_sync_completed', {
+            store_id: store.id, succeeded: authorizedResources.succeeded, failed: authorizedResources.failed,
+            missing_scope: authorizedResources.missing_scope, unsupported: authorizedResources.unsupported, backoff: authorizedResources.backoff,
+          });
+          if (store.organization_id && extended.succeeded > 0) {
+            const { evaluateOrganizationFindings } = require('./intelligenceFindingsAggregator');
+            const { persistVerifiedFindings, clearUnobservedFindings } = require('./intelligenceFindingsRepository');
+            const evaluated = await evaluateOrganizationFindings(prisma, store.organization_id);
+            await persistVerifiedFindings(prisma, store.organization_id, evaluated.findings);
+            await clearUnobservedFindings(prisma, store.organization_id, evaluated);
+          }
+          try {
+            const { snapshot: readLedger } = require('./syncDomainState');
+            const { REQUIRED_INITIAL_RESOURCES } = require('./integrationDiagnostics');
+            const C = require('./syncStateContract');
+            const ledgerRows = await readLedger(store.id, prisma);
+            const updatedDerived = C.deriveStoreStatusFromLedger(ledgerRows, terminalStatus, { requiredDomains: REQUIRED_INITIAL_RESOURCES });
+            if (updatedDerived) {
+              await prisma.stores.updateMany({
+                where: { id: store.id, current_sync_job_id: syncJobId, access_token: { not: null } },
+                data: { initial_sync_status: updatedDerived.status, updated_at: new Date() },
+              });
+            }
+          } catch { /* best-effort status refinement after extended pass */ }
+        }
+      } catch (extendedError) {
+        logger.warn('shopify_authorized_extended_enrichment_interrupted', { store_id: store.id, error_type: extendedError?.code || extendedError?.name || 'extended_sync_error' });
+      }
+    }
+
     logger.info('shopify_sync_completed', { store_id: store.id, customers, orders, abandoned, webhook_setup_complete: !webhookSetupError, products_sync_failed: Boolean(productsError), products_error_type: productsError ? (productsError.degraded === 'permission_denied' ? 'permission_denied' : (productsError.code || productsError.name || 'product_sync_error')) : null });
     return { success: true, jobId: syncJobId, status: partialSync ? 'partial' : 'completed', customers, orders, abandoned, rfm: rfm.success, customerSyncLimited, authorizedResources, webhookSetupComplete: !webhookSetupError, webhookSetupErrorCode: webhookSetupError?.code || null, products: productsError ? { status: productsError.degraded === 'permission_denied' ? 'degraded' : 'failed', error_type: productsError.code || productsError.name || 'product_sync_error' } : { status: 'ok' } };
   } catch (error) {

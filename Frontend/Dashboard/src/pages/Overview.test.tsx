@@ -337,7 +337,7 @@ describe("Task 217 priority finding evidence and next step", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
     expect(screen.getByText(/Compare order count and average order value/)).toBeInTheDocument();
     expect(screen.getByText(/Identify whether the change is concentrated/)).toBeInTheDocument();
-    expect(screen.getByText(/merchant action, not executed by Revluma/)).toBeInTheDocument();
+    expect(screen.getByText(/Preview first\. Approve 1-click fixes with instant rollback\./)).toBeInTheDocument();
   });
   it("uses the full-details drawer for provenance, lifecycle and unknowns", async () => {
     await renderPage(priorityFixture());

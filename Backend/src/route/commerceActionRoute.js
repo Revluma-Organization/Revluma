@@ -6,6 +6,7 @@ const { attachOrgMembership, requireRole } = require('../middlewares/orgAuth');
 const controller = require('../controller/commerceActionController');
 
 router.use(authenticateToken, attachOrgMembership);
+router.get('/suggestions', controller.suggestions);
 router.get('/', controller.list);
 router.get('/:id', controller.get);
 router.post('/preview', requireRole('owner', 'admin'), controller.createPreview);

@@ -53,10 +53,10 @@ describe("Landing hero", () => {
     expect(container.querySelector(".rev-screen__thinking")?.closest("[aria-hidden='true']")).not.toBeNull();
   });
 
-  it("links the hero CTAs to the waitlist and the sign-up page", () => {
+  it("links the hero CTAs to the 20-second store scanner and the free trial sign-up page", () => {
     render(<App />);
     const hero = screen.getByRole("region", { name: /know where/i });
-    expect(within(hero).getByRole("link", { name: new RegExp(CTA.primary.label) })).toHaveAttribute("href", "/waitlist");
+    expect(within(hero).getByRole("link", { name: new RegExp(CTA.primary.label) })).toHaveAttribute("href", "#live-scan");
     expect(within(hero).getByRole("link", { name: CTA.secondary.label })).toHaveAttribute("href", SIGN_UP_URL);
   });
 

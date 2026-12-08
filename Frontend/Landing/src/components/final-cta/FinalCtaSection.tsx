@@ -2,19 +2,19 @@ import { useRef, type CSSProperties } from "react";
 import { ArrowUpRight, Check } from "lucide-react";
 import { FINAL_CTA } from "@/content";
 import { useLandingConfig } from "@/config";
+import { handleSectionLinkClick } from "@/anchorScroll";
 import { useReveal } from "@/useReveal";
 
 /**
  * Final CTA: a full-width, compact band on plain white (no card, no glow).
  * The closing headline, the free-trial CTA (real sign-up page) and
- * the Founding Merchants apply link (opens the homepage waitlist), then the
- * trial terms. Reuses the hero's pill CTA (.fm-cta) and the reveal classes.
+ * the direct storefront scanner jump link, then the trial terms.
  */
 
 const vars = (v: Record<string, string | number>) => v as CSSProperties;
 
 export function FinalCtaSection({ id }: { id?: string }) {
-  const { signUpHref, joinHref, onJoin } = useLandingConfig();
+  const { signUpHref } = useLandingConfig();
   const wrap = useRef<HTMLDivElement>(null);
   useReveal(wrap);
 
@@ -42,7 +42,7 @@ export function FinalCtaSection({ id }: { id?: string }) {
               <ArrowUpRight size={15} className="fm-cta__a2" />
             </span>
           </a>
-          <a href={joinHref} onClick={onJoin} className="fc-secondary">
+          <a href="#live-scan" onClick={handleSectionLinkClick("#live-scan")} className="fc-secondary">
             {FINAL_CTA.secondary}
           </a>
         </div>

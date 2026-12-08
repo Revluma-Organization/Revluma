@@ -270,6 +270,12 @@ async function recordLiveScopes(db, store, grantedScopes, checkedAt) {
   }
 }
 
+const FAST_PASS_AUTHORIZED_RESOURCE_IDS = Object.freeze([
+  'shop.policies',
+  'discount-nodes',
+  'themes',
+]);
+
 async function syncAuthorizedResources(store, deps = {}) {
   const { authorizedResourceIds } = require('./authorizedResourceCatalog');
   const { domainAccess } = require('./permissionRegistry');
@@ -289,8 +295,12 @@ async function syncAuthorizedResources(store, deps = {}) {
     });
   } catch { ledgerRows = []; } // unreadable ledger: attempt everything rather than skip
   const rowByDomain = new Map(ledgerRows.map(row => [row.domain, row]));
+  const allIds = authorizedResourceIds();
+  const targetIds = Array.isArray(deps.resourceIds)
+    ? allIds.filter(id => deps.resourceIds.includes(id))
+    : allIds;
   const results = [];
-  for (const resourceId of authorizedResourceIds()) {
+  const syncOne = async (resourceId) => {
     const access = domainAccess(resourceId, grantedScopes);
     if (access.state !== 'granted') {
       // Recorded, never silently skipped: the ledger and data health must say
@@ -300,12 +310,12 @@ async function syncAuthorizedResources(store, deps = {}) {
         kind: access.state, missingScopes: access.missing_scopes, reason: access.reason,
       }, db);
       results.push({ resource_id: resourceId, status: access.state, missing_scopes: access.missing_scopes, capability: access.capability });
-      continue;
+      return;
     }
     const retry = domainRetryDue(rowByDomain.get(resourceId), now);
     if (!retry.due) {
       results.push({ resource_id: resourceId, status: 'backoff', next_attempt_at: retry.nextAt.toISOString() });
-      continue;
+      return;
     }
     try {
       const result = await syncAuthorizedResource(store.id, store.organization_id, resourceId, { ...deps, grantedScopes });
@@ -327,6 +337,19 @@ async function syncAuthorizedResources(store, deps = {}) {
         } catch { /* escalation bookkeeping only */ }
       }
     }
+  };
+  const concurrency = Math.max(1, Math.min(4, Number(deps.concurrency) || 1));
+  if (concurrency <= 1) {
+    for (const resourceId of targetIds) await syncOne(resourceId);
+  } else {
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(concurrency, targetIds.length) }, async () => {
+      while (cursor < targetIds.length) {
+        const next = targetIds[cursor++];
+        if (next) await syncOne(next);
+      }
+    });
+    await Promise.all(workers);
   }
   const count = status => results.filter(row => row.status === status).length;
   return {
@@ -339,4 +362,4 @@ async function syncAuthorizedResources(store, deps = {}) {
   };
 }
 
-module.exports = { getAuthorizedResourcePage, syncAuthorizedResource, syncAuthorizedResources, domainRetryDue, DOMAIN_BACKOFF_BASE_MS, requiredScopes, scopeSatisfied, validateNestedConnections, completeNestedConnections, streamAll, fetchAll, sourceId };
+module.exports = { getAuthorizedResourcePage, syncAuthorizedResource, syncAuthorizedResources, FAST_PASS_AUTHORIZED_RESOURCE_IDS, domainRetryDue, DOMAIN_BACKOFF_BASE_MS, requiredScopes, scopeSatisfied, validateNestedConnections, completeNestedConnections, streamAll, fetchAll, sourceId };

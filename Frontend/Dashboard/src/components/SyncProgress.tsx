@@ -182,6 +182,15 @@ export function SyncProgressCard({
 
   return (
     <div className={cn("w-full min-w-0", className)}>
+      {inFlight && !previouslySynced && (
+        <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-medium text-sky-800 dark:text-sky-200">
+          <span>
+            {requiredDomains.every((d) => d.status === "ok" || d.status === "synced" || d.status === "completed")
+              ? "Phase 2: Workspace unlocked · syncing extended telemetry in background"
+              : "Phase 1: Fast-pass core sync (orders, products, policies, discounts)"}
+          </span>
+        </div>
+      )}
       {/* Status line + honest progress bar */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">

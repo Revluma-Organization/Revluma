@@ -205,11 +205,12 @@ describe("Task 219 finding, activity and readiness governance", () => {
     expect(drawer.getByText("$650.00")).toBeInTheDocument();
     expect(drawer.getByText(/equal length utc windows · UTC/)).toBeInTheDocument();
   });
-  it("recommendation is read-only and merchant executable", () => {
+  it("recommendation stays behind explicit preview before any apply action", () => {
     priority(ccPriorityFixture());
-    expect(screen.queryByText(/merchant action, not executed by Revluma/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Preview first\. Approve 1-click fixes with instant rollback\./)).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Inspect" })[0]);
-    expect(screen.getByText(/merchant action, not executed by Revluma/)).toBeInTheDocument();
+    expect(screen.getByText(/Preview first\. Approve 1-click fixes with instant rollback\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /preview 1-click fix/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /execute|apply|launch/i })).not.toBeInTheDocument();
   });
   it("finding limitations remain adjacent to the conclusion", () => {

@@ -13,6 +13,8 @@ router.get('/chart', authenticateToken, dashboardController.getChart);
 router.get('/activity', authenticateToken, dashboardController.getActivity);
 
 router.get('/cart-recovery', authenticateToken, dashboardController.getCartRecovery);
+router.post('/cart-recovery/:id/action', authenticateToken, dashboardController.triggerCartRecoveryAction);
+router.get('/watchdog', authenticateToken, dashboardController.getWatchdog);
 
 router.get('/operations', authenticateToken, require('../controller/operationalOverviewController').getOperationalOverview);
 

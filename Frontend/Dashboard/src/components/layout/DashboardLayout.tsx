@@ -23,6 +23,7 @@ const SECTION_TITLES: Record<string, string> = {
   "/dashboard/rev-intell": "Rev Intelligence",
   "/dashboard/settings": "Settings",
   "/dashboard/intelligence": "Intelligence",
+  "/dashboard/watchdog": "Watchdog & Fixes",
   "/dashboard/cart-recovery": "Cart Recovery",
   "/dashboard/campaigns": "Campaigns",
   "/dashboard/customers": "Customers",
