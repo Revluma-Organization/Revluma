@@ -1161,6 +1161,14 @@ exports.shopifyCallback = async (req, res, next) => {
     } catch {
       // Non-fatal: billing sync & scheduler still keep subscriptions updated.
     }
+    try {
+      const { reconcilePixelState } = require('../services/pixelConnectionService');
+      if (typeof reconcilePixelState === 'function') {
+        await reconcilePixelState(prisma, store).catch(() => null);
+      }
+    } catch {
+      // Non-fatal: pixel state is reconciled best-effort on reconnect.
+    }
 
     stage = 'sync_recovery';
     logStage('started', { store_id: store.id });
