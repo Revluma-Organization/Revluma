@@ -195,6 +195,9 @@ const upsertStore = async ({
       initial_sync_status: "queued",
       recovery_status: "recovering",
       sync_error_code: null,
+      sync_consecutive_failures: 0,
+      sync_next_attempt_at: null,
+      sync_last_failure_class: null,
       updated_at: new Date(),
     },
 

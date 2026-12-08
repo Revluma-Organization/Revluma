@@ -12,7 +12,7 @@
 // metadata, touch targets >= 44px, visible focus rings, aria labels, and a
 // skeleton (never a blank page) while the first response is in flight.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { useSyncProgress } from "@/hooks/useSyncProgress";
@@ -28,6 +28,8 @@ interface SyncProgressCardProps {
   enabled?: boolean;
   /** Provided when a permanent failure requires the existing reconnect flow. */
   onReconnect?: () => void;
+  /** Invoked when a polled sync transitions from running/queued to a terminal state. */
+  onSyncSettled?: () => void;
   className?: string;
   /** The store already completed a sync; a running job is a background refresh. */
   previouslySynced?: boolean;
@@ -96,12 +98,26 @@ export function SyncProgressCard({
   storeId,
   enabled = true,
   onReconnect,
+  onSyncSettled,
   className,
   previouslySynced = false,
 }: SyncProgressCardProps) {
   const { progress, loading, error, refetch } = useSyncProgress(storeId, { enabled });
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const prevJobStatusRef = useRef<SyncProgressModel["job"]["status"] | null>(null);
+  const onSyncSettledRef = useRef(onSyncSettled);
+  onSyncSettledRef.current = onSyncSettled;
+
+  const currentJobStatus = progress?.job.status ?? null;
+  useEffect(() => {
+    if (!currentJobStatus) return;
+    const prev = prevJobStatusRef.current;
+    prevJobStatusRef.current = currentJobStatus;
+    if ((prev === "running" || prev === "queued") && TERMINAL_JOB_STATUSES.has(currentJobStatus)) {
+      onSyncSettledRef.current?.();
+    }
+  }, [currentJobStatus]);
 
   const handleRetry = async () => {
     setSubmitting(true);

@@ -62,14 +62,14 @@ function responseStore(store, registrations, deliveries, syncRows, events, extra
   // resources Revluma does not collect. Those gaps stay disclosed through
   // data_health; they are not a sync failure and must not raise a failure
   // banner (unavailable data ≠ failed sync).
-  const coreComplete = dataHealth && dataHealth.core_state === 'complete' && !dataHealth.merchant_action;
+  const coreComplete = Boolean(dataHealth && dataHealth.core_state === 'complete' && !dataHealth.merchant_action);
   // Every scheduled sync rewrites initial_sync_status to "running". For a store
   // that has completed a sync before and whose core evidence is still current,
   // that is a background refresh, not setup: setup stays complete and the
   // refresh is reported separately, so the Integrations page never falls back
   // into a setup/polling state every time Revluma refreshes the store.
   const syncRefreshing = recordedSync === 'in_progress' && Boolean(store.last_synced_at)
-    && dataHealth?.core_state === 'complete';
+    && coreComplete;
   const syncStatus = syncRefreshing ? 'complete'
     : recordedSync === 'partial' && coreComplete ? 'complete_with_limitations' : recordedSync;
   // Revluma retries failed core resources itself. While that recovery is
