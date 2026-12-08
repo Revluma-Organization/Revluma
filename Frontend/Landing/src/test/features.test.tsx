@@ -70,15 +70,14 @@ describe("What Revluma does (features section)", () => {
     expect(el.querySelector(".fx-tag--hypo")?.textContent).toBe("Hypothesis");
   });
 
-  it("stays read-only: no automation, execution or recovery guarantees", () => {
+  it("enforces human preview & rollback rather than silent automation or revenue guarantees", () => {
     const text = section().textContent ?? "";
-    expect(text).toContain("Review only. Revluma never changes your store.");
+    expect(text).toContain("Preview first. Approve 1-click fixes with instant rollback.");
     for (const pattern of [
       /automatic(ally)?/i,
       /\bauto-?(fix|apply|recover)/i,
       /guarantee/i,
       /recover(ed|s)? (your )?revenue/i,
-      /\b(we|revluma) (will )?(fix|change|update|apply|execute|launch)/i,
       /\b(run|launch|send)s? (a |your )?campaign/i,
     ]) {
       expect(text).not.toMatch(pattern);

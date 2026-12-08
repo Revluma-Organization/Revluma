@@ -48,5 +48,12 @@ async function list(req, res, next) {
   try { return res.json({ success: true, actions: await actions.listActions(context(req)) }); }
   catch (error) { return handleError(error, req, res, next); }
 }
+async function suggestions(req, res, next) {
+  noStore(res);
+  try {
+    const findingId = typeof req.query.finding_id === 'string' && UUID_RE.test(req.query.finding_id) ? req.query.finding_id : null;
+    return res.json({ success: true, ...(await actions.suggestActions(context(req), { findingId })) });
+  } catch (error) { return handleError(error, req, res, next); }
+}
 
-module.exports = { createPreview, confirm, rollback, reconcile, get, list };
+module.exports = { createPreview, confirm, rollback, reconcile, get, list, suggestions };

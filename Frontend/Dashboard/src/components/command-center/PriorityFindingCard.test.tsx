@@ -116,7 +116,7 @@ describe("PriorityFindingCard: minimal card with full-details drawer", () => {
     expect(
       drawer.getByText("Compare order count and average order value for both periods."),
     ).toBeInTheDocument();
-    expect(drawer.getByText(/merchant action, not executed by Revluma/)).toBeInTheDocument();
+    expect(drawer.getByText(/Preview first\. Approve 1-click fixes with instant rollback\./)).toBeInTheDocument();
     expect(drawer.getByRole("heading", { name: "Why this is the priority" })).toBeInTheDocument();
     expect(drawer.getByRole("heading", { name: "Confidence" })).toBeInTheDocument();
     expect(drawer.getByRole("heading", { name: "Limits of this conclusion" })).toBeInTheDocument();

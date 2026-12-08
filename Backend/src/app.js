@@ -31,6 +31,7 @@ const commerceActionRoutes = require('./route/commerceActionRoute');
 const merchantCapabilityRoutes = require('./route/merchantCapabilityRoute');
 const activityRoutes = require('./route/activityRoute');
 const pixelRoutes = require('./route/pixelRoute');
+const publicScanRoutes = require('./route/publicScanRoute');
 const funnelRoutes = require('./route/funnelRoute');
 const { serverErrorRecorder } = require('./services/merchantActivity');
 const { prisma } = require('./configs/database');
@@ -75,9 +76,10 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 
-// ── Web Pixel collection: credential-free CORS for every merchant domain, so it
-// is mounted before the credentialed allowlist below (see route/pixelRoute.js).
+// ── Web Pixel collection & zero-login public storefront scanner: credential-free
+// endpoints mounted before the credentialed allowlist.
 app.use('/api/v1/pixel', pixelRoutes);
+app.use('/api/v1/public', publicScanRoutes);
 
 // ── CORS — explicit allowlist of origins Revluma controls (utils/corsOrigins).
 // Any listed origin can read credentialed responses, so nothing claimable by a

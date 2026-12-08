@@ -10,16 +10,29 @@ export const SIGN_IN_URL = "/auth/login";
 export const SIGN_UP_URL = "/auth/signup";
 
 export const NAV_LINKS = [
+  { label: "Free Scan", href: "#live-scan" },
   { label: "Platform", href: "#platform" },
   { label: "How It Works", href: "#how-it-works" },
   { label: "FAQ", href: "#faq" },
 ] as const;
 
 export const CTA = {
-  // The Founding Merchants application (Frontend/waitlist.html, served at /waitlist).
-  primary: { label: "Get Early Access", href: "/waitlist" },
-  primaryShort: { label: "Get Early Access", href: "/waitlist" },
-  secondary: { label: "Sign Up", href: SIGN_UP_URL },
+  primary: { label: "Scan Your Store Free", href: "#live-scan" },
+  primaryShort: { label: "Start Free Trial", href: SIGN_UP_URL },
+  secondary: { label: "Start Free Trial", href: SIGN_UP_URL },
+  waitlist: { label: "Founding Merchants", href: "/waitlist" },
+} as const;
+
+export const SCANNER = {
+  eyebrow: "20-Second Storefront Leak Scanner",
+  headline: {
+    lead: "Test your storefront before",
+    accent: "you connect a single token.",
+  },
+  description:
+    "Enter any public Shopify domain. We audit homepage speed, zero-price glitch variants, dead product links, leftover app scripts, and checkout trust policies right now.",
+  cta: "Scan Store Free",
+  sampleButton: "Run sample store audit",
 } as const;
 
 export const HERO = {
@@ -75,8 +88,8 @@ export const FEATURES = {
       id: "advise",
       step: "Advise & Monitor",
       title: "Turn business insights into measurable next steps.",
-      body: "Revluma recommends practical actions based on its findings, explains why they matter, and helps merchants monitor relevant signals to understand whether things are improving.",
-      note: "Review only. Revluma never changes your store.",
+      body: "Revluma recommends verified actions based on its findings, previews every change before publish, and monitors store signals to verify whether things improve.",
+      note: "Preview first. Approve 1-click fixes with instant rollback.",
     },
   ],
 } as const;
@@ -325,7 +338,7 @@ export const FAQ = {
       id: "changes",
       q: "Does Revluma make changes to my store?",
       a: [
-        "No. Revluma analyzes your data and recommends next steps, but it doesn't edit products, prices, discounts or orders, and it doesn't contact your customers. Every change is your decision, made in Shopify.",
+        "Only when you explicitly approve a preview. Revluma reads your store first, shows an exact before-and-after diff with drift checks, lets you apply safe 1-click fixes (such as broken-link redirects, product copy upgrades, or pausing leaking discount codes), and stores an instant rollback snapshot for every change.",
       ],
     },
     {
@@ -491,10 +504,10 @@ export const REVIEWS = {
 // without payment details); the secondary opens the Founding Merchants
 // waitlist like the other "apply" CTAs.
 export const FINAL_CTA = {
-  headline: { lead: "Stop guessing.", accent: "Start understanding your store." },
-  description: "Connect your Shopify store and let Rev show you where revenue may be slipping, why, and what deserves your attention first.",
+  headline: { lead: "Stop guessing.", accent: "Start fixing store leaks." },
+  description: "Run your free storefront scan or connect your Shopify store in seconds. Verify every finding in your data, preview 1-click fixes, and roll back anytime.",
   primary: "Start free trial",
-  secondary: "Get early access",
+  secondary: "Run free 20s scan",
   notes: ["7-day free trial", "No credit card required"],
 } as const;
 

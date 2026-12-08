@@ -1,5 +1,6 @@
 import { Hero } from "./components/Hero";
 import { Navbar } from "./components/Navbar";
+import { StorefrontScannerSection } from "./components/scanner/StorefrontScannerSection";
 import { FeaturesSection } from "./components/features/FeaturesSection";
 import { HowItWorksSection } from "./components/how-it-works/HowItWorksSection";
 import { MeetRevSection } from "./components/meet-rev/MeetRevSection";
@@ -22,6 +23,7 @@ export default function App() {
       <Navbar />
       <main id="main">
         <Hero />
+        <StorefrontScannerSection id="live-scan" />
         <FeaturesSection id="platform" />
         <HowItWorksSection id="how-it-works" />
         <MeetRevSection id="meet-rev" />

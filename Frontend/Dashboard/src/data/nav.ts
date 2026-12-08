@@ -1,6 +1,6 @@
 import {
   LayoutGrid, Sparkles, ShoppingCart, Mail, Users,
-  BarChart3, Plug, Layers, FileText, TrendingUp, type LucideIcon,
+  BarChart3, Plug, Layers, FileText, TrendingUp, Radio, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -45,6 +45,12 @@ export const NAV: NavItem[] = [
     keywords: ["abandoned", "carts", "recovery", "sequences", "checkout"],
   },
   {
+    group: "Core", label: "Watchdog & Fixes", to: "/dashboard/watchdog", icon: Radio,
+    badge: { text: "Live", tone: "new" },
+    description: "Real-time pixel telemetry, margin shield, and action rollback receipts",
+    keywords: ["watchdog", "telemetry", "pixel", "fixes", "rollback", "ledger"],
+  },
+  {
     group: "Operations", label: "Campaigns", to: "/dashboard/campaigns", icon: Mail,
     
     description: "Email and SMS marketing campaigns",
@@ -79,6 +85,8 @@ const MVP_ROUTES = new Set([
   "/dashboard/brief",
   "/dashboard/performance",
   "/dashboard/rev-intell",
+  "/dashboard/watchdog",
+  "/dashboard/cart-recovery",
   "/dashboard/integrations",
 ]);
 
@@ -87,6 +95,8 @@ const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/brief": "What happened today, and what it means",
   "/dashboard/performance": "Revenue, orders and what is driving the change",
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",
+  "/dashboard/watchdog": "Real-time storefront watchdog and verified 1-click fix receipts",
+  "/dashboard/cart-recovery": "Live abandoned checkouts, recovery triggers, and checkout links",
   "/dashboard/integrations": "Manage Shopify connection and synchronization",
 };
 

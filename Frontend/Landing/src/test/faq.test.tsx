@@ -49,10 +49,11 @@ describe("FAQ", () => {
     expect(first).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("describes the current product: Shopify only, no store edits, facts separated from assumptions", () => {
+  it("describes the current product: Shopify only, human-confirmed changes with rollback, facts separated from assumptions", () => {
     const text = FAQ.items.map((i) => [...i.a, ...("data" in i ? i.data : []), ...("grades" in i ? i.grades.map((g) => g.body) : [])].join(" ")).join(" ");
     expect(text).toMatch(/Shopify stores only/);
-    expect(text).toMatch(/doesn't edit products, prices, discounts or orders/);
+    expect(text).toMatch(/Only when you explicitly approve a preview/);
+    expect(text).toMatch(/rollback snapshot/i);
     expect(text).toMatch(/never treated as zero/);
     // No roadmap promises or unverifiable claims.
     expect(text).not.toMatch(/\b(will soon|coming soon|roadmap|in the future|planned)\b/i);

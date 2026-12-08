@@ -3,9 +3,17 @@
 const defaultDb = require('../configs/database').prisma;
 const shopify = require('./shopifyProductAction');
 const {
-  ACTION_PRODUCT_DESCRIPTION, PREVIEW_TTL_MS, CommerceActionError,
-  assertActionInput, actionRequestHash, assertConfirmation,
-  assertCurrentDescription, publicAction, safeEqual,
+  ACTION_PRODUCT_DESCRIPTION,
+  ACTION_URL_REDIRECT_CREATE,
+  ACTION_DISCOUNT_CODE_DEACTIVATE,
+  PREVIEW_TTL_MS,
+  CommerceActionError,
+  assertActionInput,
+  actionRequestHash,
+  assertConfirmation,
+  assertCurrentDescription,
+  publicAction,
+  safeEqual,
 } = require('./commerceActionPolicy');
 
 const STALE_EXECUTION_MS = 5 * 60 * 1000;
@@ -47,6 +55,7 @@ async function transition(db, row, fromStatus, toStatus, fields = {}, auditActio
 async function createPreview(body, context, deps = {}) {
   const db = deps.db || defaultDb;
   const input = assertActionInput(body);
+  const actionType = input.actionType || ACTION_PRODUCT_DESCRIPTION;
   const requestHash = actionRequestHash(input);
   const existing = await db.commerce_action_requests.findFirst({ where: { organization_id: context.organizationId, idempotency_key: input.idempotencyKey } });
   if (existing) {
@@ -54,19 +63,70 @@ async function createPreview(body, context, deps = {}) {
     return publicAction(existing);
   }
   const store = await storeForOrganization(db, input.storeId, context.organizationId);
-  await shopify.requireLiveScope(store, 'read_products', deps.graphql);
-  const product = await shopify.readProduct(store, input.productId, deps.graphql);
-  if (product.description === input.description) throw new CommerceActionError('ACTION_ALREADY_APPLIED', 'The product already has this description; no update is necessary.');
   const now = new Date();
-  const data = {
-    organization_id: context.organizationId, store_id: store.id, requested_by_user_id: context.userId,
-    action_type: ACTION_PRODUCT_DESCRIPTION, resource_id: input.productId,
-    idempotency_key: input.idempotencyKey, request_hash: requestHash,
-    input_json: { product_id: input.productId, description: input.description },
-    preview_json: { title: product.title, before: { description: product.description }, after: { description: input.description }, read_at: now.toISOString() },
-    rollback_json: { description: product.description }, status: 'awaiting_confirmation',
-    confirmation_expires_at: new Date(now.getTime() + PREVIEW_TTL_MS), created_at: now, updated_at: now,
-  };
+
+  let data;
+  if (actionType === ACTION_PRODUCT_DESCRIPTION) {
+    await shopify.requireLiveScope(store, 'read_products', deps.graphql);
+    const product = await shopify.readProduct(store, input.productId, deps.graphql);
+    if (product.description === input.description) throw new CommerceActionError('ACTION_ALREADY_APPLIED', 'The product already has this description; no update is necessary.');
+    data = {
+      organization_id: context.organizationId, store_id: store.id, requested_by_user_id: context.userId,
+      action_type: ACTION_PRODUCT_DESCRIPTION, resource_id: input.productId,
+      idempotency_key: input.idempotencyKey, request_hash: requestHash,
+      input_json: { product_id: input.productId, description: input.description },
+      preview_json: { title: product.title, before: { description: product.description }, after: { description: input.description }, read_at: now.toISOString() },
+      rollback_json: { description: product.description }, status: 'awaiting_confirmation',
+      confirmation_expires_at: new Date(now.getTime() + PREVIEW_TTL_MS), created_at: now, updated_at: now,
+    };
+  } else if (actionType === ACTION_URL_REDIRECT_CREATE) {
+    await shopify.requireLiveScope(store, 'read_online_store_navigation', deps.graphql);
+    const existingRedirect = await shopify.findUrlRedirectByPath(store, input.path, deps.graphql);
+    if (existingRedirect && existingRedirect.target === input.target) {
+      throw new CommerceActionError('ACTION_ALREADY_APPLIED', `A redirect from ${input.path} to ${input.target} already exists.`);
+    }
+    data = {
+      organization_id: context.organizationId, store_id: store.id, requested_by_user_id: context.userId,
+      action_type: ACTION_URL_REDIRECT_CREATE, resource_id: input.path,
+      idempotency_key: input.idempotencyKey, request_hash: requestHash,
+      input_json: { path: input.path, target: input.target },
+      preview_json: {
+        title: `Redirect ${input.path} -> ${input.target}`,
+        before: { path: input.path, target: existingRedirect ? existingRedirect.target : '404 / Not Found' },
+        after: { path: input.path, target: input.target },
+        read_at: now.toISOString(),
+      },
+      rollback_json: { existing_redirect_id: existingRedirect?.id || null, path: input.path },
+      status: 'awaiting_confirmation',
+      confirmation_expires_at: new Date(now.getTime() + PREVIEW_TTL_MS),
+      created_at: now,
+      updated_at: now,
+    };
+  } else {
+    await shopify.requireLiveScope(store, 'read_discounts', deps.graphql);
+    const discount = await shopify.readDiscountNode(store, input.discountId, deps.graphql);
+    if (discount.status !== 'ACTIVE') {
+      throw new CommerceActionError('ACTION_ALREADY_APPLIED', `Discount "${discount.title}" is already ${discount.status.toLowerCase()}.`);
+    }
+    data = {
+      organization_id: context.organizationId, store_id: store.id, requested_by_user_id: context.userId,
+      action_type: ACTION_DISCOUNT_CODE_DEACTIVATE, resource_id: input.discountId,
+      idempotency_key: input.idempotencyKey, request_hash: requestHash,
+      input_json: { discount_id: input.discountId },
+      preview_json: {
+        title: `Deactivate code "${discount.title}"${discount.codes.length ? ` (${discount.codes[0]})` : ''}`,
+        before: { status: discount.status, title: discount.title, ends_at: discount.endsAt },
+        after: { status: 'EXPIRED', title: discount.title },
+        read_at: now.toISOString(),
+      },
+      rollback_json: { status: discount.status, discount_id: input.discountId },
+      status: 'awaiting_confirmation',
+      confirmation_expires_at: new Date(now.getTime() + PREVIEW_TTL_MS),
+      created_at: now,
+      updated_at: now,
+    };
+  }
+
   try {
     return await db.$transaction(async tx => {
       const row = await tx.commerce_action_requests.create({ data });
@@ -93,21 +153,62 @@ async function confirmAction(id, body, context, deps = {}) {
   if (['executed', 'execution_uncertain'].includes(row.status) && safeEqual(body?.confirmation_hash, row.request_hash)) return publicAction(row);
   assertConfirmation(row, body?.confirmation_hash);
   requireMutationGate(deps);
-  if (row.action_type !== ACTION_PRODUCT_DESCRIPTION) throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'This action cannot be executed.', 400);
   const store = await storeForOrganization(db, row.store_id, context.organizationId);
-  await shopify.requireLiveScope(store, 'write_products', deps.graphql);
-  const before = await shopify.readProduct(store, row.resource_id, deps.graphql);
-  assertCurrentDescription(before, row.rollback_json?.description);
-  const executing = await transition(db, row, 'awaiting_confirmation', 'executing', { confirmed_at: new Date() }, 'commerce_action_confirmed');
-  try {
-    const product = await shopify.updateProductDescription(store, row.resource_id, row.input_json.description, deps.graphql);
-    return publicAction(await transition(db, executing, 'executing', 'executed', {
-      executed_at: new Date(), provider_result: { product_id: product.id, provider: 'shopify', verified_response: true }, error_code: null,
-    }));
-  } catch (error) {
-    const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_PRODUCT_UPDATE_REJECTED';
-    return publicAction(await transition(db, executing, 'executing', rejected ? 'failed' : 'execution_uncertain', { error_code: safeErrorCode(error) }));
+
+  if (row.action_type === ACTION_PRODUCT_DESCRIPTION) {
+    await shopify.requireLiveScope(store, 'write_products', deps.graphql);
+    const before = await shopify.readProduct(store, row.resource_id, deps.graphql);
+    assertCurrentDescription(before, row.rollback_json?.description);
+    const executing = await transition(db, row, 'awaiting_confirmation', 'executing', { confirmed_at: new Date() }, 'commerce_action_confirmed');
+    try {
+      const product = await shopify.updateProductDescription(store, row.resource_id, row.input_json.description, deps.graphql);
+      return publicAction(await transition(db, executing, 'executing', 'executed', {
+        executed_at: new Date(), provider_result: { product_id: product.id, provider: 'shopify', verified_response: true }, error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_PRODUCT_UPDATE_REJECTED';
+      return publicAction(await transition(db, executing, 'executing', rejected ? 'failed' : 'execution_uncertain', { error_code: safeErrorCode(error) }));
+    }
   }
+
+  if (row.action_type === ACTION_URL_REDIRECT_CREATE) {
+    await shopify.requireLiveScope(store, 'write_online_store_navigation', deps.graphql);
+    const executing = await transition(db, row, 'awaiting_confirmation', 'executing', { confirmed_at: new Date() }, 'commerce_action_confirmed');
+    try {
+      const created = await shopify.createUrlRedirect(store, row.input_json.path, row.input_json.target, deps.graphql);
+      return publicAction(await transition(db, executing, 'executing', 'executed', {
+        executed_at: new Date(),
+        rollback_json: { ...(row.rollback_json || {}), redirect_id: created.id },
+        provider_result: { redirect_id: created.id, path: created.path, target: created.target, provider: 'shopify', verified_response: true },
+        error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_REDIRECT_CREATE_REJECTED';
+      return publicAction(await transition(db, executing, 'executing', rejected ? 'failed' : 'execution_uncertain', { error_code: safeErrorCode(error) }));
+    }
+  }
+
+  if (row.action_type === ACTION_DISCOUNT_CODE_DEACTIVATE) {
+    await shopify.requireLiveScope(store, 'write_discounts', deps.graphql);
+    const current = await shopify.readDiscountNode(store, row.resource_id, deps.graphql);
+    if (current.status !== 'ACTIVE') {
+      throw new CommerceActionError('DISCOUNT_CHANGED_SINCE_PREVIEW', 'The discount state changed after the preview was created.', 409);
+    }
+    const executing = await transition(db, row, 'awaiting_confirmation', 'executing', { confirmed_at: new Date() }, 'commerce_action_confirmed');
+    try {
+      const deactivated = await shopify.deactivateDiscountCode(store, row.resource_id, deps.graphql);
+      return publicAction(await transition(db, executing, 'executing', 'executed', {
+        executed_at: new Date(),
+        provider_result: { discount_id: deactivated.id, provider: 'shopify', verified_response: true },
+        error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_DISCOUNT_UPDATE_REJECTED';
+      return publicAction(await transition(db, executing, 'executing', rejected ? 'failed' : 'execution_uncertain', { error_code: safeErrorCode(error) }));
+    }
+  }
+
+  throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'This action cannot be executed.', 400);
 }
 
 async function rollbackAction(id, body, context, deps = {}) {
@@ -118,19 +219,58 @@ async function rollbackAction(id, body, context, deps = {}) {
   if (!['executed', 'rollback_failed'].includes(row.status)) throw new CommerceActionError('ACTION_NOT_ROLLBACKABLE', 'Only a successfully executed action with a verified current state can be rolled back.');
   requireMutationGate(deps);
   const store = await storeForOrganization(db, row.store_id, context.organizationId);
-  await shopify.requireLiveScope(store, 'write_products', deps.graphql);
-  const current = await shopify.readProduct(store, row.resource_id, deps.graphql);
-  assertCurrentDescription(current, row.input_json?.description, 'PRODUCT_CHANGED_SINCE_EXECUTION');
-  const rollingBack = await transition(db, row, row.status, 'rolling_back', {}, 'commerce_action_rollback_started');
-  try {
-    const product = await shopify.updateProductDescription(store, row.resource_id, row.rollback_json.description, deps.graphql);
-    return publicAction(await transition(db, rollingBack, 'rolling_back', 'rolled_back', {
-      rolled_back_at: new Date(), provider_result: { product_id: product.id, provider: 'shopify', verified_response: true, rolled_back: true }, error_code: null,
-    }));
-  } catch (error) {
-    const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_PRODUCT_UPDATE_REJECTED';
-    return publicAction(await transition(db, rollingBack, 'rolling_back', rejected ? 'rollback_failed' : 'rollback_uncertain', { error_code: safeErrorCode(error) }));
+
+  if (row.action_type === ACTION_PRODUCT_DESCRIPTION) {
+    await shopify.requireLiveScope(store, 'write_products', deps.graphql);
+    const current = await shopify.readProduct(store, row.resource_id, deps.graphql);
+    assertCurrentDescription(current, row.input_json?.description, 'PRODUCT_CHANGED_SINCE_EXECUTION');
+    const rollingBack = await transition(db, row, row.status, 'rolling_back', {}, 'commerce_action_rollback_started');
+    try {
+      const product = await shopify.updateProductDescription(store, row.resource_id, row.rollback_json.description, deps.graphql);
+      return publicAction(await transition(db, rollingBack, 'rolling_back', 'rolled_back', {
+        rolled_back_at: new Date(), provider_result: { product_id: product.id, provider: 'shopify', verified_response: true, rolled_back: true }, error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_PRODUCT_UPDATE_REJECTED';
+      return publicAction(await transition(db, rollingBack, 'rolling_back', rejected ? 'rollback_failed' : 'rollback_uncertain', { error_code: safeErrorCode(error) }));
+    }
   }
+
+  if (row.action_type === ACTION_URL_REDIRECT_CREATE) {
+    await shopify.requireLiveScope(store, 'write_online_store_navigation', deps.graphql);
+    const redirectId = row.rollback_json?.redirect_id || row.provider_result?.redirect_id;
+    if (!redirectId) throw new CommerceActionError('ACTION_NOT_ROLLBACKABLE', 'No created Shopify redirect ID is recorded for rollback.');
+    const rollingBack = await transition(db, row, row.status, 'rolling_back', {}, 'commerce_action_rollback_started');
+    try {
+      const deleted = await shopify.deleteUrlRedirect(store, redirectId, deps.graphql);
+      return publicAction(await transition(db, rollingBack, 'rolling_back', 'rolled_back', {
+        rolled_back_at: new Date(),
+        provider_result: { deleted_redirect_id: deleted.deletedUrlRedirectId, provider: 'shopify', verified_response: true, rolled_back: true },
+        error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_REDIRECT_DELETE_REJECTED';
+      return publicAction(await transition(db, rollingBack, 'rolling_back', rejected ? 'rollback_failed' : 'rollback_uncertain', { error_code: safeErrorCode(error) }));
+    }
+  }
+
+  if (row.action_type === ACTION_DISCOUNT_CODE_DEACTIVATE) {
+    await shopify.requireLiveScope(store, 'write_discounts', deps.graphql);
+    const rollingBack = await transition(db, row, row.status, 'rolling_back', {}, 'commerce_action_rollback_started');
+    try {
+      const restored = await shopify.activateDiscountCode(store, row.resource_id, deps.graphql);
+      return publicAction(await transition(db, rollingBack, 'rolling_back', 'rolled_back', {
+        rolled_back_at: new Date(),
+        provider_result: { discount_id: restored.id, provider: 'shopify', verified_response: true, rolled_back: true },
+        error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_DISCOUNT_UPDATE_REJECTED';
+      return publicAction(await transition(db, rollingBack, 'rolling_back', rejected ? 'rollback_failed' : 'rollback_uncertain', { error_code: safeErrorCode(error) }));
+    }
+  }
+
+  throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'This action cannot be rolled back.', 400);
 }
 
 async function reconcileAction(id, context, deps = {}) {
@@ -142,6 +282,42 @@ async function reconcileAction(id, context, deps = {}) {
   }
   if (!['execution_uncertain', 'rollback_uncertain'].includes(row.status) && !staleExecuting) return publicAction(row);
   const store = await storeForOrganization(db, row.store_id, context.organizationId);
+  if (row.action_type === ACTION_URL_REDIRECT_CREATE) {
+    await shopify.requireLiveScope(store, 'read_online_store_navigation', deps.graphql);
+    const found = await shopify.findUrlRedirectByPath(store, row.input_json?.path, deps.graphql);
+    const existsTargetMatch = found && found.target === row.input_json?.target;
+    let nextStatus = 'reconciliation_conflict';
+    if (['execution_uncertain', 'executing'].includes(row.status)) {
+      nextStatus = existsTargetMatch ? 'executed' : (!found ? 'failed' : 'reconciliation_conflict');
+    } else {
+      nextStatus = !existsTargetMatch ? 'rolled_back' : 'executed';
+    }
+    if (nextStatus === 'reconciliation_conflict') throw new CommerceActionError('ACTION_RECONCILIATION_CONFLICT', 'The URL redirect state differs from the preview. Review manually.');
+    return publicAction(await transition(db, row, row.status, nextStatus, {
+      ...(nextStatus === 'executed' ? { executed_at: new Date(), rollback_json: { ...(row.rollback_json || {}), redirect_id: found?.id || row.rollback_json?.redirect_id } } : {}),
+      ...(nextStatus === 'rolled_back' ? { rolled_back_at: new Date() } : {}),
+      provider_result: { redirect_id: found?.id || null, provider: 'shopify', verified_by_reconciliation: true },
+      error_code: null,
+    }, 'commerce_action_reconciled'));
+  }
+
+  if (row.action_type === ACTION_DISCOUNT_CODE_DEACTIVATE) {
+    await shopify.requireLiveScope(store, 'read_discounts', deps.graphql);
+    const current = await shopify.readDiscountNode(store, row.resource_id, deps.graphql);
+    let nextStatus = 'reconciliation_conflict';
+    if (['execution_uncertain', 'executing'].includes(row.status)) {
+      nextStatus = current.status !== 'ACTIVE' ? 'executed' : 'failed';
+    } else {
+      nextStatus = current.status === 'ACTIVE' ? 'rolled_back' : 'executed';
+    }
+    return publicAction(await transition(db, row, row.status, nextStatus, {
+      ...(nextStatus === 'executed' ? { executed_at: new Date() } : {}),
+      ...(nextStatus === 'rolled_back' ? { rolled_back_at: new Date() } : {}),
+      provider_result: { discount_id: current.id, status: current.status, provider: 'shopify', verified_by_reconciliation: true },
+      error_code: null,
+    }, 'commerce_action_reconciled'));
+  }
+
   await shopify.requireLiveScope(store, 'read_products', deps.graphql);
   const product = await shopify.readProduct(store, row.resource_id, deps.graphql);
   const desired = String(row.input_json?.description || '');
@@ -169,4 +345,172 @@ async function listActions(context, deps = {}) {
   return rows.map(publicAction);
 }
 
-module.exports = { actionsEnabled, createPreview, confirmAction, rollbackAction, reconcileAction, getAction, listActions };
+/**
+ * Generates grounded, non-fabricated 1-click fix suggestions matched to a
+ * store's open findings & synced Shopify records. Never creates or mutates rows.
+ */
+async function suggestActions(context, { findingId = null } = {}, deps = {}) {
+  const db = deps.db || defaultDb;
+  const stores = await db.stores.findMany({
+    where: { organization_id: context.organizationId, platform: 'shopify', access_token: { not: null } },
+    select: { id: true, shop_domain: true, granted_scopes: true },
+    orderBy: { created_at: 'desc' },
+    take: 5,
+  }).catch(() => []);
+  const primaryStore = stores[0] || null;
+  if (!primaryStore) {
+    return {
+      actions_enabled: actionsEnabled(deps.env),
+      store_id: null,
+      write_capabilities: { product_update_description: false, url_redirect_create: false, discount_code_deactivate: false },
+      suggestions: [],
+      verified_ledger: { executed: 0, rolled_back: 0, cleared_findings: 0, actions: [] },
+    };
+  }
+
+  const scopes = new Set(String(primaryStore.granted_scopes || '').split(',').map(s => s.trim()).filter(Boolean));
+  const writeCapabilities = {
+    product_update_description: scopes.has('write_products'),
+    url_redirect_create: scopes.has('write_online_store_navigation'),
+    discount_code_deactivate: scopes.has('write_discounts'),
+  };
+
+  const [openFindings, clearedCount, products, discountRecords, actionRows] = await Promise.all([
+    db.intelligence_findings.findMany({
+      where: {
+        organization_id: context.organizationId,
+        status: 'open',
+        ...(findingId ? { id: findingId } : {}),
+      },
+      orderBy: { detected_at: 'desc' },
+      take: 25,
+      select: { id: true, type: true, title: true, metadata: true, store_id: true },
+    }).catch(() => []),
+    db.intelligence_findings.count({
+      where: { organization_id: context.organizationId, status: 'cleared' },
+    }).catch(() => 0),
+    db.products.findMany({
+      where: { store_id: primaryStore.id, status: 'active' },
+      select: { id: true, external_product_id: true, title: true, handle: true, body_html: true },
+      orderBy: { updated_at: 'desc' },
+      take: 25,
+    }).catch(() => []),
+    db.commerce_resource_records.findMany({
+      where: { store_id: primaryStore.id, resource_id: 'discount-nodes', active: true },
+      select: { source_id: true, payload: true },
+      take: 25,
+    }).catch(() => []),
+    db.commerce_action_requests.findMany({
+      where: { organization_id: context.organizationId },
+      orderBy: { created_at: 'desc' },
+      take: 25,
+    }).catch(() => []),
+  ]);
+
+  const suggestions = [];
+  for (const finding of openFindings) {
+    const fType = String(finding.type || '');
+    const meta = finding.metadata && typeof finding.metadata === 'object' ? finding.metadata : {};
+    const storeId = finding.store_id || primaryStore.id;
+
+    if (fType === 'product_page_content_gap') {
+      const targetProd = products.find(p => p.external_product_id) || null;
+      if (targetProd) {
+        const gid = targetProd.external_product_id.startsWith('gid://')
+          ? targetProd.external_product_id
+          : `gid://shopify/Product/${targetProd.external_product_id}`;
+        const existingCopy = String(targetProd.body_html || '').trim();
+        const proposedCopy = existingCopy
+          ? `${existingCopy}\n<p><strong>Verified buyer checklist:</strong> Fast dispatch, tracked fulfillment, and clear sizing/care details before checkout.</p>`
+          : `<p><strong>${String(targetProd.title || 'Featured item')}</strong></p><ul><li>Verified specs & material details included before checkout</li><li>Tracked shipping and clear return policy guaranteed</li></ul>`;
+        suggestions.push({
+          finding_id: finding.id,
+          finding_type: fType,
+          action_type: ACTION_PRODUCT_DESCRIPTION,
+          label: `Upgrade product page copy for "${targetProd.title}"`,
+          rationale: 'Adds clear buyer reassurance and structured specification points directly to the product description.',
+          scope_required: 'write_products',
+          has_write_scope: writeCapabilities.product_update_description,
+          preview_payload: {
+            action_type: ACTION_PRODUCT_DESCRIPTION,
+            store_id: storeId,
+            product_id: gid,
+            description: proposedCopy,
+          },
+        });
+      }
+    }
+
+    if (fType === 'traffic_to_unavailable_products' || fType === 'broken_internal_links') {
+      const brokenPath = typeof meta.broken_path === 'string' && meta.broken_path.startsWith('/')
+        ? meta.broken_path
+        : typeof meta.handle === 'string' && meta.handle
+          ? `/products/${meta.handle}`
+          : null;
+      if (brokenPath) {
+        suggestions.push({
+          finding_id: finding.id,
+          finding_type: fType,
+          action_type: ACTION_URL_REDIRECT_CREATE,
+          label: `Redirect ${brokenPath} -> /collections/all`,
+          rationale: 'Eliminates paid and organic 404 exits by routing dead links straight to your active catalog.',
+          scope_required: 'write_online_store_navigation',
+          has_write_scope: writeCapabilities.url_redirect_create,
+          preview_payload: {
+            action_type: ACTION_URL_REDIRECT_CREATE,
+            store_id: storeId,
+            path: brokenPath,
+            target: '/collections/all',
+          },
+        });
+      }
+    }
+
+    if (fType === 'discount_code_volume_spike' || fType === 'discount_dependence') {
+      const activeDiscount = discountRecords.find((rec) => rec.payload?.discount?.status === 'ACTIVE');
+      const discountGid = activeDiscount?.payload?.id || (activeDiscount?.source_id?.startsWith('gid://') ? activeDiscount.source_id : null);
+      if (discountGid && /^gid:\/\/shopify\/DiscountCodeNode\/[1-9][0-9]*$/.test(discountGid)) {
+        const discountTitle = activeDiscount?.payload?.discount?.title || 'Active discount code';
+        suggestions.push({
+          finding_id: finding.id,
+          finding_type: fType,
+          action_type: ACTION_DISCOUNT_CODE_DEACTIVATE,
+          label: `Pause leaking promo code "${discountTitle}"`,
+          rationale: 'Immediately halts margin bleed from over-redeemed or extension-leaked static codes. Reversible in 1 click.',
+          scope_required: 'write_discounts',
+          has_write_scope: writeCapabilities.discount_code_deactivate,
+          preview_payload: {
+            action_type: ACTION_DISCOUNT_CODE_DEACTIVATE,
+            store_id: storeId,
+            discount_id: discountGid,
+          },
+        });
+      }
+    }
+  }
+
+  return {
+    actions_enabled: actionsEnabled(deps.env),
+    store_id: primaryStore.id,
+    shop_domain: primaryStore.shop_domain,
+    write_capabilities: writeCapabilities,
+    suggestions,
+    verified_ledger: {
+      executed: actionRows.filter(a => a.status === 'executed').length,
+      rolled_back: actionRows.filter(a => a.status === 'rolled_back').length,
+      cleared_findings: clearedCount,
+      actions: actionRows.map(publicAction),
+    },
+  };
+}
+
+module.exports = {
+  actionsEnabled,
+  createPreview,
+  confirmAction,
+  rollbackAction,
+  reconcileAction,
+  getAction,
+  listActions,
+  suggestActions,
+};

@@ -166,13 +166,13 @@ describe("Command Center — Premium Hybrid Redesign V1", () => {
     expect(within(prioritiesSection).getAllByText("High").length).toBeGreaterThan(0);
     expect(within(prioritiesSection).getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
     expect(
-      within(prioritiesSection).queryByText(/merchant action, not executed by Revluma/),
+      within(prioritiesSection).queryByText(/Preview first\. Approve 1-click fixes with instant rollback\./),
     ).not.toBeInTheDocument();
 
     fireEvent.click(within(prioritiesSection).getAllByRole("button", { name: "Inspect" })[0]);
     const drawer = within(screen.getByRole("dialog"));
     expect(
-      drawer.getByText(/merchant action, not executed by Revluma/),
+      drawer.getByText(/Preview first\. Approve 1-click fixes with instant rollback\./),
     ).toBeInTheDocument();
     fireEvent.click(drawer.getByRole("button", { name: "Close" }));
 

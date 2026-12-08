@@ -241,7 +241,16 @@ export default function Integrations() {
 
   // Shopify Modal State
   const [shopifyModalOpen, setShopifyModalOpen] = useState(false);
-  const [shopDomain, setShopDomain] = useState("");
+  const [shopDomain, setShopDomain] = useState(() => {
+    const paramShop = searchParams.get("shop") || "";
+    if (paramShop) return paramShop.trim().toLowerCase().replace(/\.myshopify\.com$/, "");
+    try {
+      const saved = window.sessionStorage.getItem("revluma_scanned_shop") || "";
+      return saved.trim().toLowerCase().replace(/\.myshopify\.com$/, "");
+    } catch {
+      return "";
+    }
+  });
   const organizationId = useAuthStore(state => state.user?.tenant_id || null);
   const storeRequestRef = useRef(0);
   const storeAbortRef = useRef<AbortController | null>(null);

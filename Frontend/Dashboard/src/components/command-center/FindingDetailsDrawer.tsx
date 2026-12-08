@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { SheetOverlay, SheetPortal, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { StateBadge } from "./StateBadge";
 import { FindingFeedback } from "./FindingFeedback";
+import { ActionStudioCard } from "./ActionStudioCard";
 import { cc, palette, roleColor } from "./tokens";
 import {
   categoryLabelFor,
@@ -319,7 +320,7 @@ export function FindingDetailsDrawer({
                       </p>
                     )}
                     <p className="pt-0.5 text-[11px] text-band-faint">
-                      Read-only merchant action, not executed by Revluma.
+                      Preview first. Approve 1-click fixes with instant rollback.
                     </p>
                   </div>
                 ) : finding.recommendation.prerequisites.length > 0 ? (
@@ -333,6 +334,7 @@ export function FindingDetailsDrawer({
                     Review this signal in Rev Intelligence with its underlying records.
                   </p>
                 )}
+                <ActionStudioCard finding={finding} />
               </div>
             </div>
           </div>

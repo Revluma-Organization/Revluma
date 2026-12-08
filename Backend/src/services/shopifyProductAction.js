@@ -8,6 +8,44 @@ const PRODUCT_QUERY = `query RevlumaActionProduct($id: ID!) { product(id: $id) {
 const UPDATE_MUTATION = `mutation RevlumaUpdateProductDescription($input: ProductInput!) {
   productUpdate(input: $input) { product { id title descriptionHtml } userErrors { field message } }
 }`;
+const REDIRECTS_LOOKUP_QUERY = `query RevlumaActionUrlRedirects($query: String!) {
+  urlRedirects(first: 10, query: $query) { nodes { id path target } }
+}`;
+const REDIRECT_CREATE_MUTATION = `mutation RevlumaCreateUrlRedirect($urlRedirect: UrlRedirectInput!) {
+  urlRedirectCreate(urlRedirect: $urlRedirect) {
+    urlRedirect { id path target }
+    userErrors { field message }
+  }
+}`;
+const REDIRECT_DELETE_MUTATION = `mutation RevlumaDeleteUrlRedirect($id: ID!) {
+  urlRedirectDelete(id: $id) {
+    deletedUrlRedirectId
+    userErrors { field message }
+  }
+}`;
+const DISCOUNT_NODE_QUERY = `query RevlumaActionDiscountNode($id: ID!) {
+  discountNode(id: $id) {
+    id
+    discount {
+      __typename
+      ... on DiscountCodeBasic { title status startsAt endsAt codes(first: 3) { nodes { code } } }
+      ... on DiscountCodeBxgy { title status startsAt endsAt codes(first: 3) { nodes { code } } }
+      ... on DiscountCodeFreeShipping { title status startsAt endsAt codes(first: 3) { nodes { code } } }
+    }
+  }
+}`;
+const DISCOUNT_DEACTIVATE_MUTATION = `mutation RevlumaDeactivateDiscountCode($id: ID!) {
+  discountCodeDeactivate(id: $id) {
+    codeDiscountNode { id }
+    userErrors { field message }
+  }
+}`;
+const DISCOUNT_ACTIVATE_MUTATION = `mutation RevlumaActivateDiscountCode($id: ID!) {
+  discountCodeActivate(id: $id) {
+    codeDiscountNode { id }
+    userErrors { field message }
+  }
+}`;
 const COLLECTIONS_QUERY = `query RevlumaCollections($first: Int!, $after: String) {
   collections(first: $first, after: $after) {
     pageInfo { hasNextPage endCursor }
@@ -28,7 +66,8 @@ async function liveScopes(store, graphql) {
 
 async function requireLiveScope(store, requiredScope, graphql) {
   const scopes = await liveScopes(store, graphql);
-  if (!scopes.includes(requiredScope)) {
+  const satisfied = scopes.includes(requiredScope) || (requiredScope.startsWith('read_') && scopes.includes(`write_${requiredScope.slice(5)}`));
+  if (!satisfied) {
     throw new CommerceActionError('REQUIRED_SCOPE_NOT_GRANTED', `The live Shopify installation does not grant ${requiredScope}. Reauthorization is required; no mutation was attempted.`, 403);
   }
   return scopes;
@@ -48,8 +87,6 @@ async function updateProductDescription(store, id, description, graphql) {
   try {
     data = await graph(store, UPDATE_MUTATION, { input: { id, descriptionHtml: description } }, graphql);
   } catch (cause) {
-    // A transport or top-level GraphQL failure is ambiguous: Shopify may have
-    // committed before the connection failed. Callers must reconcile, not retry.
     const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm the mutation outcome. Reconcile the product before any further action.', 502);
     error.causeCode = cause?.code || null;
     throw error;
@@ -63,6 +100,102 @@ async function updateProductDescription(store, id, description, graphql) {
     throw new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not return a product matching the intended update. Reconciliation is required.', 502);
   }
   return { id: product.id, title: String(product.title || ''), description: product.descriptionHtml };
+}
+
+async function findUrlRedirectByPath(store, path, graphql) {
+  const query = `path:${JSON.stringify(String(path))}`;
+  const data = await graph(store, REDIRECTS_LOOKUP_QUERY, { query }, graphql);
+  const nodes = data?.urlRedirects?.nodes;
+  if (!Array.isArray(nodes)) {
+    throw new CommerceActionError('REDIRECT_READ_INVALID', 'Shopify did not return URL redirects for collision checking.', 502);
+  }
+  return nodes.find(node => String(node?.path || '') === String(path)) || null;
+}
+
+async function createUrlRedirect(store, path, target, graphql) {
+  let data;
+  try {
+    data = await graph(store, REDIRECT_CREATE_MUTATION, { urlRedirect: { path, target } }, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm redirect creation. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.urlRedirectCreate;
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_REDIRECT_CREATE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected the URL redirect creation.', 422);
+  }
+  const redirect = payload?.urlRedirect;
+  if (!redirect?.id || redirect.path !== path || redirect.target !== target) {
+    throw new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm the created redirect details.', 502);
+  }
+  return redirect;
+}
+
+async function deleteUrlRedirect(store, redirectId, graphql) {
+  let data;
+  try {
+    data = await graph(store, REDIRECT_DELETE_MUTATION, { id: redirectId }, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm redirect deletion. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.urlRedirectDelete;
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_REDIRECT_DELETE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected redirect rollback.', 422);
+  }
+  return { deletedUrlRedirectId: payload?.deletedUrlRedirectId || redirectId };
+}
+
+async function readDiscountNode(store, id, graphql) {
+  const data = await graph(store, DISCOUNT_NODE_QUERY, { id }, graphql);
+  const node = data?.discountNode;
+  const discount = node?.discount;
+  if (!node?.id || !discount || !discount.status) {
+    throw new CommerceActionError('DISCOUNT_NOT_READABLE', 'Shopify did not return a readable code discount matching this ID.', 404);
+  }
+  return {
+    id: node.id,
+    typename: String(discount.__typename || 'DiscountCodeNode'),
+    title: String(discount.title || ''),
+    status: String(discount.status || ''),
+    startsAt: discount.startsAt || null,
+    endsAt: discount.endsAt || null,
+    codes: Array.isArray(discount.codes?.nodes) ? discount.codes.nodes.map(c => c.code).filter(Boolean) : [],
+  };
+}
+
+async function deactivateDiscountCode(store, id, graphql) {
+  let data;
+  try {
+    data = await graph(store, DISCOUNT_DEACTIVATE_MUTATION, { id }, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm discount deactivation. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.discountCodeDeactivate;
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_DISCOUNT_UPDATE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected discount deactivation.', 422);
+  }
+  return { id: payload?.codeDiscountNode?.id || id };
+}
+
+async function activateDiscountCode(store, id, graphql) {
+  let data;
+  try {
+    data = await graph(store, DISCOUNT_ACTIVATE_MUTATION, { id }, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm discount reactivation. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.discountCodeActivate;
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_DISCOUNT_UPDATE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected discount reactivation.', 422);
+  }
+  return { id: payload?.codeDiscountNode?.id || id };
 }
 
 function collectionNode(node) {
@@ -95,6 +228,26 @@ async function listCollections(store, { first = 50, after = null } = {}, graphql
 }
 
 module.exports = {
-  SCOPES_QUERY, PRODUCT_QUERY, UPDATE_MUTATION, COLLECTIONS_QUERY,
-  liveScopes, requireLiveScope, readProduct, updateProductDescription, listCollections, collectionNode,
+  SCOPES_QUERY,
+  PRODUCT_QUERY,
+  UPDATE_MUTATION,
+  REDIRECTS_LOOKUP_QUERY,
+  REDIRECT_CREATE_MUTATION,
+  REDIRECT_DELETE_MUTATION,
+  DISCOUNT_NODE_QUERY,
+  DISCOUNT_DEACTIVATE_MUTATION,
+  DISCOUNT_ACTIVATE_MUTATION,
+  COLLECTIONS_QUERY,
+  liveScopes,
+  requireLiveScope,
+  readProduct,
+  updateProductDescription,
+  findUrlRedirectByPath,
+  createUrlRedirect,
+  deleteUrlRedirect,
+  readDiscountNode,
+  deactivateDiscountCode,
+  activateDiscountCode,
+  listCollections,
+  collectionNode,
 };

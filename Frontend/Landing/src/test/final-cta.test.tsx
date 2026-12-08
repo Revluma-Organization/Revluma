@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import App from "@/App";
 import { FINAL_CTA } from "@/content";
 import { LandingConfigProvider, DEFAULT_CONFIG } from "@/config";
@@ -9,18 +9,16 @@ const homepage = readFileSync(resolve(__dirname, "../../../index.html"), "utf8")
 const name = `${FINAL_CTA.headline.lead}${FINAL_CTA.headline.accent}`;
 
 describe("Final CTA", () => {
-  it("closes the page with the free trial and the Founding Merchants apply link", () => {
-    const onJoin = vi.fn((e) => e.preventDefault());
+  it("closes the page with the free trial and direct 20-second store scanner CTA", () => {
     render(
-      <LandingConfigProvider value={{ ...DEFAULT_CONFIG, onJoin }}>
+      <LandingConfigProvider value={{ ...DEFAULT_CONFIG }}>
         <App />
       </LandingConfigProvider>,
     );
     const el = screen.getByRole("region", { name: new RegExp(FINAL_CTA.headline.lead) });
     expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe(name);
     expect(within(el).getByRole("link", { name: FINAL_CTA.primary })).toHaveAttribute("href", DEFAULT_CONFIG.signUpHref);
-    fireEvent.click(within(el).getByRole("link", { name: FINAL_CTA.secondary }));
-    expect(onJoin).toHaveBeenCalledTimes(1);
+    expect(within(el).getByRole("link", { name: FINAL_CTA.secondary })).toHaveAttribute("href", "#live-scan");
     for (const n of FINAL_CTA.notes) expect(within(el).getByText(n)).toBeInTheDocument();
   });
 

@@ -401,7 +401,15 @@
     }
   </script>
   <script src="/assets/js/domain-moved.js" defer></script>
-  <script>window.revlumaAuth && window.revlumaAuth.showInstallNotice(document.querySelector('.card'));</script>
+  <script>
+    window.revlumaAuth && window.revlumaAuth.showInstallNotice(document.querySelector('.card'));
+    try {
+      const scannedShop = new URLSearchParams(window.location.search).get('shop');
+      if (scannedShop && /^[a-z0-9.-]+$/i.test(scannedShop.trim())) {
+        sessionStorage.setItem('revluma_scanned_shop', scannedShop.trim().toLowerCase());
+      }
+    } catch {}
+  </script>
 </body>
 
 </html>

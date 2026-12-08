@@ -3,9 +3,17 @@
 const crypto = require('crypto');
 
 const ACTION_PRODUCT_DESCRIPTION = 'product_update_description';
+const ACTION_URL_REDIRECT_CREATE = 'url_redirect_create';
+const ACTION_DISCOUNT_CODE_DEACTIVATE = 'discount_code_deactivate';
+const SUPPORTED_ACTIONS = Object.freeze([
+  ACTION_PRODUCT_DESCRIPTION,
+  ACTION_URL_REDIRECT_CREATE,
+  ACTION_DISCOUNT_CODE_DEACTIVATE,
+]);
 const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PRODUCT_GID_RE = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
+const DISCOUNT_GID_RE = /^gid:\/\/shopify\/DiscountCodeNode\/[1-9][0-9]*$/;
 const KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 const MAX_DESCRIPTION_LENGTH = 100000;
 
@@ -18,24 +26,80 @@ class CommerceActionError extends Error {
   }
 }
 
-function assertActionInput(body) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new CommerceActionError('INVALID_ACTION_REQUEST', 'A JSON action request is required.', 400);
-  if (body.action_type !== ACTION_PRODUCT_DESCRIPTION) throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'Only product_update_description is supported.', 400);
-  if (!UUID_RE.test(String(body.store_id || ''))) throw new CommerceActionError('INVALID_STORE_ID', 'store_id must be a UUID.', 400);
-  if (!PRODUCT_GID_RE.test(String(body.product_id || ''))) throw new CommerceActionError('INVALID_PRODUCT_ID', 'product_id must be a Shopify Product GID.', 400);
-  if (typeof body.description !== 'string' || body.description.length > MAX_DESCRIPTION_LENGTH || body.description.includes('\u0000')) {
-    throw new CommerceActionError('INVALID_DESCRIPTION', `description must be text of at most ${MAX_DESCRIPTION_LENGTH} characters without null bytes.`, 400);
+function normalizePath(value, field, allowHttps = false) {
+  const raw = String(value || '').trim();
+  if (!raw || raw.length > 500 || /\s|\u0000/.test(raw)) {
+    throw new CommerceActionError('INVALID_REDIRECT_PATH', `${field} must be a non-empty path up to 500 characters.`, 400);
   }
-  if (!KEY_RE.test(String(body.idempotency_key || ''))) throw new CommerceActionError('INVALID_IDEMPOTENCY_KEY', 'idempotency_key must be 8–128 URL-safe characters.', 400);
-  return { storeId: body.store_id, productId: body.product_id, description: body.description, idempotencyKey: body.idempotency_key };
+  if (raw.startsWith('/')) return raw;
+  if (allowHttps && /^https:\/\/[^\s]+$/i.test(raw)) return raw;
+  throw new CommerceActionError('INVALID_REDIRECT_PATH', `${field} must start with /${allowHttps ? ' or https://' : ''}.`, 400);
+}
+
+function assertActionInput(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new CommerceActionError('INVALID_ACTION_REQUEST', 'A JSON action request is required.', 400);
+  }
+  if (!SUPPORTED_ACTIONS.includes(body.action_type)) {
+    throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'Unsupported commerce action type.', 400);
+  }
+  if (!UUID_RE.test(String(body.store_id || ''))) {
+    throw new CommerceActionError('INVALID_STORE_ID', 'store_id must be a UUID.', 400);
+  }
+  if (!KEY_RE.test(String(body.idempotency_key || ''))) {
+    throw new CommerceActionError('INVALID_IDEMPOTENCY_KEY', 'idempotency_key must be 8–128 URL-safe characters.', 400);
+  }
+  if (body.action_type === ACTION_PRODUCT_DESCRIPTION) {
+    if (!PRODUCT_GID_RE.test(String(body.product_id || ''))) {
+      throw new CommerceActionError('INVALID_PRODUCT_ID', 'product_id must be a Shopify Product GID.', 400);
+    }
+    if (typeof body.description !== 'string' || body.description.length > MAX_DESCRIPTION_LENGTH || body.description.includes('\u0000')) {
+      throw new CommerceActionError('INVALID_DESCRIPTION', `description must be text of at most ${MAX_DESCRIPTION_LENGTH} characters without null bytes.`, 400);
+    }
+    // Preserve exact returned shape expected by legacy callers & policy unit tests.
+    return { storeId: body.store_id, productId: body.product_id, description: body.description, idempotencyKey: body.idempotency_key };
+  }
+  if (body.action_type === ACTION_URL_REDIRECT_CREATE) {
+    const path = normalizePath(body.path, 'path', false);
+    const target = normalizePath(body.target, 'target', true);
+    if (path === target) {
+      throw new CommerceActionError('INVALID_REDIRECT_TARGET', 'Redirect path and target cannot be identical.', 400);
+    }
+    return { actionType: ACTION_URL_REDIRECT_CREATE, storeId: body.store_id, path, target, idempotencyKey: body.idempotency_key };
+  }
+  if (!DISCOUNT_GID_RE.test(String(body.discount_id || ''))) {
+    throw new CommerceActionError('INVALID_DISCOUNT_ID', 'discount_id must be a Shopify DiscountCodeNode GID.', 400);
+  }
+  return {
+    actionType: ACTION_DISCOUNT_CODE_DEACTIVATE,
+    storeId: body.store_id,
+    discountId: body.discount_id,
+    idempotencyKey: body.idempotency_key,
+  };
 }
 
 function actionRequestHash(input) {
+  const actionType = input.actionType || ACTION_PRODUCT_DESCRIPTION;
+  if (actionType === ACTION_PRODUCT_DESCRIPTION) {
+    return crypto.createHash('sha256').update(JSON.stringify({
+      action_type: ACTION_PRODUCT_DESCRIPTION,
+      store_id: input.storeId,
+      product_id: input.productId,
+      description: input.description,
+    })).digest('hex');
+  }
+  if (actionType === ACTION_URL_REDIRECT_CREATE) {
+    return crypto.createHash('sha256').update(JSON.stringify({
+      action_type: ACTION_URL_REDIRECT_CREATE,
+      store_id: input.storeId,
+      path: input.path,
+      target: input.target,
+    })).digest('hex');
+  }
   return crypto.createHash('sha256').update(JSON.stringify({
-    action_type: ACTION_PRODUCT_DESCRIPTION,
+    action_type: ACTION_DISCOUNT_CODE_DEACTIVATE,
     store_id: input.storeId,
-    product_id: input.productId,
-    description: input.description,
+    discount_id: input.discountId,
   })).digest('hex');
 }
 
@@ -83,7 +147,17 @@ function publicAction(row) {
 }
 
 module.exports = {
-  ACTION_PRODUCT_DESCRIPTION, PREVIEW_TTL_MS, MAX_DESCRIPTION_LENGTH,
-  CommerceActionError, assertActionInput, actionRequestHash,
-  assertConfirmation, assertCurrentDescription, publicAction, safeEqual,
+  ACTION_PRODUCT_DESCRIPTION,
+  ACTION_URL_REDIRECT_CREATE,
+  ACTION_DISCOUNT_CODE_DEACTIVATE,
+  SUPPORTED_ACTIONS,
+  PREVIEW_TTL_MS,
+  MAX_DESCRIPTION_LENGTH,
+  CommerceActionError,
+  assertActionInput,
+  actionRequestHash,
+  assertConfirmation,
+  assertCurrentDescription,
+  publicAction,
+  safeEqual,
 };

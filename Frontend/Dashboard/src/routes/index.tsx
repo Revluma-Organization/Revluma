@@ -6,6 +6,7 @@ import StorePerformance from "../pages/StorePerformance";
 import RevIntell from "../pages/RevIntell";
 import Integrations from "../pages/Integrations";
 import CartRecovery from "../pages/CartRecovery";
+import Watchdog from "../pages/Watchdog";
 import Customers from "../pages/Customers";
 import NotFound from "../pages/NotFound";
 import PlaceholderPage from "../pages/PlaceholderPage";
@@ -45,6 +46,7 @@ export function DashboardRoutes() {
         <Route path="rev-intell"     element={<RevIntell />} />
         <Route path="rev-intell/:conversationId" element={<RevIntell />} />
         <Route path="integrations"  element={<Integrations />} />
+        <Route path="watchdog"      element={<Watchdog />} />
         <Route path="cart-recovery" element={<CartRecovery />} />
         <Route path="customers"     element={<Customers />} />
         <Route path="campaigns"     element={<PlaceholderPage title="Campaigns"     description="Create and manage your marketing campaigns" />} />

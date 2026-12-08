@@ -22,7 +22,7 @@ export type LandingConfig = {
 export const DEFAULT_CONFIG: LandingConfig = {
   navLinks: NAV_LINKS,
   signInHref: SIGN_IN_URL,
-  joinHref: CTA.primary.href,
+  joinHref: CTA.waitlist.href,
   signUpHref: SIGN_UP_URL,
 };
 
