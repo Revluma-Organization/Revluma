@@ -1,6 +1,6 @@
 import {
   LayoutGrid, Sparkles, ShoppingCart, Mail, Users,
-  BarChart3, Plug, Layers, FileText, TrendingUp, type LucideIcon,
+  BarChart3, Plug, Layers, FileText, TrendingUp, Receipt, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -61,6 +61,11 @@ export const NAV: NavItem[] = [
     keywords: ["reports", "revenue", "stats", "metrics", "charts"],
   },
   {
+    group: "Workspace", label: "Payout Reports", to: "/dashboard/payout-reports", icon: Receipt,
+    description: "Monthly Shopify Payments payout reports for your accountant",
+    keywords: ["payouts", "accountant", "bookkeeping", "pdf", "bank", "shopify payments", "reconciliation", "underlag"],
+  },
+  {
     group: "Workspace", label: "Integrations", to: "/dashboard/integrations", icon: Plug,
     description: "Connect Shopify, WooCommerce, and more",
     keywords: ["shopify", "woocommerce", "connect", "store", "apps", "plugins"],
@@ -79,6 +84,7 @@ const MVP_ROUTES = new Set([
   "/dashboard/brief",
   "/dashboard/performance",
   "/dashboard/rev-intell",
+  "/dashboard/payout-reports",
   "/dashboard/integrations",
 ]);
 
@@ -87,6 +93,7 @@ const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/brief": "What happened today, and what it means",
   "/dashboard/performance": "Revenue, orders and what is driving the change",
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",
+  "/dashboard/payout-reports": "Monthly payout PDFs for your accountant",
   "/dashboard/integrations": "Manage Shopify connection and synchronization",
 };
 

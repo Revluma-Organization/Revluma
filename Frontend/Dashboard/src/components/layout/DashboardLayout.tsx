@@ -26,6 +26,7 @@ const SECTION_TITLES: Record<string, string> = {
   "/dashboard/customers": "Customers",
   "/dashboard/analytics": "Analytics",
   "/dashboard/integrations": "Integrations",
+  "/dashboard/payout-reports": "Payout Reports",
   "/dashboard/beta": "Beta Features",
 };
 
