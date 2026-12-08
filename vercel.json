@@ -176,6 +176,10 @@
       "destination": "/api/waitlist/application?path=:path*"
     },
     {
+      "source": "/scan/:id",
+      "destination": "/api/scan/page?id=:id"
+    },
+    {
       "source": "/dashboard/:path*",
       "destination": "/dashboard/index"
     }

@@ -14,7 +14,11 @@ export default defineConfig({
     outDir: "../landing-hero",
     emptyOutDir: true,
     rollupOptions: {
-      input: { hero: "src/embed.tsx", waitlist: "src/waitlist/main.tsx" },
+      input: {
+        hero: "src/embed.tsx",
+        waitlist: "src/waitlist/main.tsx",
+        scan: "src/scan/main.tsx",
+      },
       output: {
         entryFileNames: "[name].js",
         chunkFileNames: "assets/[name]-[hash].js",

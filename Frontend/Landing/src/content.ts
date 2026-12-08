@@ -30,7 +30,7 @@ export const SCANNER = {
     accent: "you connect a single token.",
   },
   description:
-    "Enter any public Shopify domain. We audit homepage speed, zero-price glitch variants, dead product links, leftover app scripts, and checkout trust policies right now.",
+    "Enter any public Shopify domain. We audit live cart AJAX flow, dead product links, leftover app scripts, mobile speed, express wallets, and AI readiness right now.",
   cta: "Scan Store Free",
   sampleButton: "Run sample store audit",
 } as const;

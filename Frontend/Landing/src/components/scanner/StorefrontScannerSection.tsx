@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   Globe,
   Loader2,
   ShieldAlert,
@@ -12,58 +13,26 @@ import {
   Zap,
 } from "lucide-react";
 import { SCANNER, SIGN_UP_URL } from "@/content";
+import {
+  PILLAR_META,
+  buildShareUrl,
+  formatReceiptMarkdown,
+  resolveApiBase,
+  type ScanCheck,
+  type StoreScanReport,
+} from "./scannerTypes";
 
-export interface ScanCheck {
-  id: string;
-  category: string;
-  status: "critical" | "warning" | "pass";
-  title: string;
-  detail: string;
-  evidence_items: string[];
-  fix_hint: string | null;
-}
-
-export interface StoreScanReport {
-  scan_id: string;
-  is_sample: boolean;
-  scanned_at: string;
-  duration_ms: number;
-  store: {
-    domain: string;
-    title: string;
-    is_shopify: boolean;
-    ttfb_ms: number;
-    scanned_products: number;
-    scanned_variants: number;
-  };
-  score: number;
-  score_band: "healthy" | "needs_attention" | "at_risk";
-  summary: { critical: number; warning: number; pass: number };
-  checks: ScanCheck[];
-}
+export type { ScanCheck, StoreScanReport };
 
 type FilterTier = "all" | "critical" | "warning" | "pass";
 
 const SCAN_STAGES = [
-  "Edge TTFB & Shopify check",
-  "Catalog & zero-price variants",
-  "Featured routes & 404 crawl",
-  "Shipping & refund policies",
-  "Leftover app scripts",
+  "Live cart AJAX & checkout probe",
+  "Dead 404 routes & sitemap crawl",
+  "Ghost scripts & blocking head",
+  "Catalog pricing & hero media",
+  "Express wallets & AI schema",
 ];
-
-function resolveApiBase(): string {
-  const configured = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
-  if (configured) return configured.replace(/\/$/, "");
-  if (typeof window !== "undefined") {
-    const winBase = (window as unknown as { REVLUMA_API_BASE?: string }).REVLUMA_API_BASE;
-    if (winBase) return winBase.replace(/\/$/, "");
-    if (["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-      return "http://localhost:8000/api/v1";
-    }
-  }
-  return "https://api.getrevluma.com/api/v1";
-}
 
 function bandLabel(band: StoreScanReport["score_band"]) {
   if (band === "healthy") return { text: "Strong foundation", tone: "bg-emerald-100 text-emerald-800 border-emerald-200" };
@@ -148,15 +117,8 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
 
   async function handleCopySummary() {
     if (!report) return;
-    const summaryText = [
-      `Revluma Storefront Audit: ${report.store.domain}`,
-      `Storefront Hygiene Index: ${report.score}/100 (${report.summary.critical} critical, ${report.summary.warning} warnings)`,
-      ...report.checks
-        .filter((c) => c.status !== "pass")
-        .map((c) => `- [${c.status.toUpperCase()}] ${c.title}`),
-    ].join("\n");
     try {
-      await navigator.clipboard.writeText(summaryText);
+      await navigator.clipboard.writeText(formatReceiptMarkdown(report));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
@@ -168,8 +130,10 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
   const circumference = 2 * Math.PI * radius;
   const dashOffset = report ? circumference * (1 - report.score / 100) : circumference;
   const connectUrl = report
-    ? `${SIGN_UP_URL}?shop=${encodeURIComponent(report.store.domain)}`
+    ? `${SIGN_UP_URL}?shop=${encodeURIComponent(report.store.domain)}&scan_id=${encodeURIComponent(report.scan_id)}`
     : SIGN_UP_URL;
+  const sharePath = report ? `/scan/${encodeURIComponent(report.scan_id)}` : "/scan";
+  const shareUrl = report ? buildShareUrl(report) : "https://getrevluma.com/scan";
 
   return (
     <section
@@ -195,7 +159,7 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
               <span className="text-[#9E93FF]">{SCANNER.headline.accent}</span>
             </h2>
 
-            <p className="mx-auto mt-3.5 max-w-[38rem] text-[0.98rem] leading-relaxed text-white/75 sm:text-[1.03rem]">
+            <p className="mx-auto mt-3.5 max-w-[40rem] text-[0.98rem] leading-relaxed text-white/75 sm:text-[1.03rem]">
               {SCANNER.description}
             </p>
 
@@ -242,8 +206,6 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
               <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[0.82rem] text-white/65">
                 <span>No login required</span>
                 <span aria-hidden="true">&middot;</span>
-                <span>Reads only public storefront pages</span>
-                <span aria-hidden="true">&middot;</span>
                 <button
                   type="button"
                   onClick={() => void runScan({ sample: true })}
@@ -252,6 +214,14 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
                 >
                   {SCANNER.sampleButton}
                 </button>
+                <span aria-hidden="true">&middot;</span>
+                <a
+                  href="/scan"
+                  className="inline-flex items-center gap-1 font-semibold text-white/85 underline decoration-white/30 underline-offset-4 transition-colors hover:text-white"
+                >
+                  Open dedicated scanner &amp; compare
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
               </div>
 
               {error && (
@@ -265,7 +235,6 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
             </form>
           </div>
 
-          {/* 5-step diagnostic stepper */}
           <ol className="sc-step-grid relative z-10 mt-8" aria-label="Scanner verification steps">
             {SCAN_STAGES.map((stage, idx) => {
               const isDone = activeStep > idx;
@@ -289,7 +258,6 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
             })}
           </ol>
 
-          {/* Interactive Audit Receipt */}
           {report && (
             <div className="sc-receipt sc-receipt-enter relative z-10" aria-live="polite">
               <div className="flex flex-col gap-5 border-b border-[#E8E6E1] pb-5 md:flex-row md:items-center md:justify-between">
@@ -371,6 +339,34 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
                 </div>
               </div>
 
+              {report.pillars && (
+                <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                  {PILLAR_META.map((pillar) => {
+                    const value = report.pillars?.[pillar.key] ?? 0;
+                    const pillTone =
+                      value >= 85
+                        ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                        : value >= 65
+                          ? "text-amber-800 bg-amber-50 border-amber-200"
+                          : "text-rose-800 bg-rose-50 border-rose-200";
+                    return (
+                      <div
+                        key={pillar.key}
+                        className="rounded-xl border border-[#E8E6E1] bg-[#FBFAF8] px-3 py-2.5"
+                      >
+                        <p className="truncate text-[0.72rem] font-semibold text-ink-muted">{pillar.shortLabel}</p>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="font-headline text-base font-bold tabular-nums text-ink">{value}</span>
+                          <span className={`rounded-full border px-1.5 py-0.5 text-[0.65rem] font-bold tabular-nums ${pillTone}`}>
+                            / 100
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <ul className="mt-5 grid gap-3 md:grid-cols-2">
                 {filteredChecks.map((check) => {
                   const Icon =
@@ -445,7 +441,10 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
                       : `Connect ${report.store.domain} to match these leaks against live orders and 1-click fixes.`}
                   </p>
                   <p className="mt-0.5 text-[0.8rem] text-ink-muted">
-                    7-day free trial. Priority findings in seconds, human-confirmed changes with rollback.
+                    7-day free trial. Shareable card saved at{" "}
+                    <a href={sharePath} className="font-semibold text-indigo-deep underline">
+                      {shareUrl}
+                    </a>
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -457,6 +456,13 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
                     {copied ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
                     {copied ? "Copied summary" : "Copy receipt"}
                   </button>
+                  <a
+                    href={sharePath}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#D4D0F5] bg-white px-4 text-[0.82rem] font-semibold text-ink transition-colors hover:bg-[#FBFAF8]"
+                  >
+                    Full Store Leak Card
+                    <ExternalLink size={14} aria-hidden="true" />
+                  </a>
                   <a
                     href={connectUrl}
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-indigo-brand px-5 text-[0.84rem] font-semibold text-white transition-colors hover:bg-indigo-deep"
