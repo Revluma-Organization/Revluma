@@ -60,9 +60,9 @@ copy with DRAFT on every page, for checking the numbers only.
 
 A payout holds sales from up to about two weeks before its date. For a
 monthly report by payout date, ask for an export that starts at least two
-weeks before the month's first payout (e.g. 25 Oct to 30 Nov for November
-with weekly Monday payouts). Keep the date you already gave the merchant;
-don't change it mid-request. The
+weeks before the month's **first** payout date. Look up that date first: with
+weekly Monday payouts, November 2026's first payout was 2 Nov, so the export
+must start by 19 Oct (ask for 15 Oct to 30 Nov). The
 "Every payout fully covered by the export" check flags any payout that may be
 missing sales because the export starts too late or ends too early.
 
