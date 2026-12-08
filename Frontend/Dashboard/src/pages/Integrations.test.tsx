@@ -513,3 +513,86 @@ describe('Storefront insight placement', () => {
     expect(screen.queryByRole('region', { name: 'Storefront insight' })).toBeNull();
   });
 });
+
+describe('Shopify disconnect and live revocation sync', () => {
+  beforeEach(() => { vi.restoreAllMocks(); });
+
+  it('refreshes Integrations into disconnected state when StoreConnectionCheck discovers SHOPIFY_AUTHORIZATION_INVALID', async () => {
+    let revoked = false;
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/connection-check')) {
+        revoked = true;
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: {
+            success: true,
+            data: {
+              contract_version: 'rev-connection-check-v1',
+              store_id: 'shop',
+              overall: 'error',
+              checked_at: '2026-12-08T12:00:00Z',
+              duration_ms: 420,
+              checks: [
+                { id: 'connection', status: 'error', title: 'Shopify connection', code: 'SHOPIFY_AUTHORIZATION_INVALID', action: 'reconnect', message: 'Shopify did not accept Revluma’s access.' },
+              ],
+            },
+          },
+        });
+      }
+      if (String(url).includes('/funnel/pixel')) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+        });
+      }
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) {
+        return Promise.resolve(statesResponse([canonicalState(revoked ? 'authorization_revoked' : 'connected')]));
+      }
+      return Promise.resolve(storesResponse([
+        revoked
+          ? { ...connectedStore, connection_status: 'disconnected', reconnect_eligible: true }
+          : connectedStore,
+      ]));
+    });
+
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    expect(await screen.findByText('0 Shopify stores connected')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Reconnect Shopify/i })).toBeInTheDocument();
+  });
+
+  it('allows disconnecting a connected Shopify store with inline confirmation', async () => {
+    let disconnected = false;
+    vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (String(url).includes('/funnel/pixel')) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          data: { success: true, data: { state: 'not_installed', missing_scopes: [], can_connect: true, enabled_at: null, last_event_at: null, last_error: null } },
+        });
+      }
+      if (String(url).includes('/stores/journey')) return Promise.resolve(journeyResponse);
+      if (String(url).includes('/integration-states')) {
+        return Promise.resolve(statesResponse([canonicalState(disconnected ? 'disconnected' : 'connected')]));
+      }
+      return Promise.resolve(storesResponse([
+        disconnected
+          ? { ...connectedStore, connection_status: 'disconnected', reconnect_eligible: true }
+          : connectedStore,
+      ]));
+    });
+    const postSpy = vi.spyOn(api, 'post').mockImplementation(async (url: string) => {
+      if (url === '/shopify/disconnect') {
+        disconnected = true;
+        return { ok: true, status: 200, data: { success: true, data: { store_id: 'shop', connection_state: 'disconnected' } } } as never;
+      }
+      return { ok: true, status: 200, data: { success: true } } as never;
+    });
+
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+    const disconnectBtn = await screen.findByRole('button', { name: 'Disconnect' });
+    fireEvent.click(disconnectBtn);
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm disconnect' }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/shopify/disconnect', { store_id: 'shop' }));
+    expect(await screen.findByText('0 Shopify stores connected')).toBeInTheDocument();
+  });
+});

@@ -17,8 +17,10 @@ const REQUIRED = [
   ['PRODUCTS_DELETE', 'products/delete'],
 ];
 
-function installMocks({ failTopic = null, failTopicOnce = false, failPersistenceTopic = null, failList = null, existingSubscriptions = [] } = {}) {
+function installMocks({ failTopic = null, failTopicOnce = false, failUpdateTopic = null, failPersistenceTopic = null, failList = null, existingSubscriptions = [] } = {}) {
   const attempts = [];
+  const updateAttempts = [];
+  const deleteAttempts = [];
   const rows = new Map();
   const logs = [];
   let topicFailureUsed = false;
@@ -38,6 +40,15 @@ function installMocks({ failTopic = null, failTopicOnce = false, failPersistence
       },
     },
     webhook_registrations: {
+      async findMany({ where } = {}) {
+        const list = [];
+        for (const [externalId, row] of rows.entries()) {
+          if (!where?.topic || row.topic === where.topic) {
+            list.push({ external_id: externalId, ...row });
+          }
+        }
+        return list;
+      },
       async upsert(args) {
         const externalId = args.where.store_id_external_id.external_id;
         const topic = args.create?.topic || args.update?.topic;
@@ -70,6 +81,18 @@ function installMocks({ failTopic = null, failTopicOnce = false, failPersistence
     if (query.includes('query WebhookSubscriptions')) {
       if (failList) throw failList;
       return { webhookSubscriptions: { nodes: existingSubscriptions } };
+    }
+    if (query.includes('webhookSubscriptionUpdate')) {
+      const existing = existingSubscriptions.find((item) => item.id === variables.id);
+      updateAttempts.push({ id: variables.id, uri: variables.subscription?.uri, topic: existing?.topic });
+      if (failUpdateTopic && existing?.topic === failUpdateTopic) {
+        return { webhookSubscriptionUpdate: { webhookSubscription: null, userErrors: [{ field: ['subscription', 'uri'], message: 'Invalid callback URI' }] } };
+      }
+      return { webhookSubscriptionUpdate: { webhookSubscription: { id: variables.id, topic: existing?.topic || 'PRODUCTS_CREATE', uri: variables.subscription?.uri }, userErrors: [] } };
+    }
+    if (query.includes('webhookSubscriptionDelete')) {
+      deleteAttempts.push(variables.id);
+      return { webhookSubscriptionDelete: { deletedWebhookSubscriptionId: variables.id, userErrors: [] } };
     }
     const topic = variables.topic;
     attempts.push(topic);
@@ -104,7 +127,7 @@ function installMocks({ failTopic = null, failTopicOnce = false, failPersistence
   };
   delete require.cache[require.resolve('../shopifyWebhookService')];
   const service = require('../shopifyWebhookService');
-  return { service, attempts, rows, logs, domainRows };
+  return { service, attempts, updateAttempts, deleteAttempts, rows, logs, domainRows };
 }
 
 const store = { id: 'store-test', shop_domain: 'example.myshopify.com', access_token: 'encrypted-token' };
@@ -151,19 +174,59 @@ async function verifyExactUriMatchDoesNotCreate() {
   assert.strictEqual(rows.get('gid://shopify/WebhookSubscription/EXACT1').delivery_url, 'https://api.example.test/api/v1/webhooks/shopify/app/uninstalled');
 }
 
-async function verifyLegacyUriIsAdoptedNotDuplicated() {
-  const { service, attempts, rows, logs } = installMocks({
+async function verifyLegacyUriIsMigratedInPlaceNotDuplicated() {
+  const { service, attempts, updateAttempts, rows, logs } = installMocks({
     existingSubscriptions: [
-      { id: 'gid://shopify/WebhookSubscription/LEGACY1', topic: 'PRODUCTS_CREATE', uri: 'https://revluma-backend.onrender.com/api/v1/webhooks/shopify/products/create' },
+      { id: 'gid://shopify/WebhookSubscription/LEGACY1', topic: 'PRODUCTS_CREATE', uri: 'https://revluma-backend-vrsd.onrender.com/api/v1/webhooks/shopify/products/create' },
     ],
   });
-  await service.reconcileShopifyWebhooks(store);
+  const result = await service.reconcileShopifyWebhooks(store);
   assert.ok(!attempts.includes('PRODUCTS_CREATE'), 'a topic that already exists at a legacy URI must NOT be re-created');
-  const adopted = rows.get('gid://shopify/WebhookSubscription/LEGACY1');
-  assert.strictEqual(adopted.status, 'active');
-  assert.strictEqual(adopted.delivery_url, 'https://revluma-backend.onrender.com/api/v1/webhooks/shopify/products/create');
-  assert.match(adopted.last_error, /legacy_callback_url_adopted/);
-  assert.ok(logs.some((log) => log.message === 'shopify_webhook_legacy_subscription_adopted' && log.level === 'warn'), 'legacy adoption must be visible in logs');
+  assert.deepStrictEqual(updateAttempts, [{
+    id: 'gid://shopify/WebhookSubscription/LEGACY1',
+    uri: 'https://api.example.test/api/v1/webhooks/shopify/products/create',
+    topic: 'PRODUCTS_CREATE',
+  }], 'legacy URI subscription must be migrated in place via webhookSubscriptionUpdate');
+  assert.strictEqual(result.updated, 1);
+  const migrated = rows.get('gid://shopify/WebhookSubscription/LEGACY1');
+  assert.strictEqual(migrated.status, 'active');
+  assert.strictEqual(migrated.delivery_url, 'https://api.example.test/api/v1/webhooks/shopify/products/create');
+  assert.strictEqual(migrated.last_error, null);
+  assert.strictEqual(migrated.remediation_required, false);
+  assert.ok(logs.some((log) => log.message === 'shopify_webhook_legacy_subscription_migrated' && log.level === 'info'), 'legacy URI migration must be logged');
+}
+
+async function verifyDuplicateLegacySubscriptionsAreCleanedUp() {
+  const { service, attempts, deleteAttempts, rows } = installMocks({
+    existingSubscriptions: [
+      { id: 'gid://shopify/WebhookSubscription/CURRENT1', topic: 'APP_UNINSTALLED', uri: 'https://api.example.test/api/v1/webhooks/shopify/app/uninstalled' },
+      { id: 'gid://shopify/WebhookSubscription/STALE1', topic: 'APP_UNINSTALLED', uri: 'https://revluma-backend-vrsd.onrender.com/api/v1/webhooks/shopify/app/uninstalled' },
+    ],
+  });
+  rows.set('gid://shopify/WebhookSubscription/STALE1', { topic: 'APP_UNINSTALLED', delivery_url: 'https://revluma-backend-vrsd.onrender.com/api/v1/webhooks/shopify/app/uninstalled', status: 'active' });
+  await service.reconcileShopifyWebhooks(store);
+  assert.ok(!attempts.includes('APP_UNINSTALLED'), 'existing exact match must not trigger create');
+  assert.deepStrictEqual(deleteAttempts, ['gid://shopify/WebhookSubscription/STALE1'], 'stale duplicate subscription for the same topic must be deleted');
+  assert.strictEqual(rows.has('gid://shopify/WebhookSubscription/STALE1'), false, 'superseded webhook_registrations row must be removed');
+}
+
+async function verifyLegacyMigrationRejectionSurfacesTopicFailure() {
+  const { service, attempts, rows } = installMocks({
+    failUpdateTopic: 'APP_UNINSTALLED',
+    existingSubscriptions: [
+      { id: 'gid://shopify/WebhookSubscription/LEGACY_FAIL', topic: 'APP_UNINSTALLED', uri: 'https://revluma-backend-vrsd.onrender.com/api/v1/webhooks/shopify/app/uninstalled' },
+    ],
+  });
+  let thrown;
+  try {
+    await service.reconcileShopifyWebhooks(store);
+  } catch (error) {
+    thrown = error;
+  }
+  assert.ok(thrown && thrown.code === 'SHOPIFY_WEBHOOK_RECONCILIATION_INCOMPLETE');
+  assert.ok(thrown.webhookFailures.some((item) => item.topic === 'APP_UNINSTALLED'));
+  assert.strictEqual(attempts.length, 11, 'other missing topics must still be registered');
+  assert.strictEqual(rows.get('setup-state:APP_UNINSTALLED').status, 'failed');
 }
 
 async function verifyMissingTopicIsCreatedAtCurrentUri() {
@@ -252,7 +315,9 @@ async function verifyDomainLedgerRecordsWebhookSuccessAndFailure() {
   await verifyRetryCanRecoverAfterShopifyRejection();
   await verifyPersistenceFailureDoesNotBlockRemainingTopics();
   await verifyExactUriMatchDoesNotCreate();
-  await verifyLegacyUriIsAdoptedNotDuplicated();
+  await verifyLegacyUriIsMigratedInPlaceNotDuplicated();
+  await verifyDuplicateLegacySubscriptionsAreCleanedUp();
+  await verifyLegacyMigrationRejectionSurfacesTopicFailure();
   await verifyMissingTopicIsCreatedAtCurrentUri();
   await verifyDomainLedgerRecordsWebhookSuccessAndFailure();
   console.log('shopifyWebhookService.test.js: all assertions passed');

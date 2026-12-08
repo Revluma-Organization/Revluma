@@ -26,29 +26,36 @@ function valid(data: MerchantJourney | undefined): data is MerchantJourney {
     ["/dashboard/overview", "/dashboard/integrations"].includes(data.selected.next_route);
 }
 
-export function MerchantJourneyStatus({ workspace = false }: { workspace?: boolean }) {
+export function MerchantJourneyStatus({ workspace = false, refreshTrigger = 0, onStatusRefreshed }: { workspace?: boolean; refreshTrigger?: number; onStatusRefreshed?: () => void }) {
   const [params, setParams] = useSearchParams();
   const requestedStore = params.get("store_id");
   const [journey, setJourney] = useState<MerchantJourney | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
-  const load = useCallback(async () => {
+  const onStatusRefreshedRef = useRef(onStatusRefreshed);
+  onStatusRefreshedRef.current = onStatusRefreshed;
+  const load = useCallback(async (options: { verify?: boolean } = {}) => {
     const request = ++generation.current;
     setLoading(true); setError(null);
     try {
-      const suffix = requestedStore ? `?store_id=${encodeURIComponent(requestedStore)}` : "";
+      const search = new URLSearchParams();
+      if (requestedStore) search.set("store_id", requestedStore);
+      if (options.verify) search.set("verify", "1");
+      const qs = search.toString();
+      const suffix = qs ? `?${qs}` : "";
       const response = await api.get<{ success: boolean; data: MerchantJourney }>(`/stores/journey${suffix}`, undefined, { timeoutMs: 15_000 });
       if (request !== generation.current) return;
       if (response.data.success !== true || !valid(response.data.data)) throw new Error("Workspace status was not understood.");
       setJourney(response.data.data);
+      if (options.verify) onStatusRefreshedRef.current?.();
     } catch (reason) {
       if (request !== generation.current) return;
       setJourney(null);
       setError(explainWorkspaceError(reason, "setup status").body);
     } finally { if (request === generation.current) setLoading(false); }
   }, [requestedStore]);
-  useEffect(() => { void load(); return () => { generation.current += 1; }; }, [load]);
+  useEffect(() => { void load(); return () => { generation.current += 1; }; }, [load, refreshTrigger]);
 
   // The useful briefing itself is the returning experience. Do not add a
   // redundant welcome panel once the merchant is already in Command Center.
@@ -65,7 +72,7 @@ export function MerchantJourneyStatus({ workspace = false }: { workspace?: boole
         </ul>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
-        {(error || !loading) && <button type="button" onClick={() => void load()} disabled={loading} className={cn(workspaceDesign.control.secondary, workspaceDesign.focus)}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} />Refresh status</button>}
+        {(error || !loading) && <button type="button" onClick={() => void load({ verify: true })} disabled={loading} className={cn(workspaceDesign.control.secondary, workspaceDesign.focus)}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin motion-reduce:animate-none" : ""}`} />Refresh status</button>}
         {journey && <Link to={journey.selected.next_route} className={cn(workspaceDesign.control.primary, workspaceDesign.focus)}>{journey.selected.can_enter_workspace ? "Open Command Center" : journey.selected.state === "authenticated_setup_required" ? "Connect Shopify" : "Review store setup"}<ArrowRight className="h-4 w-4" /></Link>}
       </div>
     </div>

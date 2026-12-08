@@ -62,6 +62,55 @@ async function createSubscription(store, topic, uri) {
   return result.webhookSubscription;
 }
 
+async function updateSubscription(store, id, uri) {
+  const mutation = `
+    mutation UpdateWebhook($id: ID!, $subscription: WebhookSubscriptionInput!) {
+      webhookSubscriptionUpdate(id: $id, webhookSubscription: $subscription) {
+        webhookSubscription { id topic uri }
+        userErrors { field message }
+      }
+    }
+  `;
+  const data = await shopifyGraphql(store, mutation, {
+    id,
+    subscription: { uri, format: 'JSON' },
+  });
+  const result = data.webhookSubscriptionUpdate;
+  if (result?.userErrors?.length || !result?.webhookSubscription) {
+    const error = new Error('shopify_webhook_subscription_update_failed');
+    error.code = 'SHOPIFY_WEBHOOK_USER_ERROR';
+    error.shopifyErrors = (result?.userErrors || []).slice(0, 5).map((item) => ({
+      field: Array.isArray(item.field) ? item.field.slice(0, 8) : [],
+      message: String(item.message || 'Unknown webhook update user error').slice(0, 300),
+    }));
+    throw error;
+  }
+  return result.webhookSubscription;
+}
+
+async function deleteSubscription(store, id) {
+  const mutation = `
+    mutation DeleteWebhook($id: ID!) {
+      webhookSubscriptionDelete(id: $id) {
+        deletedWebhookSubscriptionId
+        userErrors { field message }
+      }
+    }
+  `;
+  const data = await shopifyGraphql(store, mutation, { id });
+  const result = data.webhookSubscriptionDelete;
+  if (result?.userErrors?.length) {
+    const error = new Error('shopify_webhook_subscription_delete_failed');
+    error.code = 'SHOPIFY_WEBHOOK_USER_ERROR';
+    error.shopifyErrors = (result.userErrors || []).slice(0, 5).map((item) => ({
+      field: Array.isArray(item.field) ? item.field.slice(0, 8) : [],
+      message: String(item.message || 'Unknown webhook delete user error').slice(0, 300),
+    }));
+    throw error;
+  }
+  return result?.deletedWebhookSubscriptionId || id;
+}
+
 function safeShopifyErrors(error) {
   return (error.shopifyErrors || []).slice(0, 5).map((item) => ({
     field: Array.isArray(item.field) ? item.field.slice(0, 8) : [],
@@ -126,6 +175,7 @@ async function reconcileShopifyWebhooks(store) {
     throw error;
   }
   let created = 0;
+  let updated = 0;
   const failures = [];
 
   for (const [topic, path] of REQUIRED_SUBSCRIPTIONS) {
@@ -149,23 +199,23 @@ async function reconcileShopifyWebhooks(store) {
       }
 
       let subscription = existing.find((item) => item.topic === topic && item.uri === uri);
-      let adoptedLegacy = false;
+      let migratedLegacy = false;
       if (!subscription) {
-        // A subscription for this topic may already exist at a legacy
-        // callback URL. Creating a parallel subscription was the source of
-        // the duplicate-registration problem: match on topic alone and
-        // adopt the remote's actual URI. Migrating the remote URL is an
-        // explicit operator action (see the drift report) — never silently
-        // issue a second subscription for the same topic.
+        // A subscription for this topic may already exist at an older callback
+        // URL (for example, a retired Render service hostname). Migrate it in
+        // place via webhookSubscriptionUpdate instead of leaving a dead endpoint
+        // active or creating a duplicate subscription.
         const topicMatch = existing.find((item) => item.topic === topic);
         if (topicMatch) {
-          subscription = topicMatch;
-          adoptedLegacy = true;
-          logger.warn('shopify_webhook_legacy_subscription_adopted', {
+          subscription = await updateSubscription(store, topicMatch.id, uri);
+          migratedLegacy = true;
+          updated += 1;
+          logger.info('shopify_webhook_legacy_subscription_migrated', {
             store_id: store.id,
             topic,
-            remote_uri: topicMatch.uri,
-            expected_uri: uri,
+            subscription_id: topicMatch.id,
+            from_uri: topicMatch.uri,
+            to_uri: subscription.uri || uri,
           });
         } else {
           subscription = await createSubscription(store, topic, uri);
@@ -173,6 +223,33 @@ async function reconcileShopifyWebhooks(store) {
         }
       }
       const effectiveUri = subscription.uri || uri;
+
+      // Best-effort cleanup of stale duplicate Shopify subscriptions for the
+      // same topic (only after the canonical subscription is confirmed).
+      const duplicates = existing.filter((item) => item.topic === topic && item.id !== subscription.id);
+      for (const dup of duplicates) {
+        try {
+          await deleteSubscription(store, dup.id);
+          if (typeof prisma.webhook_registrations.deleteMany === 'function') {
+            await prisma.webhook_registrations.deleteMany({
+              where: { store_id: store.id, external_id: dup.id },
+            });
+          }
+          logger.info('shopify_webhook_duplicate_cleaned', {
+            store_id: store.id,
+            topic,
+            deleted_subscription_id: dup.id,
+            stale_uri: dup.uri,
+          });
+        } catch (cleanupError) {
+          logger.warn('shopify_webhook_duplicate_cleanup_failed', {
+            store_id: store.id,
+            topic,
+            subscription_id: dup.id,
+            error_code: cleanupError.code || cleanupError.name || 'webhook_cleanup_error',
+          });
+        }
+      }
 
       await prisma.webhook_registrations.upsert({
         where: { store_id_external_id: { store_id: store.id, external_id: subscription.id } },
@@ -182,24 +259,43 @@ async function reconcileShopifyWebhooks(store) {
           topic,
           delivery_url: effectiveUri,
           status: 'active',
-          last_error: adoptedLegacy ? 'legacy_callback_url_adopted' : null,
-          last_error_code: adoptedLegacy ? 'WEBHOOK_CALLBACK_URL_DRIFT' : null,
-          remediation_required: adoptedLegacy,
+          last_error: null,
+          last_error_code: null,
+          remediation_required: false,
           required: true,
           last_verified_at: new Date(),
           last_registration_attempt_at: new Date(),
           completed_at: new Date(),
         },
-        update: { topic, delivery_url: effectiveUri, status: 'active', last_error: adoptedLegacy ? 'legacy_callback_url_adopted' : null, last_error_code: adoptedLegacy ? 'WEBHOOK_CALLBACK_URL_DRIFT' : null, remediation_required: adoptedLegacy, required: true, last_verified_at: new Date(), last_registration_attempt_at: new Date(), completed_at: new Date(), updated_at: new Date() },
+        update: { topic, delivery_url: effectiveUri, status: 'active', last_error: null, last_error_code: null, remediation_required: false, required: true, last_verified_at: new Date(), last_registration_attempt_at: new Date(), completed_at: new Date(), updated_at: new Date() },
       });
       await prisma.webhook_registrations.deleteMany({
         where: { store_id: store.id, external_id: failureRecordId },
       });
+      // Prune any superseded DB subscription rows for this topic so historical
+      // retired URLs do not linger in webhook_registrations.
+      if (typeof prisma.webhook_registrations.findMany === 'function' && typeof prisma.webhook_registrations.deleteMany === 'function') {
+        try {
+          const topicRows = await prisma.webhook_registrations.findMany({
+            where: { store_id: store.id, topic },
+            select: { external_id: true },
+          });
+          for (const row of topicRows || []) {
+            if (row?.external_id && row.external_id !== subscription.id && !String(row.external_id).startsWith('setup-')) {
+              await prisma.webhook_registrations.deleteMany({
+                where: { store_id: store.id, external_id: row.external_id },
+              });
+            }
+          }
+        } catch {
+          // Best-effort DB hygiene; never fail topic reconciliation.
+        }
+      }
       await prisma.webhook_registrations.update({
         where: { store_id_external_id: { store_id: store.id, external_id: `setup-state:${topic}` } },
-        data: { status: 'succeeded', last_error: null, last_error_code: null, remediation_required: adoptedLegacy, last_verified_at: new Date(), last_registration_attempt_at: new Date(), completed_at: new Date(), updated_at: new Date() },
+        data: { status: 'succeeded', last_error: null, last_error_code: null, remediation_required: false, last_verified_at: new Date(), last_registration_attempt_at: new Date(), completed_at: new Date(), updated_at: new Date() },
       });
-      logger.info('shopify_webhook_topic_setup', { store_id: store.id, topic, outcome: adoptedLegacy ? 'adopted_legacy_subscription' : (created ? 'registered_or_confirmed' : 'registered') });
+      logger.info('shopify_webhook_topic_setup', { store_id: store.id, topic, outcome: migratedLegacy ? 'migrated_legacy_subscription' : (created ? 'registered_or_confirmed' : 'registered') });
     } catch (error) {
       const safeErrors = safeShopifyErrors(error);
       const code = error.code || error.name || 'webhook_setup_error';
@@ -244,7 +340,7 @@ async function reconcileShopifyWebhooks(store) {
       paginationComplete: true,
     }, prisma);
   }
-  return { required: REQUIRED_SUBSCRIPTIONS.length, created, failures: [] };
+  return { required: REQUIRED_SUBSCRIPTIONS.length, created, updated, failures: [] };
 }
 
 module.exports = { REQUIRED_SUBSCRIPTIONS, reconcileShopifyWebhooks };

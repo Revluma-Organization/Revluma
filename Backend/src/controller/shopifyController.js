@@ -259,12 +259,37 @@ exports.launchShopify = async (req, res, next) => {
       existingStore = null;
     }
 
-    const isConnected = Boolean(
+    let isConnected = Boolean(
       existingStore
       && existingStore.access_token
       && existingStore.status !== 'disconnected'
-      && existingStore.integration_state !== 'disconnected',
+      && !['disconnected', 'authorization_revoked', 'authorization_required', 'authorization_expired'].includes(existingStore.integration_state),
     );
+
+    if (isConnected && existingStore.shop_domain) {
+      try {
+        const { shopifyGraphql } = require('../services/shopifyGraphql');
+        await shopifyGraphql(existingStore, 'query RevlumaLaunchAuthCheck { shop { id } }', {}, { timeoutMs: 3000, maxAttempts: 1 });
+      } catch (launchAuthErr) {
+        const errStatus = Number(launchAuthErr?.status || launchAuthErr?.response?.status || 0);
+        if (errStatus === 401 || launchAuthErr?.code === 'SHOPIFY_REFRESH_TOKEN_INVALID') {
+          isConnected = false;
+          if (typeof prisma?.$transaction === 'function') {
+            try {
+              const { recordIntegrationEvent } = require('../services/integrationLifecycleStore');
+              await recordIntegrationEvent({
+                storeId: existingStore.id,
+                type: 'authorization_revoked',
+                reasonCode: 'AUTHORIZATION_REVOKED',
+                source: 'shopify_launch',
+              });
+            } catch {
+              // Best-effort revocation record; launch still falls through to OAuth.
+            }
+          }
+        }
+      }
+    }
 
     if (isConnected) {
       const targetUrl = new URL('/dashboard', origin);

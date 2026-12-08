@@ -52,12 +52,19 @@ const STATUS_WORD: Record<string, string> = { ok: "OK", warning: "Review", error
  * directly and reports within seconds whether the connection, permissions,
  * data sync and live updates work, with the next step when something doesn't.
  */
-export function StoreConnectionCheck({ storeId, onReconnect, onRetrySync }: { storeId: string; onReconnect?: () => void; onRetrySync?: () => void }) {
+export function StoreConnectionCheck({ storeId, onReconnect, onRetrySync, onAuthorizationInvalidated }: { storeId: string; onReconnect?: () => void; onRetrySync?: () => void; onAuthorizationInvalidated?: () => void }) {
   const [result, setResult] = useState<ConnectionCheckResult | null>(null);
   const [checking, setChecking] = useState(true);
   const [failure, setFailure] = useState<string | null>(null);
   const generation = useRef(0);
+  const notifiedInvalidation = useRef(false);
+  const onAuthorizationInvalidatedRef = useRef(onAuthorizationInvalidated);
+  onAuthorizationInvalidatedRef.current = onAuthorizationInvalidated;
   const readOnly = isSupportMode();
+
+  useEffect(() => {
+    notifiedInvalidation.current = false;
+  }, [storeId]);
 
   const run = useCallback(async () => {
     const request = ++generation.current;
@@ -68,6 +75,17 @@ export function StoreConnectionCheck({ storeId, onReconnect, onRetrySync }: { st
       if (request !== generation.current) return;
       if (res.data?.success !== true || !valid(res.data.data)) throw new Error("invalid");
       setResult(res.data.data);
+      const invalidated = res.data.data.checks.some(
+        (check) => check.id === "connection" && check.code === "SHOPIFY_AUTHORIZATION_INVALID",
+      );
+      if (invalidated) {
+        if (!notifiedInvalidation.current) {
+          notifiedInvalidation.current = true;
+          onAuthorizationInvalidatedRef.current?.();
+        }
+      } else {
+        notifiedInvalidation.current = false;
+      }
     } catch (error) {
       if (request !== generation.current) return;
       const status = typeof error === "object" && error !== null && "status" in error ? (error as { status?: unknown }).status : undefined;

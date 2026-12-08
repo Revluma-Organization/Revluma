@@ -32,7 +32,7 @@ function withBudget(promise, ms, code) {
 
 function classifyShopifyError(error) {
   const status = Number(error?.status) || null;
-  if (error?.code === 'SHOPIFY_ACCESS_TOKEN_MISSING' || error?.code === 'SHOPIFY_CREDENTIAL_UNUSABLE' || status === 401) {
+  if (error?.code === 'SHOPIFY_ACCESS_TOKEN_MISSING' || error?.code === 'SHOPIFY_CREDENTIAL_UNUSABLE' || error?.code === 'SHOPIFY_REFRESH_TOKEN_INVALID' || status === 401) {
     return { code: 'SHOPIFY_AUTHORIZATION_INVALID', message: 'Shopify did not accept Revluma’s access. Reconnect the store to restore it.', action: 'reconnect' };
   }
   if (status === 402 || status === 423) {
@@ -66,7 +66,8 @@ async function liveShopifyCheck(store, graphql, shopifyMs = SHOPIFY_TIMEOUT_MS) 
     const scopes = new Set((data?.currentAppInstallation?.accessScopes || []).map(item => String(item?.handle || '')).filter(Boolean));
     return { ok: Boolean(data?.shop), latency_ms: Date.now() - started, shop_name: data?.shop?.name || null, scopes };
   } catch (error) {
-    return { ok: false, latency_ms: Date.now() - started, error: classifyShopifyError(error) };
+    const providerRejectedToken = Number(error?.status) === 401 || error?.code === 'SHOPIFY_REFRESH_TOKEN_INVALID';
+    return { ok: false, latency_ms: Date.now() - started, provider_rejected_token: providerRejectedToken, error: classifyShopifyError(error) };
   }
 }
 
@@ -150,9 +151,33 @@ async function runChecks({ db, store, graphql, now, shopifyMs, recordVerificatio
     // A live, accepted Shopify call is current proof of authorization.
     await db.stores.updateMany({ where: { id: store.id }, data: { authorization_verified_at: now } }).catch(() => null);
   }
+  let authorizationRevoked = false;
+  if (
+    !live.ok
+    && live.provider_rejected_token
+    && recordVerification
+    && typeof db?.$transaction === 'function'
+    && store.status !== 'disconnected'
+    && !['disconnected', 'authorization_revoked'].includes(store.integration_state)
+  ) {
+    try {
+      const { recordIntegrationEvent } = require('./integrationLifecycleStore');
+      const transition = await recordIntegrationEvent({
+        storeId: store.id,
+        type: 'authorization_revoked',
+        reasonCode: 'AUTHORIZATION_REVOKED',
+        observedAt: now,
+        source: 'shopify_connection_check',
+      }, db);
+      authorizationRevoked = Boolean(transition?.accepted);
+    } catch {
+      // Never block returning the explicit Shopify error if lifecycle persistence fails.
+    }
+  }
   const overall = checks.some(check => check.status === 'error') ? 'error'
     : checks.some(check => check.status === 'warning') ? 'warning' : 'ok';
   return { contract_version: CONTRACT_VERSION, store_id: store.id, shop_domain: store.shop_domain, overall, checks,
+    ...(authorizationRevoked ? { authorization_revoked: true } : {}),
     checked_at: now.toISOString(), duration_ms: Date.now() - startedAt };
 }
 

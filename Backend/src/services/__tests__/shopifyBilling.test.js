@@ -331,6 +331,32 @@ test('ensureBillingWebhookSubscription registers APP_SUBSCRIPTIONS_UPDATE via Gr
   assert.equal(existing.ok, true);
   assert.equal(existing.alreadyRegistered, true);
   assert.equal(existingCalls.length, 1);
+
+  const migratedCalls = [];
+  const migrated = await ensureBillingWebhookSubscription(store, {
+    env: { BACKEND_URL: 'https://api.example.test' },
+    graphql: async (_s, query, vars) => {
+      migratedCalls.push({ query, vars });
+      if (query.includes('webhookSubscriptions')) {
+        return {
+          webhookSubscriptions: {
+            nodes: [{ id: 'gid://shopify/WebhookSubscription/99', topic: 'APP_SUBSCRIPTIONS_UPDATE', uri: 'https://revluma-backend-vrsd.onrender.com/api/v1/webhooks/shopify/app_subscriptions/update' }],
+          },
+        };
+      }
+      return {
+        webhookSubscriptionUpdate: {
+          webhookSubscription: { id: vars.id, topic: 'APP_SUBSCRIPTIONS_UPDATE', uri: vars.subscription.uri },
+          userErrors: [],
+        },
+      };
+    },
+  });
+  assert.equal(migrated.ok, true);
+  assert.equal(migrated.alreadyRegistered, false);
+  assert.equal(migrated.migrated, true);
+  assert.equal(migrated.uri, 'https://api.example.test/api/v1/webhooks/shopify/app_subscriptions/update');
+  assert.equal(migratedCalls.length, 2);
 });
 
 test('commerceWebhookRoute POST /:provider falls back to x-shopify-topic header when topic is omitted from path', async () => {
