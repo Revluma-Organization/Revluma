@@ -77,14 +77,22 @@ async function persistVerifiedFindings(prisma, organizationId, findings) {
 }
 
 // Types whose detectors report a positive "evaluated, not present" result
-// (intelligenceFindingsAggregator `cleared`). Anything else is never cleared.
+// (intelligenceFindingsAggregator `cleared`). Comparative delta detectors
+// (`revenue_change`, `order_volume_change`, `returning_customer_change`,
+// `refund_increase`) and `no_storefront_events` stay out and are never cleared.
 const clearableTypes = new Set([
+  'integration_failure',
+  'storefront_domain_unconfigured',
+  'products_unpublished_or_unavailable',
+  'no_recent_orders',
+  'no_recorded_traffic',
+  'traffic_without_orders',
   'abandoned_checkouts_open',
   'inventory_stockouts',
   'active_products_zero_price',
-  'storefront_domain_unconfigured',
-  // Phase 5: closes once the pixel reports healthy again.
-  'pixel_tracking_gap',
+  'unfulfilled_orders_backlog',
+  ...FUNNEL_FINDING_TYPES,
+  ...LEAK_FINDING_TYPES,
 ]);
 
 /**

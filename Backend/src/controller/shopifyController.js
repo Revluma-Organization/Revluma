@@ -292,6 +292,35 @@ exports.launchShopify = async (req, res, next) => {
     }
 
     if (isConnected) {
+      // If a merchant/reviewer re-opens Revluma from Shopify Admin on a fresh
+      // browser or after cookie expiry, restore the session cookie when the
+      // launch HMAC timestamp is fresh and the workspace was provisioned for
+      // this shop (never bypassing password/MFA for manual accounts).
+      const tsSeconds = Number(req.query?.timestamp);
+      const isFreshLaunchTs = Number.isFinite(tsSeconds) && Math.abs(Date.now() - tsSeconds * 1000) <= 15 * 60 * 1000;
+      if (
+        isFreshLaunchTs
+        && existingStore?.organization_id
+        && typeof res.cookie === 'function'
+        && !req.cookies?.refresh_token
+        && typeof prisma?.organizations?.findUnique === 'function'
+        && typeof prisma?.users?.findUnique === 'function'
+      ) {
+        try {
+          const org = await prisma.organizations.findUnique({ where: { id: existingStore.organization_id } });
+          const ownerUser = org?.owner_id ? await prisma.users.findUnique({ where: { id: org.owner_id } }) : null;
+          if (ownerUser && ownerUser.status === 'active' && ownerUser.email === syntheticShopifyEmail(normalizedShop)) {
+            const sessions = getSessionSecurity();
+            const session = await sessions.startSession(req, res, ownerUser, { method: 'shopify', mfa: false });
+            res.cookie('refresh_token', session.refreshToken, {
+              ...buildCookieOptions(req, { path: '/api/v1/auth' }),
+              maxAge: Math.max(0, session.refreshMaxAgeMs),
+            });
+          }
+        } catch {
+          // Best-effort cookie bootstrap; dashboard will fall back to login if needed.
+        }
+      }
       const targetUrl = new URL('/dashboard', origin);
       targetUrl.searchParams.set('shop', normalizedShop);
       return res.redirect(targetUrl.toString());

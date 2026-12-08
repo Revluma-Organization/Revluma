@@ -555,3 +555,98 @@ test('launchShopify detects a revoked token (401) even before webhook delivery a
   assert.equal(events[0].event_type, 'authorization_revoked');
   assert.equal(events[0].source, 'shopify_launch');
 });
+
+test('launchShopify refreshes cookie session on re-open for Shopify-provisioned stores when timestamp is fresh', async () => {
+  const storeRow = {
+    id: 'store-reopen-1',
+    organization_id: 'org-reopen-1',
+    shop_domain: 'reopen-shop.myshopify.com',
+    platform: 'shopify',
+    access_token: 'enc',
+    status: 'active',
+    integration_state: 'connected',
+  };
+  let ownerEmail = 'shopify+reopen-shop@shops.getrevluma.com';
+  const dbPath = require.resolve('../../configs/database');
+  const gqlPath = require.resolve('../../services/shopifyGraphql');
+  const secPath = require.resolve('../../services/sessionSecurity');
+  const prevDb = require.cache[dbPath];
+  const prevGql = require.cache[gqlPath];
+  const prevSec = require.cache[secPath];
+
+  require.cache[dbPath] = {
+    id: dbPath,
+    filename: dbPath,
+    loaded: true,
+    exports: {
+      prisma: {
+        stores: { findFirst: async () => storeRow },
+        organizations: { findUnique: async () => ({ id: 'org-reopen-1', owner_id: 'user-reopen-1' }) },
+        users: { findUnique: async () => ({ id: 'user-reopen-1', email: ownerEmail, status: 'active' }) },
+      },
+    },
+  };
+  require.cache[gqlPath] = {
+    id: gqlPath,
+    filename: gqlPath,
+    loaded: true,
+    exports: { shopifyGraphql: async () => ({ shop: { id: 'gid://shopify/Shop/1' } }) },
+  };
+  require.cache[secPath] = {
+    id: secPath,
+    filename: secPath,
+    loaded: true,
+    exports: {
+      createSessionSecurity: () => ({
+        startSession: async () => ({ sessionId: 'sess-reopen', refreshToken: 'raw-refresh-reopen', refreshMaxAgeMs: 604800000 }),
+      }),
+    },
+  };
+  const ctrlPath = require.resolve('../shopifyController');
+  delete require.cache[ctrlPath];
+  const { launchShopify } = require('../shopifyController');
+
+  const sign = (ts) => {
+    const q = { shop: 'reopen-shop.myshopify.com', timestamp: String(ts) };
+    const msg = Object.keys(q).sort().map((k) => `${k}=${q[k]}`).join('&');
+    q.hmac = crypto.createHmac('sha256', process.env.SHOPIFY_API_SECRET).update(msg).digest('hex');
+    return q;
+  };
+
+  try {
+    const freshCookies = {};
+    let redirect1 = null;
+    await launchShopify(
+      { query: sign(Math.floor(Date.now() / 1000)), headers: { host: 'api.example.test' }, cookies: {} },
+      { cookie(name, val, opts) { freshCookies[name] = { val, opts }; }, redirect(u) { redirect1 = u; return this; }, status() { return { json() {} }; } },
+      (err) => { throw err; },
+    );
+    assert.equal(new URL(redirect1).pathname, '/dashboard');
+    assert.equal(freshCookies.refresh_token.val, 'raw-refresh-reopen');
+    assert.equal(freshCookies.refresh_token.opts.path, '/api/v1/auth');
+
+    // Manual email+password workspace owners must never bypass normal login via launch
+    ownerEmail = 'founder@brand.com';
+    const manualCookies = {};
+    await launchShopify(
+      { query: sign(Math.floor(Date.now() / 1000)), headers: { host: 'api.example.test' }, cookies: {} },
+      { cookie(name, val, opts) { manualCookies[name] = { val, opts }; }, redirect() { return this; }, status() { return { json() {} }; } },
+      (err) => { throw err; },
+    );
+    assert.equal(manualCookies.refresh_token, undefined);
+
+    // Stale timestamp must not bootstrap a fresh session cookie
+    ownerEmail = 'shopify+reopen-shop@shops.getrevluma.com';
+    const staleCookies = {};
+    await launchShopify(
+      { query: sign(Math.floor(Date.now() / 1000) - 3600), headers: { host: 'api.example.test' }, cookies: {} },
+      { cookie(name, val, opts) { staleCookies[name] = { val, opts }; }, redirect() { return this; }, status() { return { json() {} }; } },
+      (err) => { throw err; },
+    );
+    assert.equal(staleCookies.refresh_token, undefined);
+  } finally {
+    if (prevDb) require.cache[dbPath] = prevDb; else delete require.cache[dbPath];
+    if (prevGql) require.cache[gqlPath] = prevGql; else delete require.cache[gqlPath];
+    if (prevSec) require.cache[secPath] = prevSec; else delete require.cache[secPath];
+  }
+});

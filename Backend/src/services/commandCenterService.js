@@ -8,7 +8,8 @@
 const { retrieveIntegrationStates } = require('./revIntegrationState');
 const { RESOURCE_BY_ID, freshnessFor } = require('./revIntegrationEvidenceService');
 const { listFindings } = require('./intelligenceFindingsRepository');
-const { moneyAtRisk } = require('./findingContractV2');
+const { moneyAtRisk, contractOf } = require('./findingContractV2');
+const { formatMoney } = require('../utils/currencyFormat');
 const { buildSignalEvaluationSummary } = require('./intelligenceFindingsAggregator');
 const priorityFinding = require('./priorityFindingService');
 const { buildBusinessHealth, validateBusinessHealth } = require('./businessHealth');
@@ -123,6 +124,49 @@ const FINDING_EVIDENCE_SUMMARY = {
   refund_increase: 'Recorded refund transactions and order adjustment history.',
   returning_customer_change: 'Verified returning-buyer records across comparable periods.',
   integration_failure: 'Store authorization and synchronization status records.',
+  no_recent_orders: 'Certified order history and active catalog availability.',
+  storefront_domain_unconfigured: 'Synchronized Shopify primary domain and SSL settings.',
+  products_unpublished_or_unavailable: 'Synchronized Shopify product statuses across the catalog.',
+  no_recorded_traffic: 'Verified storefront session analytics across complete days.',
+  traffic_without_orders: 'Verified storefront sessions paired with zero completed orders.',
+  abandoned_checkouts_open: 'Open abandoned checkout records from the past 30 days.',
+  inventory_stockouts: 'Active location inventory levels across tracked physical variants.',
+  active_products_zero_price: 'Active catalog variant prices marked available for sale.',
+  unfulfilled_orders_backlog: 'Live unfulfilled orders aged beyond 48 hours.',
+  no_storefront_events: 'Storefront behavioral tracking records.',
+  abandoned_checkout_recovery_gap: 'Abandoned checkouts with contactable shoppers and subsequent 14-day orders.',
+  payment_decline_pattern: 'Gateway payment attempt and failure transaction records.',
+  discount_dependence: 'Discounted order share, code depth, and total markdown volume.',
+  discount_code_volume_spike: 'Weekly coupon code redemption volume against historical usage.',
+  policy_catalogue_mismatch: 'Store refund policy wording compared against digital catalog items.',
+  store_policies_missing: 'Synchronized Shopify legal policy records.',
+  traffic_to_unavailable_products: 'Storefront landing sessions hitting draft or archived product URLs.',
+  broken_internal_links: 'Storefront redirects and internal links pointing to unavailable items.',
+  late_fulfillment_against_promise: 'Fulfillment dispatch timestamps compared against shipping policy promises.',
+  high_risk_orders_fulfilled: 'Fulfilled orders flagged as high fraud risk by Shopify.',
+  refunds_concentrated_by_product: 'Item-level refund units against units sold over the lookback window.',
+  demand_weighted_stockouts: 'Out-of-stock tracked variants that recorded recent sales demand.',
+  theme_change_conversion_drop: 'Storefront session conversion before and after a theme publication.',
+  non_buying_traffic: 'Storefront traffic segments with zero cart or order progression.',
+  traffic_decline: 'Qualified daily storefront sessions versus the prior equal window.',
+  dead_end_traffic_source: 'Channel/source add-to-cart rate relative to the store baseline.',
+  device_conversion_gap: 'Mobile versus desktop add-to-cart conversion rates.',
+  cart_to_checkout_drop: 'Cart sessions progressing to checkout initiation.',
+  store_conversion_low: 'Qualified storefront session-to-order conversion rate.',
+  content_to_commerce_gap: 'Editorial/blog landing sessions and product link progression.',
+  product_page_content_gap: 'Active product description length and media coverage.',
+  price_anomaly: 'Active variant prices and compare-at prices across catalog categories.',
+  one_and_done_rate: 'Matured buyer cohorts with only one completed order.',
+  repeat_buyers_lapsing: 'Repeat buyers past twice their historical reorder interval.',
+  cohort_repeat_decline: '90-day repeat purchase rates across matured buyer cohorts.',
+  checkout_step_dropoff: 'Web Pixel checkout step-by-step progression rates.',
+  product_view_to_cart_gap: 'Web Pixel product-view to add-to-cart rates by SKU.',
+  cart_removal_concentration: 'Web Pixel cart removal rates concentrated on specific products.',
+  checkout_device_friction: 'Web Pixel checkout completion rates across device types.',
+  payment_method_device_gap: 'Device-level payment method distribution across orders.',
+  discount_code_rejected: 'Web Pixel rejected discount code attempts in live checkouts.',
+  checkout_error_recurring: 'Web Pixel store-side alerts occurring during live checkouts.',
+  pixel_tracking_gap: 'Revluma Web Pixel event freshness and session coverage against ShopifyQL.',
 };
 
 const FINDING_MATTERS_COPY = {
@@ -131,6 +175,17 @@ const FINDING_MATTERS_COPY = {
   refund_increase: 'Rising refund value can indicate product, fulfillment, or expectation issues worth examining early.',
   returning_customer_change: 'Changes in returning-buyer share affect repeat revenue stability over time.',
   integration_failure: 'Resolving data access or synchronization issues restores complete business visibility.',
+  abandoned_checkout_recovery_gap: 'Contactable shoppers reached checkout and abandoned without completing an order, highlighting follow-up or checkout friction.',
+  payment_decline_pattern: 'Elevated card payment declines block ready-to-buy shoppers at the final step.',
+  discount_dependence: 'High discount share compresses realized order margin when full-price conversion weakens.',
+  policy_catalogue_mismatch: 'Clear refund terms for digital items reduce buyer uncertainty and support disputes.',
+  traffic_to_unavailable_products: 'Shoppers landing on unpublished or removed product pages hit dead ends instead of purchasable items.',
+  non_buying_traffic: 'Non-converting traffic segments dilute overall conversion metrics and may reflect bot or mismatched traffic.',
+  device_conversion_gap: 'A large mobile-vs-desktop cart gap points to mobile product-page friction where most visitors browse.',
+  content_to_commerce_gap: 'Editorial traffic without product links or clear shopping paths rarely turns readers into buyers.',
+  product_page_content_gap: 'Thin descriptions or missing photos leave shoppers without sizing, material, or trust answers before adding to cart.',
+  unfulfilled_orders_backlog: 'Orders waiting past 48 hours increase cancellation and support risk.',
+  demand_weighted_stockouts: 'Recently selling items at zero inventory represent immediate blocked demand.',
 };
 
 const SYNC_DOMAIN_LABELS = {
@@ -463,6 +518,60 @@ function assessBriefingSituation({ snapshot, status, state, findings = [], featu
   return { state: 'normal', label: 'No major issue established', data_quality: dataQuality, data_quality_label: dataQualityLabel };
 }
 
+function buildConnectedThemes(presentedFindings = []) {
+  const active = (presentedFindings || []).filter(item => item && item.id && item.type);
+  if (active.length < 2) return [];
+  const byId = new Map(active.map(item => [item.id, item]));
+  const themes = [];
+  const coveredAnchors = new Set();
+
+  for (const anchor of active) {
+    if (coveredAnchors.has(anchor.id)) continue;
+    const links = Array.isArray(anchor.finding_contract?.cause_links) ? anchor.finding_contract.cause_links : [];
+    const linked = Array.isArray(anchor.connected_findings) && anchor.connected_findings.length
+      ? anchor.connected_findings
+      : active
+          .filter(other => other.id !== anchor.id && links.some(link => link?.type === other.type))
+          .map(other => {
+            const rel = links.find(link => link?.type === other.type)?.relation || 'related_symptom';
+            return {
+              id: other.id,
+              type: other.type,
+              title: other.title,
+              severity: other.severity || null,
+              relation: rel,
+              headline_amount: other.finding_contract?.money?.headline_amount ?? null,
+              currency: other.finding_contract?.money?.currency ?? null,
+            };
+          });
+    if (!linked.length) continue;
+    coveredAnchors.add(anchor.id);
+    for (const item of linked) coveredAnchors.add(item.id);
+    const causes = linked.filter(item => item.relation === 'possible_cause').map(item => item.title);
+    const effects = linked.filter(item => item.relation !== 'possible_cause').map(item => item.title);
+    const parts = [];
+    if (causes.length) parts.push(`Possible upstream signals also active: ${causes.slice(0, 2).join('; ')}.`);
+    if (effects.length) parts.push(`Related open signals: ${effects.slice(0, 2).join('; ')}.`);
+    parts.push('Linked by verified evidence relationships; association does not prove causation.');
+    themes.push({
+      anchor_finding_id: anchor.id,
+      anchor_type: anchor.type,
+      anchor_title: anchor.title,
+      related_count: linked.length,
+      related_findings: linked.slice(0, 4).map(item => ({
+        id: item.id,
+        type: item.type,
+        title: item.title,
+        relation: item.relation,
+        route: byId.get(item.id)?.investigation?.route || `/dashboard/rev-intell?finding=${encodeURIComponent(item.id)}`,
+      })),
+      statement: parts.join(' '),
+    });
+    if (themes.length >= 3) break;
+  }
+  return themes;
+}
+
 function composeBriefing({
   snapshot,
   previousSnapshot = null,
@@ -474,6 +583,7 @@ function composeBriefing({
   operationalActivity = null,
   warnings,
   reportingPeriod = null,
+  moneyAtRiskSummary = null,
   now = new Date(),
 }) {
   const primary = findings[0] || null;
@@ -570,13 +680,28 @@ function composeBriefing({
     featuredIntelligence,
   });
 
+  const connectedThemes = buildConnectedThemes(presentedFindings);
+  const currencyTotals = Array.isArray(moneyAtRiskSummary?.currencies) ? moneyAtRiskSummary.currencies : [];
+  const moneyContextParts = currencyTotals
+    .filter(item => Number(item?.low) > 0 && typeof item?.currency === 'string')
+    .slice(0, 2)
+    .map(item => formatMoney(item.low, item.currency, { fractionDigits: 2 }) || `${item.currency} ${Number(item.low).toFixed(2)}`);
+  const moneyContextNote = moneyContextParts.length
+    ? ` Deduplicated conservative money at risk across active verified findings is ${moneyContextParts.join(' + ')}.`
+    : '';
+  const primaryMoney = primary ? contractOf(primary)?.money : null;
+  const primaryMoneyNote = primaryMoney && Number(primaryMoney.headline_amount) > 0 && primaryMoney.currency
+    ? ` Verified conservative exposure for this issue is ${formatMoney(primaryMoney.headline_amount, primaryMoney.currency, { fractionDigits: 2 }) || `${primaryMoney.currency} ${Number(primaryMoney.headline_amount).toFixed(2)}`}.`
+    : '';
+
   return {
     headline, summary, tone,
-    observation: primary ? 'This priority finding was verified by the intelligence pipeline. Its evidence establishes the observation, not an unrecorded cause.' : null,
-    implication: primary ? 'Review the finding evidence to understand the affected business area and the limits of the conclusion.' : null,
+    observation: primary ? `This priority finding was verified by the intelligence pipeline. Its evidence establishes the observation, not an unrecorded cause.${primaryMoneyNote}` : null,
+    implication: primary ? `Review the finding evidence to understand the affected business area and the limits of the conclusion.${moneyContextNote}` : null,
     evidence_quality: status === 'current' && snapshot?.computation_status === 'complete' ? 'complete_snapshot' : status,
     no_findings_note: !primary && snapshot ? 'No open verified priority findings are recorded. This is not proof that no issue exists outside the checks and evidence available to Revluma.' : null,
     limitations: [...new Set(limitations.filter(Boolean))].slice(0, 12),
+    connected_themes: connectedThemes,
     next_investigation: next,
     generated_at: iso(snapshot?.generated_at),
     previous_generated_at: previousGeneratedAt,
@@ -687,7 +812,7 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     duplicate_finding_ids: candidate.duplicates,
   }));
   const presentedFindings = priority.candidates.slice(0, 8).map(candidate => {
-    const presented = priorityFinding.presentPriorityFinding(candidate, organizationId);
+    const presented = priorityFinding.presentPriorityFinding(candidate, organizationId, { relatedFindings: scopedFindings });
     return { ...presented, next_step: { label: 'Investigate with Rev', route: presented.investigation.route } };
   });
   if (presentedFindings[0] && priority.tie) presentedFindings[0].priority.tie = priority.tie;
@@ -783,6 +908,8 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     ? primaryProfile.shop_name.trim()
     : primaryStore?.shop_domain || null;
 
+  const storeMoneyAtRisk = moneyAtRiskFor(scopedFindings, primaryStore);
+
   return {
     contract_version: CONTRACT_VERSION,
     read_only: true,
@@ -822,12 +949,13 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
       operationalActivity,
       warnings,
       reportingPeriod: healthPeriod ? reportingPeriod : null,
+      moneyAtRiskSummary: storeMoneyAtRisk,
       now,
     }),
     metrics: buildMetrics(snapshot, state, status),
     priority_finding: presentedFindings[0] || null,
     // Deduplicated money at risk for the selected store (finding contract v2).
-    money_at_risk: moneyAtRiskFor(scopedFindings, primaryStore),
+    money_at_risk: storeMoneyAtRisk,
     priority_selection: {
       method_version: priorityFinding.PRIORITY_METHOD_VERSION,
       eligible_count: priority.candidates.length,
