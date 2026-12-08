@@ -2552,3 +2552,24 @@ model order_money_audits {
   @@index([store_id, created_at(sort: Desc)], map: "idx_order_money_audits_store_created")
   @@index([created_at], map: "idx_order_money_audits_created")
 }
+
+/// Persisted public zero-login storefront audit cards served at
+/// getrevluma.com/scan/<id>. Stores public storefront telemetry only.
+model public_storefront_scans {
+  id             String   @id @db.Text
+  domain         String   @db.Text
+  compare_domain String?  @db.Text
+  is_sample      Boolean  @default(false)
+  score          Int
+  score_band     String   @db.Text
+  critical_count Int      @default(0)
+  warning_count  Int      @default(0)
+  pass_count     Int      @default(0)
+  report_version Int      @default(2)
+  report         Json
+  compare_report Json?
+  created_at     DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([domain, created_at(sort: Desc)], map: "idx_public_storefront_scans_domain_created")
+  @@index([created_at(sort: Desc)], map: "idx_public_storefront_scans_created")
+}
