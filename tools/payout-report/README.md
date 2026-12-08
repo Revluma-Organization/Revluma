@@ -79,9 +79,12 @@ settlement account), with the payout report as the supporting document. So:
 - **One block per payout** in the transaction pages, ending in a payout total
   equal to the bank deposit, with payment method (card brand, Klarna, Swish)
   and the amount the customer paid when it was in another currency.
-- **Paid out after this period**: transactions dated in the month that Shopify
-  paid out the next month. This is the month-end balance still at Shopify.
-  It is not in the totals, and only rows dated in the month are counted.
+- **Paid out after this period** (only with `--year-end`): transactions dated
+  in the period that Shopify paid out after it, i.e. the balance still at
+  Shopify on the closing date. Not in the totals; only rows dated in the
+  period are counted. Use it for the fiscal year-end report (December for a
+  calendar year). Monthly reports leave it out so each one matches the bank
+  statement's deposits for the month and nothing else.
 - **VAT on fees** is labelled as such, with a note: it is the VAT Shopify
   charged on its own fees, not VAT on sales.
 

@@ -672,7 +672,10 @@ def build(args: argparse.Namespace) -> Path:
 
     # ------------------------------------------------- paid out after the period
     # Only meaningful when the export runs to the end of the period; otherwise the list is partial.
-    after = paid_after(txns, start, end) if last_txn and last_txn >= end else []
+    after = paid_after(txns, start, end) if args.year_end and last_txn and last_txn >= end else []
+    if args.year_end and not after:
+        print("note: --year-end given but the export does not run to the end of the period, "
+              "or nothing was paid out after it; no year-end section added", file=sys.stderr)
     if after and not multi_ccy:
         a_txns = [t for p in after for t in p.txns]
         story.append(KeepTogether([
@@ -921,6 +924,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--prepared-by", default="", help="shown in the source box if not in the company file")
     ap.add_argument("--include-pending", action="store_true", help="include transactions not yet in a payout")
     ap.add_argument("--no-detail", action="store_true", help="skip the transaction list pages")
+    ap.add_argument("--year-end", action="store_true",
+                    help="add 'Paid out after this period' (sales in the period paid out later), for the "
+                         "fiscal year-end report; monthly reports leave it out so they match the bank statement")
     ap.add_argument("--draft", action="store_true",
                     help="review copy: watermark every page DRAFT and allow Excel-damaged payout IDs")
     args = ap.parse_args(argv)

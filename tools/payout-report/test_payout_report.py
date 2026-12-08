@@ -114,3 +114,23 @@ def test_paid_after_counts_only_rows_dated_in_the_period():
             mk((2026, 12, 1), date(2026, 12, 7), "B", "40")]     # same payout but dated after: not counted
     after = pr.paid_after(txns, date(2026, 11, 1), date(2026, 11, 30))
     assert [(p.payout_id, len(p.txns), p.net) for p in after] == [("B", 1, Decimal("20"))]
+
+
+def test_paid_after_section_only_in_year_end_reports(tmp_path):
+    fitz = pytest.importorskip("pymupdf")
+    head = ("Transaction Date,Type,Order,Card Brand,Card Source,Payout Status,Payout Date,Payout ID,"
+            "Available On,Amount,Fee,Net,Checkout,Payment Method Name,Presentment Amount,"
+            "Presentment Currency,Currency,VAT\n")
+    rows = [
+        "2026-11-10 10:00:00 +0100,charge,2,visa,online,paid,2026-11-16,222222222222,2026-11-13,500.00,10.00,490.00,#2,card,500.00,SEK,SEK,0.00",
+        "2026-11-30 10:00:00 +0100,charge,4,visa,online,paid,2026-12-07,333333333333,2026-12-03,50.00,1.00,49.00,#4,card,50.00,SEK,SEK,0.00",
+    ]
+    csv_path = tmp_path / "t.csv"
+    csv_path.write_text(head + "\n".join(rows) + "\n", encoding="utf-8")
+    base = ["--company", str(HERE / "sample" / "company.json"), "--transactions", str(csv_path),
+            "--from", "2026-11-01", "--to", "2026-11-30"]
+    pr.main(base + ["--out", str(tmp_path / "m.pdf")])
+    pr.main(base + ["--out", str(tmp_path / "y.pdf"), "--year-end"])
+    text = lambda f: " ".join(p.get_text() for p in fitz.open(str(tmp_path / f)))
+    assert "Paid out after this period" not in text("m.pdf")
+    assert "Paid out after this period" in text("y.pdf") and "333333333333" in text("y.pdf")
