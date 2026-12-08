@@ -53,6 +53,8 @@ from reportlab.platypus import (
 INK = colors.HexColor("#0C0A1D")
 MUTED = colors.HexColor("#5B5870")
 LINE = colors.HexColor("#DAD8E3")
+AMBER = colors.HexColor("#F2C46D")
+AMBER_WASH = colors.HexColor("#FFF8EB")
 WASH = colors.HexColor("#F4F3F8")
 ACCENT = colors.HexColor("#2B13CF")
 WARN = colors.HexColor("#B42318")
@@ -99,7 +101,18 @@ LABELS = {
         "check_rows": "Every row: Amount minus Fee equals Net",
         "check_pending": "Pending transactions (not yet in a payout) left out",
         "check_ccy": "One currency in the period",
-        "check_complete": "Every payout fully covered by the export",
+        "check_complete": "Every payout in this report fully covered by the export",
+        "check_left_out": "Payouts left out (not fully in the export)",
+        "left_out_title": "Not included in this report",
+        "left_out_one": ("One payout dated in this period is not included: {items}. The source export "
+                         "starts {first} and ends {last}, so it does not hold every transaction in this "
+                         "payout, and its total cannot be confirmed from it. The payout and its amount can "
+                         "be looked up by ID in Shopify admin (Finance &gt; Payouts)."),
+        "left_out_many": ("{n} payouts dated in this period are not included: {items}. The source export "
+                          "starts {first} and ends {last}, so it does not hold every transaction in these "
+                          "payouts, and their totals cannot be confirmed from it. Each payout and its amount "
+                          "can be looked up by ID in Shopify admin (Finance &gt; Payouts)."),
+        "note": "Note",
         "check_ids": "Payout IDs intact",
         "draft": "DRAFT - NOT FOR ACCOUNTING",
         "ok": "OK",
@@ -151,7 +164,18 @@ LABELS = {
         "check_rows": "Varje rad: Belopp minus Avgift är lika med Netto",
         "check_pending": "Väntande transaktioner (ännu inte utbetalda) ej medräknade",
         "check_ccy": "En valuta under perioden",
-        "check_complete": "Varje utbetalning helt täckt av exporten",
+        "check_complete": "Varje utbetalning i rapporten helt täckt av exporten",
+        "check_left_out": "Utbetalningar ej medräknade (inte helt i exporten)",
+        "left_out_title": "Ingår inte i rapporten",
+        "left_out_one": ("En utbetalning daterad under perioden ingår inte: {items}. Källexporten "
+                         "börjar {first} och slutar {last}, så den innehåller inte alla transaktioner i "
+                         "utbetalningen och dess belopp kan inte bekräftas från den. Utbetalningen och dess "
+                         "belopp finns under sitt ID i Shopify admin (Finance &gt; Payouts)."),
+        "left_out_many": ("{n} utbetalningar daterade under perioden ingår inte: {items}. Källexporten "
+                          "börjar {first} och slutar {last}, så den innehåller inte alla transaktioner i "
+                          "dessa utbetalningar och deras belopp kan inte bekräftas från den. Varje utbetalning "
+                          "och dess belopp finns under sitt ID i Shopify admin (Finance &gt; Payouts)."),
+        "note": "Notera",
         "check_ids": "Utbetalnings-ID intakta",
         "draft": "UTKAST - EJ FÖR BOKFÖRING",
         "ok": "OK",
@@ -403,10 +427,15 @@ def build(args: argparse.Namespace) -> Path:
             "exactly as Shopify downloads it, without opening and saving it in Excel. "
             "(--draft makes a review copy marked DRAFT.)")
     payouts = group_payouts(txns, start, end, args.include_pending)
+    # A payout only partly inside the export would show a total that does not
+    # match the bank. Leave it out of the figures and say so on the report.
     partial = possibly_incomplete(payouts, txns)
+    payouts = [p for p in payouts if p not in partial]
+    first_txn = min((t.when.date() for t in txns), default=None)
+    last_txn = max((t.when.date() for t in txns), default=None)
     for p in partial:
-        print(f"warning: payout {p.payout_date} may be incomplete: the export covers "
-              f"{min(t.when.date() for t in txns)} to {max(t.when.date() for t in txns)}", file=sys.stderr)
+        print(f"note: payout {p.payout_date} ({p.payout_id}) left out: the export covers "
+              f"{first_txn} to {last_txn}, not all of its transactions", file=sys.stderr)
     currencies = sorted({t.currency for p in payouts for t in p.txns}) or [company.get("currency", "")]
     has_vat = any(p.vat is not None for p in payouts)
 
@@ -520,6 +549,14 @@ def build(args: argparse.Namespace) -> Path:
     story += [summary]
     if multi_ccy:
         story.append(P(f"More than one currency ({', '.join(currencies)}); totals are shown per payout only.", "muted"))
+    if partial:
+        items = "; ".join(f"{fdate(p.payout_date)} (ID {esc(p.payout_id or L['pending'])})" for p in partial)
+        body = L["left_out_one" if len(partial) == 1 else "left_out_many"].format(n=len(partial), items=items, first=fdate(first_txn), last=fdate(last_txn))
+        nb = Table([[P(f"<b>{L['left_out_title']}</b><br/>{body}", "body")]])
+        nb.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.8, AMBER), ("BACKGROUND", (0, 0), (-1, -1), AMBER_WASH),
+                                ("TOPPADDING", (0, 0), (-1, -1), 6), ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+                                ("LEFTPADDING", (0, 0), (-1, -1), 7), ("RIGHTPADDING", (0, 0), (-1, -1), 7)]))
+        story += [Spacer(1, 6), nb]
     story.append(Spacer(1, 10))
 
     # ---------------------------------------------------------------- payouts
@@ -562,8 +599,9 @@ def build(args: argparse.Namespace) -> Path:
         (L["check_rows"], not row_bad, f"{len(row_bad)}" if row_bad else ""),
         (L["check_ccy"], not multi_ccy, ", ".join(currencies) if multi_ccy else currencies[0]),
     ]
-    checks.append((L["check_complete"], not partial,
-                   ", ".join(p.payout_date.isoformat() for p in partial) if partial else ""))
+    checks.append((L["check_complete"], True, ""))
+    if partial:
+        checks.append((L["check_left_out"], None, ", ".join(fdate(p.payout_date) for p in partial)))
     if bad_ids:
         checks.append((L["check_ids"], False, f"{len(bad_ids)} damaged by Excel"))
     pending_n = sum(1 for t in txns if not t.payout_id) if not args.include_pending else 0
@@ -571,7 +609,9 @@ def build(args: argparse.Namespace) -> Path:
         checks.append((L["check_pending"], True, str(pending_n)))
     crow = [[P(f"<b>{L['checks']}</b>"), "", ""]]
     for label, ok, note in checks:
-        crow.append([P(label), P(f"<font color='{'#067647' if ok else '#B42318'}'><b>{L['ok'] if ok else L['fail']}</b></font>"), P(note, "muted")])
+        # ok: True = OK (green), False = needs a look (red), None = disclosed on the report (amber)
+        colour, word = ("#067647", L["ok"]) if ok else ("#B54708", L["note"]) if ok is None else ("#B42318", L["fail"])
+        crow.append([P(label), P(f"<font color='{colour}'><b>{word}</b></font>"), P(note, "muted")])
     ct = Table(crow, colWidths=[110 * mm, 22 * mm, None])
     ct.setStyle(TableStyle([
         ("SPAN", (0, 0), (-1, 0)),

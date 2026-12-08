@@ -3,6 +3,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 import payout_report as pr
 
 HERE = Path(__file__).parent
@@ -71,3 +73,31 @@ def test_payouts_outside_the_export_window_are_flagged():
     flagged = [p.payout_date.isoformat() for p in pr.possibly_incomplete(payouts, txns)]
     # 9 Nov can hold late-October sales; 7 Dec can hold 1-2 Dec sales. The rest are covered.
     assert flagged == ["2026-11-09", "2026-12-07"]
+
+
+def test_partly_covered_payout_is_left_out_of_the_totals_and_disclosed(tmp_path):
+    # Export starts 25 Oct; the 2 Nov payout may hold sales from before then.
+    head = ("Transaction Date,Type,Order,Card Brand,Card Source,Payout Status,Payout Date,Payout ID,"
+            "Available On,Amount,Fee,Net,Checkout,Payment Method Name,Presentment Amount,"
+            "Presentment Currency,Currency,VAT\n")
+    rows = [
+        "2026-10-25 10:00:00 +0100,charge,1,visa,online,paid,2026-11-02,111111111111,2026-10-29,100.00,2.00,98.00,#1,card,100.00,SEK,SEK,0.00",
+        "2026-11-10 10:00:00 +0100,charge,2,visa,online,paid,2026-11-16,222222222222,2026-11-13,500.00,10.00,490.00,#2,card,500.00,SEK,SEK,0.00",
+        "2026-11-11 10:00:00 +0100,charge,3,visa,online,paid,2026-11-16,222222222222,2026-11-13,300.00,6.00,294.00,#3,card,300.00,SEK,SEK,0.00",
+        "2026-11-30 10:00:00 +0100,charge,4,visa,online,paid,2026-12-07,333333333333,2026-12-03,50.00,1.00,49.00,#4,card,50.00,SEK,SEK,0.00",
+    ]
+    csv_path = tmp_path / "t.csv"
+    csv_path.write_text(head + "\n".join(rows) + "\n", encoding="utf-8")
+    txns = pr.load_transactions(csv_path)
+    kept = [p for p in pr.group_payouts(txns, date(2026, 11, 1), date(2026, 11, 30), False)
+            if p not in pr.possibly_incomplete(pr.group_payouts(txns, date(2026, 11, 1), date(2026, 11, 30), False), txns)]
+    assert [p.payout_id for p in kept] == ["222222222222"]
+
+    out = tmp_path / "r.pdf"
+    pr.main(["--company", str(HERE / "sample" / "company.json"), "--transactions", str(csv_path),
+             "--from", "2026-11-01", "--to", "2026-11-30", "--out", str(out)])
+    fitz = pytest.importorskip("pymupdf")
+    text = " ".join(page.get_text() for page in fitz.open(str(out)))
+    assert "784.00" in text            # net of the 16 Nov payout only
+    assert "882.00" not in text        # never the total including the partial payout
+    assert "Not included in this report" in text and "111111111111" in text

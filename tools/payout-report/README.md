@@ -62,9 +62,14 @@ A payout holds sales from up to about two weeks before its date. For a
 monthly report by payout date, ask for an export that starts at least two
 weeks before the month's **first** payout date. Look up that date first: with
 weekly Monday payouts, November 2026's first payout was 2 Nov, so the export
-must start by 19 Oct (ask for 15 Oct to 30 Nov). The
-"Every payout fully covered by the export" check flags any payout that may be
-missing sales because the export starts too late or ends too early.
+must start by 19 Oct (ask for 15 Oct to 30 Nov).
+
+If the export starts too late or ends too early for a payout, that payout is
+**left out of the totals** rather than shown with a figure that would not match
+the bank. The report says so in an amber "Not included in this report" box with
+the payout's date and ID, and the checks list it as "Note". Every figure that
+is on the report is then complete. To include it, get an export that covers it
+and run the report again.
 
 ## Before you send it
 
