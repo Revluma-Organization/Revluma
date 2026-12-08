@@ -42,3 +42,32 @@ def test_pdf_builds_in_both_languages(tmp_path):
                  "--from", "2026-11-23", "--to", "2026-11-29", "--lang", lang, "--out", str(out)])
         data = out.read_bytes()
         assert data.startswith(b"%PDF") and len(data) > 3000
+
+
+def test_excel_resaved_export_is_read_and_damage_is_caught(tmp_path):
+    # Swedish Excel re-saves with ";" and turns 12-digit payout IDs into 1,67381E+11.
+    src = SAMPLE.read_text(encoding="utf-8").splitlines()
+    rows = [line.replace(",", ";") for line in src]
+    damaged = tmp_path / "excel.csv"
+    damaged.write_text("\n".join(r.replace(";118200003652;", ";1,182E+11;") for r in rows), encoding="utf-8")
+    txns = pr.load_transactions(damaged)
+    assert len(txns) == len(src) - 1
+    assert pr.damaged_ids(txns) == ["1,182E+11"]
+    args = ["--company", str(HERE / "sample" / "company.json"), "--transactions", str(damaged),
+            "--from", "2026-11-01", "--to", "2026-11-30", "--out", str(tmp_path / "r.pdf")]
+    import pytest
+    with pytest.raises(SystemExit):
+        pr.main(args)
+    pr.main(args + ["--draft"])
+    assert (tmp_path / "r.pdf").read_bytes().startswith(b"%PDF")
+
+
+def test_payouts_outside_the_export_window_are_flagged():
+    # Export of sales 1-30 Nov, weekly Monday payouts (the Matsilver pattern).
+    from types import SimpleNamespace as NS
+    from datetime import datetime
+    txns = [NS(when=datetime(2026, 11, d)) for d in (1, 15, 30)]
+    payouts = [NS(payout_date=date(2026, 11, d) if d < 32 else date(2026, 12, 7)) for d in (9, 16, 23, 30, 37)]
+    flagged = [p.payout_date.isoformat() for p in pr.possibly_incomplete(payouts, txns)]
+    # 9 Nov can hold late-October sales; 7 Dec can hold 1-2 Dec sales. The rest are covered.
+    assert flagged == ["2026-11-09", "2026-12-07"]

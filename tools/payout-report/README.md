@@ -44,6 +44,26 @@ python3 payout_report.py \
   (normally leave this off).
 - `--no-detail` skips the transaction list pages.
 
+## Files re-saved in Excel
+
+Ask the merchant to send the export **exactly as Shopify downloads it**.
+Opening it in Excel and saving it (common on Swedish computers) changes it:
+
+- the separator becomes `;` (the tool reads this fine), and
+- the 12-digit payout IDs become `1,67381E+11`. The digits are lost, so the
+  payouts can no longer be matched in Shopify or on the bank statement.
+
+The tool refuses to make a report from damaged IDs. `--draft` makes a review
+copy with DRAFT on every page, for checking the numbers only.
+
+## Cover whole payouts
+
+A payout holds sales from up to about two weeks before its date. For a
+monthly report by payout date, ask for an export that starts about three
+weeks before the month (e.g. 10 Oct to 30 Nov for November). The
+"Every payout fully covered by the export" check flags any payout that may be
+missing sales because the export starts too late or ends too early.
+
 ## Before you send it
 
 - Read the **Reconciliation checks** box. Anything marked "Check" (or a

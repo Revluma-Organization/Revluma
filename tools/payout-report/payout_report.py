@@ -26,10 +26,11 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import sys
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -98,6 +99,9 @@ LABELS = {
         "check_rows": "Every row: Amount minus Fee equals Net",
         "check_pending": "Pending transactions (not yet in a payout) left out",
         "check_ccy": "One currency in the period",
+        "check_complete": "Every payout fully covered by the export",
+        "check_ids": "Payout IDs intact",
+        "draft": "DRAFT - NOT FOR ACCOUNTING",
         "ok": "OK",
         "fail": "Check",
         "no_rows": "No payouts in this period.",
@@ -147,6 +151,9 @@ LABELS = {
         "check_rows": "Varje rad: Belopp minus Avgift är lika med Netto",
         "check_pending": "Väntande transaktioner (ännu inte utbetalda) ej medräknade",
         "check_ccy": "En valuta under perioden",
+        "check_complete": "Varje utbetalning helt täckt av exporten",
+        "check_ids": "Utbetalnings-ID intakta",
+        "draft": "UTKAST - EJ FÖR BOKFÖRING",
         "ok": "OK",
         "fail": "Kontrollera",
         "no_rows": "Inga utbetalningar under perioden.",
@@ -261,9 +268,26 @@ def _col(row: dict[str, str], *names: str) -> str | None:
     return None
 
 
+EXCEL_NUMBER = re.compile(r"^\d+(?:[.,]\d+)?E\+\d+$", re.IGNORECASE)
+
+
+def _delimiter(path: Path) -> str:
+    """Shopify writes commas; Excel in Swedish (and many EU) locales re-saves
+    with semicolons. Pick whichever splits the header into more columns."""
+    with path.open(newline="", encoding="utf-8-sig") as fh:
+        head = fh.readline()
+    return max((",", ";", "\t"), key=head.count)
+
+
+def damaged_ids(txns: list["Txn"]) -> list[str]:
+    """Payout IDs Excel turned into scientific notation (1,67381E+11). The
+    original digits are gone, so they cannot be matched in Shopify."""
+    return sorted({t.payout_id for t in txns if EXCEL_NUMBER.match(t.payout_id)})
+
+
 def load_transactions(path: Path) -> list[Txn]:
     with path.open(newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
+        reader = csv.DictReader(fh, delimiter=_delimiter(path))
         headers = {h.strip().lower() for h in (reader.fieldnames or [])}
         required = {"transaction date", "type", "amount", "fee", "net", "currency"}
         missing = required - headers
@@ -319,6 +343,24 @@ def group_payouts(txns: list[Txn], start: date, end: date, include_pending: bool
 # ----------------------------------------------------------------- formatting
 
 
+# Shopify Payments pays out on a schedule (daily or weekly), a few business
+# days after the sale. A payout can therefore hold sales from up to about two
+# weeks before its date. If the export starts later than that, or ends before
+# the payout's sales could all have happened, the payout may be missing rows
+# and its total will not match the bank statement.
+PAYOUT_LOOKBACK = timedelta(days=14)
+PAYOUT_MIN_LAG = timedelta(days=2)
+
+
+def possibly_incomplete(payouts: list[Payout], txns: list[Txn]) -> list[Payout]:
+    if not txns:
+        return []
+    first = min(t.when.date() for t in txns)
+    last = max(t.when.date() for t in txns)
+    return [p for p in payouts if p.payout_date and (
+        p.payout_date - PAYOUT_LOOKBACK < first or p.payout_date - PAYOUT_MIN_LAG > last)]
+
+
 def fmt(v: Decimal | None, lang: str) -> str:
     if v is None:
         return ""
@@ -353,7 +395,18 @@ def build(args: argparse.Namespace) -> Path:
         raise SystemExit("--to is before --from")
 
     txns = load_transactions(src)
+    bad_ids = damaged_ids(txns)
+    if bad_ids and not args.draft:
+        raise SystemExit(
+            f"{src.name}: {len(bad_ids)} payout ID(s) were damaged by Excel ({', '.join(bad_ids[:3])}...). "
+            "The digits are lost and cannot be matched in Shopify. Ask the merchant to send the export "
+            "exactly as Shopify downloads it, without opening and saving it in Excel. "
+            "(--draft makes a review copy marked DRAFT.)")
     payouts = group_payouts(txns, start, end, args.include_pending)
+    partial = possibly_incomplete(payouts, txns)
+    for p in partial:
+        print(f"warning: payout {p.payout_date} may be incomplete: the export covers "
+              f"{min(t.when.date() for t in txns)} to {max(t.when.date() for t in txns)}", file=sys.stderr)
     currencies = sorted({t.currency for p in payouts for t in p.txns}) or [company.get("currency", "")]
     has_vat = any(p.vat is not None for p in payouts)
 
@@ -509,6 +562,10 @@ def build(args: argparse.Namespace) -> Path:
         (L["check_rows"], not row_bad, f"{len(row_bad)}" if row_bad else ""),
         (L["check_ccy"], not multi_ccy, ", ".join(currencies) if multi_ccy else currencies[0]),
     ]
+    checks.append((L["check_complete"], not partial,
+                   ", ".join(p.payout_date.isoformat() for p in partial) if partial else ""))
+    if bad_ids:
+        checks.append((L["check_ids"], False, f"{len(bad_ids)} damaged by Excel"))
     pending_n = sum(1 for t in txns if not t.payout_id) if not args.include_pending else 0
     if pending_n:
         checks.append((L["check_pending"], True, str(pending_n)))
@@ -586,6 +643,14 @@ def build(args: argparse.Namespace) -> Path:
             canvas.setStrokeColor(INK)
             canvas.setLineWidth(0.8)
             canvas.line(lm, h - 17.5 * mm, w - rm, h - 17.5 * mm)
+        if args.draft:
+            canvas.saveState()
+            canvas.setFillColor(colors.Color(0.85, 0.2, 0.2, alpha=0.13))
+            canvas.setFont("Helvetica-Bold", 46)
+            canvas.translate(w / 2, h / 2)
+            canvas.rotate(45)
+            canvas.drawCentredString(0, 0, L["draft"])
+            canvas.restoreState()
         canvas.setStrokeColor(LINE)
         canvas.setLineWidth(0.5)
         canvas.line(lm, 13 * mm, w - rm, 13 * mm)
@@ -667,6 +732,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--prepared-by", default="", help="shown in the source box if not in the company file")
     ap.add_argument("--include-pending", action="store_true", help="include transactions not yet in a payout")
     ap.add_argument("--no-detail", action="store_true", help="skip the transaction list pages")
+    ap.add_argument("--draft", action="store_true",
+                    help="review copy: watermark every page DRAFT and allow Excel-damaged payout IDs")
     args = ap.parse_args(argv)
     out = build(args)
     print(out)
