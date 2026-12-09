@@ -393,10 +393,13 @@ exports.chat = async (req, res, next) => {
       const { attachRequestedFindingReference } = require('../services/findingChatContext');
       mlResult.data = attachRequestedFindingReference(mlResult.data, selectedFinding);
     }
+    // Persist storefront scan v2 report best-effort before building revContent so share links resolve.
+    await _persistStorefrontScanBestEffort(mlResult.data);
     // Flatten the structured response contract for backwards-compatible
     // consumers while preserving the evidence-bearing fields.
     const revData = { ...mlResult.data, ...(mlResult.data?.response || {}) };
     const responseType = revData.response_type || 'analysis';
+    const boundedStorefrontReview = _boundedStorefrontReview(mlResult.data?.storefront_review);
 
     // 8. Persist Rev response — structure depends on response type
     const revMsgId = uuidv4();
@@ -410,6 +413,7 @@ exports.chat = async (req, res, next) => {
         response_mode: revData.response_mode || null,
         mode_reason: revData.mode_reason || null,
         investigation_outcome: revData.investigation_outcome || null,
+        ...(boundedStorefrontReview ? { storefront_review: boundedStorefrontReview } : {}),
       };
     } else {
       // Full 6-part analysis
@@ -444,6 +448,7 @@ exports.chat = async (req, res, next) => {
         claims: mlResult.data?.claims || [],
         consistency: mlResult.data?.consistency || null,
         reliability: mlResult.data?.reliability || null,
+        ...(boundedStorefrontReview ? { storefront_review: boundedStorefrontReview } : {}),
       };
     }
 
@@ -546,6 +551,7 @@ exports.chat = async (req, res, next) => {
       claims: mlResult.data?.claims || [],
       consistency: mlResult.data?.consistency || null,
       reliability: mlResult.data?.reliability || null,
+      ...(boundedStorefrontReview ? { storefront_review: boundedStorefrontReview } : {}),
       read_only:       mlResult.data?.read_only ?? true,
       meta: {
         correlation_id:             correlationId,
@@ -1655,6 +1661,26 @@ exports.updateIntelligenceFinding = async (req, res, next) => {
 
 const MAX_PERSISTED_EVIDENCE_ITEMS = 60;
 
+async function _persistStorefrontScanBestEffort(data) {
+  const scanV2 = data?.storefront_review?.scan_v2;
+  if (!scanV2 || typeof scanV2 !== 'object' || scanV2.is_sample || !scanV2.scan_id || scanV2.persisted) {
+    return false;
+  }
+  try {
+    const { persistScanResult } = require('../services/publicStorefrontScanService');
+    const saved = await persistScanResult(scanV2, scanV2.compare_report || null);
+    if (saved) {
+      scanV2.persisted = true;
+      if (scanV2.compare_report && typeof scanV2.compare_report === 'object') {
+        scanV2.compare_report.persisted = true;
+      }
+    }
+    return Boolean(saved);
+  } catch {
+    return false;
+  }
+}
+
 function _boundedResultForPersistence(data) {
   const evidence = data?.evidence ? { ...data.evidence } : null;
   if (evidence && Array.isArray(evidence.items)) {
@@ -1723,11 +1749,148 @@ function _boundedResultForPersistence(data) {
     // and stop reason — sanitized, so audits never infer them from prose.
     execution_trace: _sanitizeExecutionTrace(data?.execution_trace),
     agent_answer: _sanitizeAgentAnswer(data?.agent_answer),
+    storefront_review: _boundedStorefrontReview(data?.storefront_review),
+  };
+}
+
+function _boundedRemediationPlan(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return null;
+  const items = Array.isArray(plan.items)
+    ? plan.items.slice(0, 8).map((item) => (item && typeof item === 'object' ? {
+      rank: typeof item.rank === 'number' ? item.rank : null,
+      check_id: typeof item.check_id === 'string' ? item.check_id.slice(0, 80) : null,
+      priority: typeof item.priority === 'string' ? item.priority.slice(0, 24) : null,
+      pillar: typeof item.pillar === 'string' ? item.pillar.slice(0, 40) : null,
+      title: typeof item.title === 'string' ? item.title.slice(0, 240) : null,
+      surface: typeof item.surface === 'string' ? item.surface.slice(0, 140) : null,
+      fix: typeof item.fix === 'string' ? item.fix.slice(0, 400) : null,
+      artifact_key: typeof item.artifact_key === 'string' ? item.artifact_key.slice(0, 60) : null,
+    } : null)).filter(Boolean)
+    : [];
+  const artifacts = {};
+  if (plan.artifacts && typeof plan.artifacts === 'object' && !Array.isArray(plan.artifacts)) {
+    for (const [key, val] of Object.entries(plan.artifacts).slice(0, 6)) {
+      if (typeof key === 'string' && typeof val === 'string') {
+        artifacts[key.slice(0, 60)] = val.slice(0, 6000);
+      }
+    }
+  }
+  return {
+    summary: typeof plan.summary === 'string' ? plan.summary.slice(0, 400) : null,
+    items,
+    artifacts,
+  };
+}
+
+function _boundedScoreDelta(delta) {
+  if (!delta || typeof delta !== 'object' || Array.isArray(delta)) return null;
+  const strs = (list) => (Array.isArray(list) ? list : [])
+    .filter((entry) => typeof entry === 'string')
+    .slice(0, 6)
+    .map((entry) => entry.slice(0, 200));
+  return {
+    previous_scan_id: typeof delta.previous_scan_id === 'string' ? delta.previous_scan_id.slice(0, 80) : null,
+    previous_score: typeof delta.previous_score === 'number' ? delta.previous_score : null,
+    score_delta: typeof delta.score_delta === 'number' ? delta.score_delta : null,
+    previous_scanned_at: typeof delta.previous_scanned_at === 'string' ? delta.previous_scanned_at.slice(0, 64) : null,
+    resolved_checks: strs(delta.resolved_checks),
+    new_issues: strs(delta.new_issues),
+  };
+}
+
+function _boundedCorrelatedTelemetry(telemetry) {
+  if (!telemetry || typeof telemetry !== 'object' || Array.isArray(telemetry)) return null;
+  const devices = Array.isArray(telemetry.devices)
+    ? telemetry.devices.slice(0, 4).map((d) => (d && typeof d === 'object' ? {
+      device: typeof d.device === 'string' ? d.device.slice(0, 60) : null,
+      sessions: typeof d.sessions === 'number' ? d.sessions : null,
+      add_to_cart_rate: typeof d.add_to_cart_rate === 'number' ? d.add_to_cart_rate : null,
+      conversion_rate: typeof d.conversion_rate === 'number' ? d.conversion_rate : null,
+    } : null)).filter(Boolean)
+    : [];
+  const openFindings = Array.isArray(telemetry.open_findings)
+    ? telemetry.open_findings.slice(0, 5).map((f) => (f && typeof f === 'object' ? {
+      title: typeof f.title === 'string' ? f.title.slice(0, 240) : null,
+      severity: typeof f.severity === 'string' ? f.severity.slice(0, 40) : null,
+    } : null)).filter(Boolean)
+    : [];
+  return {
+    period_label: typeof telemetry.period_label === 'string' ? telemetry.period_label.slice(0, 80) : null,
+    sessions: typeof telemetry.sessions === 'number' ? telemetry.sessions : null,
+    add_to_cart_rate: typeof telemetry.add_to_cart_rate === 'number' ? telemetry.add_to_cart_rate : null,
+    checkout_completion_rate: typeof telemetry.checkout_completion_rate === 'number' ? telemetry.checkout_completion_rate : null,
+    session_conversion_rate: typeof telemetry.session_conversion_rate === 'number' ? telemetry.session_conversion_rate : null,
+    devices,
+    open_findings: openFindings,
+  };
+}
+
+function _boundedScanReport(scan, { includeCompare = true } = {}) {
+  if (!scan || typeof scan !== 'object' || Array.isArray(scan)) return null;
+  const remediationPlan = _boundedRemediationPlan(scan.remediation_plan);
+  const scoreDelta = _boundedScoreDelta(scan.score_delta);
+  const bounded = {
+    version: scan.version ?? 2,
+    scan_id: typeof scan.scan_id === 'string' ? scan.scan_id.slice(0, 80) : null,
+    share_url: typeof scan.share_url === 'string' ? scan.share_url.slice(0, 300) : null,
+    og_image_url: typeof scan.og_image_url === 'string' ? scan.og_image_url.slice(0, 300) : null,
+    scanned_at: typeof scan.scanned_at === 'string' ? scan.scanned_at.slice(0, 64) : null,
+    is_sample: Boolean(scan.is_sample),
+    persisted: Boolean(scan.persisted),
+    store: scan.store && typeof scan.store === 'object' ? scan.store : null,
+    score: typeof scan.score === 'number' ? scan.score : null,
+    score_band: typeof scan.score_band === 'string' ? scan.score_band.slice(0, 40) : null,
+    pillars: scan.pillars && typeof scan.pillars === 'object' ? scan.pillars : null,
+    summary: scan.summary && typeof scan.summary === 'object' ? scan.summary : null,
+    diagnostics: scan.diagnostics && typeof scan.diagnostics === 'object' ? scan.diagnostics : null,
+    checks: Array.isArray(scan.checks) ? scan.checks.slice(0, 30) : [],
+    ...(remediationPlan ? { remediation_plan: remediationPlan } : {}),
+    ...(scoreDelta ? { score_delta: scoreDelta } : {}),
+  };
+  if (includeCompare && scan.compare_report && typeof scan.compare_report === 'object') {
+    bounded.compare_report = _boundedScanReport(scan.compare_report, { includeCompare: false });
+  }
+  return bounded;
+}
+
+function _boundedStorefrontReview(review) {
+  if (!review || typeof review !== 'object' || Array.isArray(review)) return null;
+  const stores = Array.isArray(review.stores)
+    ? review.stores.slice(0, 4).map((store) => (store && typeof store === 'object' ? {
+      label: store.label || null,
+      name: store.name || null,
+      url: store.url || null,
+      status: store.status || null,
+      error: store.error || null,
+      is_shopify: store.is_shopify ?? null,
+      score: typeof store.score === 'number' ? store.score : null,
+      score_band: store.score_band || null,
+      pillars: store.pillars || null,
+      facts: store.facts || null,
+      issues: Array.isArray(store.issues) ? store.issues.slice(0, 12) : [],
+      strengths: Array.isArray(store.strengths) ? store.strengths.slice(0, 12) : [],
+      social_links: store.social_links || null,
+      apps: Array.isArray(store.apps) ? store.apps.slice(0, 20) : [],
+    } : null)).filter(Boolean)
+    : [];
+  const scanV2 = _boundedScanReport(review.scan_v2);
+  const correlatedTelemetry = _boundedCorrelatedTelemetry(review.correlated_telemetry);
+  return {
+    kind: typeof review.kind === 'string' ? review.kind.slice(0, 40) : null,
+    ...(review.status ? { status: String(review.status).slice(0, 40) } : {}),
+    stores,
+    ...(scanV2 ? { scan_v2: scanV2 } : {}),
+    ...(correlatedTelemetry ? { correlated_telemetry: correlatedTelemetry } : {}),
+    media: Array.isArray(review.media) ? review.media.slice(0, 12) : [],
+    social: review.social && typeof review.social === 'object' ? review.social : null,
+    model_status: review.model_status || null,
+    duration_ms: typeof review.duration_ms === 'number' ? review.duration_ms : null,
   };
 }
 
 // Exported for contract tests only.
 exports._boundedResultForPersistence = _boundedResultForPersistence;
+exports._boundedStorefrontReview = _boundedStorefrontReview;
 exports._sanitizeExecutionTrace = _sanitizeExecutionTrace;
 exports._executionPersistenceFields = _executionPersistenceFields;
 
@@ -2341,6 +2504,7 @@ exports.chatStream = async (req, res, next) => {
 
     if (streamed.success) {
       const data = streamed.data;
+      await _persistStorefrontScanBestEffort(data);
       const intent = data?.investigation?.intent || 'unknown';
       const storeIntent = new Set([
         'store_overview', 'revenue_investigation', 'checkout_investigation',

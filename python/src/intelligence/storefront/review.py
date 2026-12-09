@@ -30,9 +30,10 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from ..claim_guardrails import narrative_guardrail_errors
+from .diagnostics import run_storefront_diagnostics
 from .media import download_media, plan_media
 from .principles import evaluate
-from .public_fetch import public_get
+from .public_fetch import public_get, public_request
 from .reader import StorefrontSnapshot, clean_text, read_storefront
 
 logger = logging.getLogger(__name__)
@@ -255,12 +256,13 @@ def model_observations(stores: list[tuple[str, StorefrontSnapshot, dict]], parts
 
 def review_storefronts(targets: list[tuple[str, str]], *, kind: str = KIND_LINK,
                        get: Callable[..., Any] = public_get,
+                       request: Callable[..., Any] | None = None,
                        generate: Callable[..., str] | None = None,
                        search: Callable[..., dict] | None = None,
                        deadline_seconds: float = 70.0,
                        correlation_id: str | None = None, execution_id: str | None = None,
                        progress: Callable[[str, str], None] | None = None) -> dict:
-    """Review one store, or a competitor next to the merchant's own store.
+    """Review one store, run live v2 technical diagnostics, inspect media/social, and compose a review.
 
     ``targets`` is ``[(label, url), ...]`` where the first entry is the store
     under review and an optional second entry (label ``"yours"``) is the
@@ -279,19 +281,27 @@ def review_storefronts(targets: list[tuple[str, str]], *, kind: str = KIND_LINK,
                 pass
 
     note("read", "running")
+    req_fn = request if request is not None else (public_request if get is public_get else None)
     with ThreadPoolExecutor(max_workers=2) as pool:
         snapshots = list(pool.map(lambda target: read_storefront(target[1], get=get, deadline_seconds=left(24.0)),
                                   targets))
+        diag_futures = [
+            pool.submit(run_storefront_diagnostics, snap, get=get, request=req_fn, deadline_seconds=left(18.0))
+            if snap.status in {"available", "partial"} and snap.homepage is not None else None
+            for snap in snapshots
+        ]
+        diagnostics_list = [fut.result() if fut is not None else None for fut in diag_futures]
     note("read", "completed")
+
     stores = []
-    for (label, _url), snapshot in zip(targets, snapshots):
+    for (label, _url), snapshot, scan_v2 in zip(targets, snapshots, diagnostics_list):
         review = evaluate(snapshot) if snapshot.status in {"available", "partial"} else None
-        stores.append((label, snapshot, review))
-    primary_label, primary, primary_review = stores[0]
+        stores.append((label, snapshot, review, scan_v2))
+    primary_label, primary, primary_review, _primary_scan = stores[0]
     output: dict[str, Any] = {"kind": kind, "stores": [], "model": {"status": "not_run"}, "social": None,
                               "media": []}
-    for label, snapshot, review in stores:
-        output["stores"].append({"label": label, "snapshot": snapshot, "review": review})
+    for label, snapshot, review, scan_v2 in stores:
+        output["stores"].append({"label": label, "snapshot": snapshot, "review": review, "scan_v2": scan_v2})
     if primary_review is None:
         output["duration_ms"] = int((time.monotonic() - started) * 1000)
         return output
@@ -309,7 +319,7 @@ def review_storefronts(targets: list[tuple[str, str]], *, kind: str = KIND_LINK,
 
     if generate is not None and left(30.0) > 6:
         note("think", "running")
-        reviewed = [(label, snapshot, review) for label, snapshot, review in stores if review is not None]
+        reviewed = [(label, snapshot, review) for label, snapshot, review, _scan in stores if review is not None]
         output["model"] = model_observations(reviewed, parts, manifest, kind=kind, generate=generate,
                                              timeout=left(28.0), correlation_id=correlation_id,
                                              execution_id=execution_id)
@@ -352,12 +362,65 @@ def _issue_line(finding: dict) -> str:
     return line
 
 
+def _diagnostic_lines(scan_v2: dict | None) -> list[str]:
+    if not isinstance(scan_v2, dict):
+        return []
+    pillars = scan_v2.get("pillars") or {}
+    band = {"healthy": "Healthy", "needs_attention": "Needs attention", "at_risk": "At risk"}.get(
+        scan_v2.get("score_band") or "", "Evaluated"
+    )
+    lines = [
+        "### Storefront Health Score & Live Diagnostics",
+        "",
+        f"**Overall Storefront Score: {scan_v2.get('score')}/100 ({band})**",
+        "",
+        f"- Checkout & Cart ({pillars.get('checkout_cart', 100)}/100) · Speed & Scripts ({pillars.get('speed_scripts', 100)}/100) · "
+        f"Links & Traffic ({pillars.get('links_traffic', 100)}/100) · Catalog & Margin ({pillars.get('catalog_margin', 100)}/100) · "
+        f"Trust & AI ({pillars.get('trust_ai', 100)}/100)",
+    ]
+    flagged = [c for c in scan_v2.get("checks") or [] if c.get("status") in ("critical", "warning")]
+    for chk in flagged[:5]:
+        ev = ", ".join(chk.get("evidence_items") or [])[:140]
+        tag = "Critical" if chk.get("status") == "critical" else "Warning"
+        line = f"- **{tag} ({chk.get('category')}):** {chk.get('title')}"
+        if ev:
+            line += f" ({ev})"
+        lines.append(line)
+    cart_probe = (scan_v2.get("diagnostics") or {}).get("cart_probe") or {}
+    if cart_probe.get("status") == "verified":
+        lines.append(
+            f"- **Cart AJAX Verified:** `POST /cart/add.js` ({cart_probe.get('add_status')}), "
+            f"`GET /cart.js` count {cart_probe.get('cart_item_count')}, `/checkout` status {cart_probe.get('checkout_handoff_status') or 'checked'}."
+        )
+    remediation = scan_v2.get("remediation_plan") or {}
+    rem_items = [item for item in (remediation.get("items") or []) if isinstance(item, dict)]
+    if rem_items:
+        lines.extend(["", "**Priority remediation plan:**"])
+        for item in rem_items[:3]:
+            surface = f" _({item['surface']})_" if item.get("surface") else ""
+            lines.append(f"- **{item.get('title')}**{surface}: {item.get('fix')}")
+        artifacts = remediation.get("artifacts") or {}
+        if artifacts:
+            labels = {
+                "llms_txt_draft": "custom `/llms.txt`",
+                "redirects_csv": "Shopify 301 Redirects CSV",
+                "product_json_ld_snippet": "Liquid Product JSON-LD snippet",
+                "theme_cleanup_patch": "theme script & LCP checklist",
+            }
+            names = [labels.get(k, k) for k in artifacts if k in labels]
+            if names:
+                lines.append(f"- Ready-to-copy artifacts attached in the scan card: {', '.join(names)}.")
+    lines.append("")
+    return lines
+
+
 def compose_review(output: dict) -> str:
     """Merchant-facing markdown. Deterministic; model lines only where they passed checks."""
     kind = output["kind"]
     primary = output["stores"][0]
     snapshot: StorefrontSnapshot = primary["snapshot"]
     review = primary["review"]
+    scan_v2 = primary.get("scan_v2")
     if review is None:
         reason = ERROR_TEXT.get(snapshot.error or "", "the site couldn't be read")
         host = urlsplit(snapshot.origin).hostname if snapshot.origin else snapshot.requested
@@ -387,6 +450,8 @@ def compose_review(output: dict) -> str:
     if review["strengths"]:
         lines += ["### What's working", ""]
         lines += [f"- {f['fact']}." for f in review["strengths"][:5]] + [""]
+    if scan_v2:
+        lines += _diagnostic_lines(scan_v2)
     if model.get("visual") or model.get("copy"):
         lines += ["### What I noticed looking at the site", ""]
         for item in model.get("visual") or []:
@@ -441,10 +506,13 @@ def _social_lines(social: dict, kind: str, name: str) -> list[str]:
 
 
 def _comparison(theirs: dict, yours: dict) -> list[str]:
-    def row(review: dict, snapshot: StorefrontSnapshot) -> dict:
+    def row(entry: dict) -> dict:
+        review = entry["review"]
+        scan_v2 = entry.get("scan_v2") or {}
+        diag = scan_v2.get("diagnostics") or {}
         checks = {f["check"] for f in review["issues"] + review["strengths"]}
         facts = review["facts"]
-        return {
+        out = {
             "Products": str(facts.get("products") or "hidden"),
             "Typical price": facts.get("typical_price") or "unknown",
             "Reviews on product page": "yes" if "reviews_present" in checks else "no" if "no_reviews" in checks else "not checked",
@@ -455,9 +523,20 @@ def _comparison(theirs: dict, yours: dict) -> list[str]:
             "New product in the last 90 days": "no" if "stale_catalogue" in checks else (
                 "yes" if facts.get("days_since_newest_product") is not None else "unknown"),
         }
-    a, b = row(theirs["review"], theirs["snapshot"]), row(yours["review"], yours["snapshot"])
-    lines = ["### Side by side", "", f"| | {theirs['snapshot'].name} | Your store |", "|---|---|---|"]
-    lines += [f"| {key} | {a[key]} | {b[key]} |" for key in a]
+        if scan_v2:
+            out["Storefront score"] = f"{scan_v2.get('score')}/100"
+            out["Cart AJAX probe"] = str((diag.get("cart_probe") or {}).get("status") or "skipped")
+            out["App / ghost hosts"] = str((diag.get("ghost_scripts") or {}).get("external_hosts", 0))
+            out["Broken routes (404/5xx)"] = str((diag.get("crawler") or {}).get("broken_count", 0))
+            pdp = diag.get("pdp_audit") or {}
+            out["Express wallets"] = "yes" if pdp.get("has_express_wallet") else "no" if pdp else "not checked"
+            ai = diag.get("ai_readability") or {}
+            out["Custom /llms.txt"] = "yes" if ai.get("llms_txt_customized") else "no"
+        return out
+    a, b = row(theirs), row(yours)
+    other_label = "Their second store" if yours.get("label") != "yours" else "Your store"
+    lines = ["### Side by side", "", f"| | {theirs['snapshot'].name} | {other_label} |", "|---|---|---|"]
+    lines += [f"| {key} | {a.get(key, '-')} | {b.get(key, '-')} |" for key in a]
     return lines + [""]
 
 
@@ -467,6 +546,7 @@ def review_payload(output: dict) -> dict:
     for entry in output["stores"]:
         snapshot: StorefrontSnapshot = entry["snapshot"]
         review = entry["review"] or {}
+        scan_v2 = entry.get("scan_v2")
         stores.append({
             "label": entry["label"], "name": snapshot.name if snapshot.origin else None,
             "url": snapshot.origin or None, "status": snapshot.status, "error": snapshot.error,
@@ -475,10 +555,21 @@ def review_payload(output: dict) -> dict:
             "not_checked": review.get("not_checked", []),
             "social_links": {k: v for k, v in snapshot.social.items() if k != "email"},
             "apps": snapshot.apps,
+            "score": scan_v2.get("score") if isinstance(scan_v2, dict) else None,
+            "score_band": scan_v2.get("score_band") if isinstance(scan_v2, dict) else None,
+            "pillars": scan_v2.get("pillars") if isinstance(scan_v2, dict) else None,
         })
+    primary_scan = output["stores"][0].get("scan_v2") if output.get("stores") else None
+    secondary_scan = output["stores"][1].get("scan_v2") if len(output.get("stores") or []) > 1 else None
+    scan_v2_payload = None
+    if isinstance(primary_scan, dict):
+        scan_v2_payload = dict(primary_scan)
+        if isinstance(secondary_scan, dict):
+            scan_v2_payload["compare_report"] = secondary_scan
     model = output.get("model") or {}
     return {
         "kind": output["kind"], "stores": stores,
+        "scan_v2": scan_v2_payload,
         "media": [{key: entry.get(key) for key in ("kind", "label", "source", "status", "bytes")}
                   for entry in output.get("media") or []],
         "social": output.get("social"),

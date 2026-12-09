@@ -186,6 +186,18 @@ _spec("inventory_observations", "Inventory observations",
 _spec("traffic_observations", "Traffic and event observations",
       "Recorded storefront event counts in the period. Absence does not prove no traffic.",
       requires_period=True, data_sources=["stores", "events"])
+_spec("funnel_observations", "Storefront funnel and device conversion",
+      "ShopifyQL daily session funnel (add-to-cart, checkout-start, completion rates), Mobile vs Desktop split, top drop-off landing pages, and Web Pixel heartbeat.",
+      requires_period=True,
+      data_sources=["stores", "funnel_daily_snapshots", "store_pixel_connections", "events"],
+      params={"compare": {"type": "boolean", "required": False,
+                          "description": "Include an equal-length previous-period funnel comparison."}})
+_spec("commercial_leak_observations", "Discounts and payment decline diagnostics",
+      "Currency-separated order discount drain, top coupon volume, and payment gateway decline error codes from non-cancelled orders and transactions.",
+      requires_period=True,
+      data_sources=["stores", "orders", "order_transactions", "intelligence_order_coverage"],
+      params={"compare": {"type": "boolean", "required": False,
+                          "description": "Include an equal-length previous-period discount check."}})
 _spec("refund_observations", "Refund observations",
       "Refund provenance available for monetary reconciliation.",
       requires_period=True, data_sources=["stores", "orders"])
@@ -583,6 +595,62 @@ def _traffic(org_id: str, db, params: dict, window: dict) -> ToolResult:
                       data_sources=["stores", "events"], row_count=len(rows))
 
 
+def _funnel(org_id: str, db, params: dict, window: dict) -> ToolResult:
+    from ..intelligence.funnel_evidence import retrieve_funnel_evidence
+    comparison_start = params.get("comparison_start")
+    comparison_end = params.get("comparison_end")
+    result = retrieve_funnel_evidence(
+        org_id, db,
+        start=datetime.fromisoformat(window["start"].replace("Z", "+00:00")),
+        end=datetime.fromisoformat(window["end"].replace("Z", "+00:00")),
+        now=params.get("_now"),
+        timezone=params.get("timezone") or window.get("timezone") or "UTC",
+        compare=bool(params.get("compare")),
+        comparison_start=(datetime.fromisoformat(str(comparison_start).replace("Z", "+00:00"))
+                          if comparison_start else None),
+        comparison_end=(datetime.fromisoformat(str(comparison_end).replace("Z", "+00:00"))
+                        if comparison_end else None),
+    )
+    return ToolResult(
+        "funnel_observations",
+        result.get("overall_status", STATUS_UNAVAILABLE),
+        items=list(result.get("items") or []),
+        warnings=list(result.get("warnings") or []),
+        limitations=list(result.get("limitations") or []),
+        data_sources=["stores", "funnel_daily_snapshots", "store_pixel_connections", "events"],
+        row_count=len(result.get("items") or []),
+        comparison=result.get("comparison"),
+    )
+
+
+def _commercial_leaks(org_id: str, db, params: dict, window: dict) -> ToolResult:
+    from ..intelligence.commercial_leak_evidence import retrieve_commercial_leak_evidence
+    comparison_start = params.get("comparison_start")
+    comparison_end = params.get("comparison_end")
+    result = retrieve_commercial_leak_evidence(
+        org_id, db,
+        start=datetime.fromisoformat(window["start"].replace("Z", "+00:00")),
+        end=datetime.fromisoformat(window["end"].replace("Z", "+00:00")),
+        now=params.get("_now"),
+        timezone=params.get("timezone") or window.get("timezone") or "UTC",
+        compare=bool(params.get("compare")),
+        comparison_start=(datetime.fromisoformat(str(comparison_start).replace("Z", "+00:00"))
+                          if comparison_start else None),
+        comparison_end=(datetime.fromisoformat(str(comparison_end).replace("Z", "+00:00"))
+                        if comparison_end else None),
+    )
+    return ToolResult(
+        "commercial_leak_observations",
+        result.get("overall_status", STATUS_UNAVAILABLE),
+        items=list(result.get("items") or []),
+        warnings=list(result.get("warnings") or []),
+        limitations=list(result.get("limitations") or []),
+        data_sources=["stores", "orders", "order_transactions", "intelligence_order_coverage"],
+        row_count=len(result.get("items") or []),
+        comparison=result.get("comparison"),
+    )
+
+
 def _refunds(org_id: str, db, params: dict, window: dict) -> ToolResult:
     """Itemised refund-ledger observations (Task 198).
 
@@ -651,6 +719,8 @@ _HANDLERS: dict[str, Callable[[str, Any, dict, dict], ToolResult]] = {
     "product_observations": _products,
     "inventory_observations": _inventory,
     "traffic_observations": _traffic,
+    "funnel_observations": _funnel,
+    "commercial_leak_observations": _commercial_leaks,
     "refund_observations": _refunds,
     "findings": _findings,
 }

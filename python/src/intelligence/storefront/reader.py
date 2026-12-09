@@ -199,10 +199,12 @@ class PageSnapshot:
     scripts: list = field(default_factory=list)
     meta: dict = field(default_factory=dict)
     raw_html_size: int = 0
+    ttfb_ms: int = 0
+    raw_html: str = field(default="", repr=False)
     error: str | None = None
 
     def to_dict(self) -> dict:
-        return {key: getattr(self, key) for key in self.__dataclass_fields__}
+        return {key: getattr(self, key) for key in self.__dataclass_fields__ if key != "raw_html"}
 
 
 @dataclass
@@ -219,6 +221,7 @@ class StorefrontSnapshot:
     product_page: PageSnapshot | None = None
     pages: dict = field(default_factory=dict)          # about/faq/contact/refund_policy/shipping_policy
     product_media: dict = field(default_factory=dict)  # handle -> list of media entries
+    raw_products_js: dict = field(default_factory=dict, repr=False)  # handle -> parsed /products/<handle>.js
     social: dict = field(default_factory=dict)
     apps: dict = field(default_factory=dict)
     read_at: str = ""
@@ -260,7 +263,9 @@ def parse_page(result: FetchResult) -> PageSnapshot:
         meta={key: value for key, value in parser.meta.items()
               if key in {"viewport", "og:image", "og:title", "og:description", "og:site_name",
                          "twitter:image", "description", "robots"}},
-        raw_html_size=len(result.body))
+        raw_html_size=len(result.body),
+        ttfb_ms=int(getattr(result, "elapsed_ms", 0) or 0),
+        raw_html=html[:600_000])
 
 
 def extract_social(links: list, raw_html: str = "") -> dict:
@@ -381,7 +386,11 @@ def read_storefront(target: str, *, get: Getter = public_get, deadline_seconds: 
         snapshot.homepage = parse_page(home)
         snapshot.social = extract_social(snapshot.homepage.links, raw_home)
         snapshot.apps = detect_apps(snapshot.homepage.scripts, raw_home)
-    snapshot.is_shopify = bool(re.search(r"cdn\.shopify\.com|Shopify\.theme|shopify-section", raw_home))
+    hdrs = {str(k).lower(): str(v) for k, v in (home.headers or {}).items()}
+    snapshot.is_shopify = bool(
+        hdrs.get("x-shopid") or hdrs.get("x-shardid") or "shopify" in hdrs.get("powered-by", "").lower()
+        or re.search(r"cdn\.shopify\.com|Shopify\.theme|shopify-section", raw_home)
+    )
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         meta_future = pool.submit(_safe, get, origin + "/meta.json", accept="application/json",
@@ -450,8 +459,10 @@ def read_storefront(target: str, *, get: Getter = public_get, deadline_seconds: 
         for handle, future in media_futures.items():
             data = _json(future.result())
             requests += 1
-            if isinstance(data, dict) and isinstance(data.get("media"), list):
-                snapshot.product_media[handle] = data["media"][:20]
+            if isinstance(data, dict):
+                snapshot.raw_products_js[handle] = data
+                if isinstance(data.get("media"), list):
+                    snapshot.product_media[handle] = data["media"][:20]
         if product_page_future is not None:
             result = product_page_future.result()
             requests += 1

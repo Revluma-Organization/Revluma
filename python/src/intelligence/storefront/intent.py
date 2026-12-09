@@ -42,6 +42,15 @@ _DATA_SUBJECT = re.compile(
     r"\b(?:revenue|sales|orders?|aov|average\s+order|conversion|checkouts?|abandon\w*|carts?|refunds?|"
     r"customers?|retention|traffic|sessions?|visitors?|sync\w*|webhooks?|inventory\s+levels?|profit|margin)\b",
     re.I)
+# Explicit public storefront technical scan phrases override _DATA_SUBJECT when paired
+# with a domain or own-storefront phrasing (e.g. "scan my storefront cart ajax").
+_SCAN_SPECIFIC = re.compile(
+    r"\b(?:ghost\s+scripts?|script\s*tags?|asyncload|llms\.txt|robots\.txt|"
+    r"cart\s*(?:ajax|probe)|express\s*(?:wallet|checkout)s?|json[-\s]?ld|"
+    r"broken\s+links?|dead\s+links?|404\s*(?:links?|pages?|routes?)|"
+    r"storefront\s*(?:scan|audit|leak|health|review)|store\s+(?:leak\s+)?scan|"
+    r"lazy\s*(?:hero|load)|zoom\s*lock|render[-\s]?blocking|ai\s+readability)\b",
+    re.I)
 
 
 def _is_store_host(host: str) -> bool:
@@ -76,13 +85,15 @@ def detect_storefront_request(message: str) -> dict | None:
     competitor = bool(_COMPETITOR.search(text))
     own_site = bool(_OWN_SITE.search(text))
     own_store = bool(_OWN_STORE.search(text))
-    data_subject = bool(_DATA_SUBJECT.search(text))
+    data_text = re.sub(r"\bcart\s*(?:ajax|probe)s?\b", " ", text, flags=re.I)
+    data_subject = bool(_DATA_SUBJECT.search(data_text))
+    scan_specific = bool(_SCAN_SPECIFIC.search(text))
     words = len(text.split())
     if urls:
         url_only = words <= 3
-        if not (url_only or _REVIEW_VERB.search(text) or competitor or "?" in text):
+        if not (url_only or _REVIEW_VERB.search(text) or competitor or scan_specific or "?" in text):
             return None
-        if data_subject and not (competitor or _JUDGEMENT.search(text)):
+        if data_subject and not (competitor or _JUDGEMENT.search(text) or scan_specific):
             # "why did my sales drop after I changed brand.com's theme?" stays with the data path.
             return None
         kind = "competitor" if competitor else "link"
@@ -92,8 +103,13 @@ def detect_storefront_request(message: str) -> dict | None:
     if competitor and re.search(r"\b(?:competitors?|rivals?)\b(?:['’]s)?\s*(?:store|site|website|shop)?", text, re.I) \
             and _REVIEW_VERB.search(text) and not data_subject:
         return {"kind": "competitor", "urls": [], "compare_with_own": False, "needs_link": True}
+    # Hybrid own-store question combining store metrics ("conversion drop", "revenue",
+    # "checkout abandonment") AND storefront diagnostics stays on the full
+    # evidence + agent investigation path, which can combine both toolsets.
     if data_subject:
         return None
+    if scan_specific and (own_site or own_store or re.search(r"\bstorefront\b", text, re.I)):
+        return {"kind": "own", "urls": [], "compare_with_own": False, "needs_link": False}
     if own_site and _REVIEW_VERB.search(text):
         return {"kind": "own", "urls": [], "compare_with_own": False, "needs_link": False}
     if own_store and _JUDGEMENT.search(text) and words <= 25:

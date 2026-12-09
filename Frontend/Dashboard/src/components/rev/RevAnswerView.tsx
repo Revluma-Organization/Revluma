@@ -6,6 +6,7 @@ import RevMarkdown from "@/components/rev/RevMarkdown";
 import { CitationChip } from "@/components/rev/CitationChip";
 import { RevVerifiedComparison } from "@/components/rev/RevVerifiedComparison";
 import { RevMetricCards } from "@/components/rev/RevMetricCards";
+import { RevStorefrontScanCard } from "@/components/rev/RevStorefrontScanCard";
 import { parseVerifiedComparison } from "@/lib/revComparison";
 import { deriveMetricCards } from "@/lib/revVisuals";
 import { InvestigationTimeline } from "@/components/rev/InvestigationTimeline";
@@ -97,14 +98,8 @@ export function RevAnswerView({
   );
   const followUps = stringList(investigation?.follow_ups);
   const body = textValue(payload.text);
-  // Presentation mode comes from the backend's deterministic selection. A
-  // legacy payload without a mode keeps full rigour when it carries structured
-  // evidence, and reads as plain conversation when it carries none.
-  // An evidence object that yields nothing usable is a warning state, not a
-  // quiet conversation: the merchant must see that the check produced nothing.
-  // An empty evidence shell is not evidence: every backend result carries
-  // one, so treating its mere presence (or its "unavailable" state) as
-  // carried evidence mis-modeled quiet chat turns as investigations.
+  const hasStorefrontScan = Boolean(payload.storefront_review?.scan_v2);
+  const pureStorefrontScan = hasStorefrontScan && evidenceCount === 0;
   const evidenceContent = (ev: unknown) => {
     const record = ev as { items?: unknown; limitations?: unknown } | null | undefined;
     return recordList<EvidenceItem>(record?.items).length > 0 ||
@@ -118,7 +113,7 @@ export function RevAnswerView({
     // prose sections; those were genuine reports and keep full rigour.
     Boolean(textValue(payload.response?.situation) || textValue(payload.response?.insight) ||
             textValue(payload.response?.implication) || textValue(payload.response?.recommendation)) ||
-    carriesEvidence
+    carriesEvidence || hasStorefrontScan
       ? "investigation"
       : "conversational"
   );
@@ -194,7 +189,7 @@ export function RevAnswerView({
 
   return (
     <article className="flex min-w-0 flex-col gap-3 [overflow-wrap:anywhere]">
-      {!quiet && state !== "streaming" && state !== "verified" && (
+      {!quiet && state !== "streaming" && state !== "verified" && !pureStorefrontScan && (
         <div className="flex flex-wrap items-center gap-2">
           <span style={{
             fontSize: "0.62rem", fontWeight: 750, letterSpacing: "0.04em",
@@ -230,7 +225,7 @@ export function RevAnswerView({
         {!quiet && confidenceSentence && (
           <p className="mt-2" style={{ margin: "0.5rem 0 0", fontSize: "0.9rem", lineHeight: 1.65 }}>{confidenceSentence}</p>
         )}
-        {!body && !sections.length && !facts.length && !comparisonFacts.length && !hypotheses.length && !unknowns.length && !recommendations.length && <p>No answer content was returned.</p>}
+        {!body && !sections.length && !hasStorefrontScan && !facts.length && !comparisonFacts.length && !hypotheses.length && !unknowns.length && !recommendations.length && <p>No answer content was returned.</p>}
         {!quiet && factSections.map(({ label, entries }) => entries.length > 0 && <section key={label} className="mt-3">
           <h3 className="text-xs font-semibold mb-1">{label}</h3>
           <ul className="list-disc pl-4">
@@ -270,7 +265,16 @@ export function RevAnswerView({
         <RevMetricCards cards={metricCards} tone={dark ? "dark" : "light"} onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
       )}
 
-      {!streaming && (quiet ? monetary : Boolean(investigation?.period?.start || monetary)) && (
+      {!quiet && !streaming && hasStorefrontScan && (
+        <RevStorefrontScanCard
+          storefrontReview={payload.storefront_review}
+          dark={dark}
+          compact
+          onFollowUp={onFollowUp}
+        />
+      )}
+
+      {!streaming && (quiet ? monetary : Boolean((investigation?.period?.start && !pureStorefrontScan) || monetary)) && (
         <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
           Based on recorded store data
           {investigation?.period?.start ? ` for ${formatPeriod(investigation.period)}` : ""}
@@ -452,7 +456,7 @@ export function RevAnswerView({
       {!streaming && (
         <div className="flex flex-wrap items-center gap-3" style={{ paddingTop: 2 }}>
           {/* Transcript A: a quiet non-monetary answer shows no evidence count by default. */}
-          {(!quiet || monetary) && (
+          {(!quiet || monetary) && !pureStorefrontScan && (
           <button
             type="button"
             // This button toggles the whole panel, so it must not report an

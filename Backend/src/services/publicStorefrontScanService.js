@@ -1269,18 +1269,19 @@ async function persistScanResult(report, compareReport = null, { prismaClient } 
     return false;
   }
   try {
+    const summary = report?.summary || {};
     await client.public_storefront_scans.create({
       data: {
         id: report.scan_id,
-        domain: report.store.domain,
-        compare_domain: compareReport ? compareReport.store.domain : null,
+        domain: report.store?.domain || 'unknown',
+        compare_domain: compareReport?.store?.domain || null,
         is_sample: Boolean(report.is_sample),
-        score: report.score,
-        score_band: report.score_band,
-        critical_count: report.summary.critical,
-        warning_count: report.summary.warning,
-        pass_count: report.summary.pass,
-        report_version: report.version || 2,
+        score: Number(report.score) || 0,
+        score_band: String(report.score_band || 'needs_attention'),
+        critical_count: Number(summary.critical) || 0,
+        warning_count: Number(summary.warning) || 0,
+        pass_count: Number(summary.pass) || 0,
+        report_version: Number(report.version) || 2,
         report,
         compare_report: compareReport || undefined,
       },
@@ -1371,6 +1372,7 @@ module.exports = {
   normalizeStoreDomain,
   isPrivateIp,
   buildScanId,
+  persistScanResult,
   scanPublicStorefront,
   getPersistedScanReport,
   sampleScanReport,
