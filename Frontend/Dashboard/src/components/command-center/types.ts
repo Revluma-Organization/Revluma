@@ -97,6 +97,7 @@ export type Finding = {
     validation_method: string | null; prerequisites: string[]; lifecycle_state?: string; read_only: true; executed: false };
   investigation: { finding_id: string; route: string; context_contract: "rev-selected-finding-v1"; revalidate_on_open: true };
   read_only: true;
+  margin_impact?: FindingMarginImpact | null;
   next_step: { label: string; route: string };
 };
 export type EvidenceResource = {
@@ -112,6 +113,44 @@ export type StoreSummary = {
   platform: string;
   iana_timezone?: string | null;
   connection_status?: string | null;
+};
+
+export type FindingMarginImpact = {
+  status: "verified" | "partial_cogs" | "awaiting_cogs" | "currency_mismatch";
+  source: string;
+  truth_status: string;
+  currency: string;
+  gross_sales_low: number;
+  gross_sales_likely: number;
+  gross_sales_high: number;
+  margin_low: number | null;
+  margin_likely: number | null;
+  margin_high: number | null;
+  headline_amount: number | null;
+  contribution_margin_low: number | null;
+  gross_margin_pct: number | null;
+  contribution_margin_pct: number | null;
+  cogs_coverage_pct: number;
+  note: string;
+};
+
+export type MarginAtRiskSummary = {
+  status: string;
+  truth_status: string;
+  gross_margin_pct: number | null;
+  contribution_margin_pct: number | null;
+  cogs_coverage_pct: number;
+  currencies: Array<{
+    currency: string;
+    gross_low: number;
+    gross_likely: number;
+    gross_high: number;
+    margin_low: number;
+    margin_likely: number;
+    margin_high: number;
+    contribution_margin_low: number | null;
+  }>;
+  note: string;
 };
 
 export type BriefingAssessmentState =
@@ -319,6 +358,7 @@ export type CommandCenterData = {
     stale: boolean; warnings: string[];
   };
   integration: IntegrationState | null;
+  margin_at_risk?: MarginAtRiskSummary | null;
   verified_value_ledger?: VerifiedValueLedger | null;
   first_leak_receipt?: FirstLeakReceipt | null;
   net_profit_summary?: NetProfitSummaryChip | null;

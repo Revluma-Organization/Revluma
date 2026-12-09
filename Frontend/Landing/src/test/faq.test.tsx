@@ -17,8 +17,8 @@ const QUESTIONS = [
   "How does Rev investigate potential revenue leaks?",
   "How does Revluma distinguish facts from assumptions?",
   "What happens when some data is unavailable?",
-  "Is Revluma available to everyone yet?",
-  "How can I become a founding merchant?",
+  "Is Revluma open to every Shopify store today?",
+  "How do shareable Store Leak Cards and direct connections work?",
 ];
 
 function section() {

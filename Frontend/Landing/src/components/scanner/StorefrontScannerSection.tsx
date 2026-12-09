@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  Link2,
   Loader2,
   ShieldAlert,
   Sparkles,
@@ -54,6 +55,7 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
   const [report, setReport] = useState<StoreScanReport | null>(null);
   const [filter, setFilter] = useState<FilterTier>("all");
   const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -85,6 +87,7 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
     setScanning(true);
     setFilter("all");
     setCopied(false);
+    setCopiedLink(false);
 
     try {
       const response = await fetch(`${resolveApiBase()}/public/store-scan`, {
@@ -123,6 +126,17 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
       window.setTimeout(() => setCopied(false), 2400);
     } catch {
       setCopied(false);
+    }
+  }
+
+  async function handleCopyShareLink() {
+    if (!report) return;
+    try {
+      await navigator.clipboard.writeText(buildShareUrl(report));
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2400);
+    } catch {
+      setCopiedLink(false);
     }
   }
 
@@ -450,6 +464,14 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
+                    onClick={() => void handleCopyShareLink()}
+                    className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#D4D0F5] bg-white px-4 text-[0.82rem] font-semibold text-indigo-deep transition-colors hover:bg-[#FBFAF8]"
+                  >
+                    {copiedLink ? <Check size={14} className="text-emerald-600" /> : <Link2 size={14} />}
+                    {copiedLink ? "Share URL copied" : "Copy share URL"}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void handleCopySummary()}
                     className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#D4D0F5] bg-white px-4 text-[0.82rem] font-semibold text-ink transition-colors hover:bg-[#FBFAF8]"
                   >
@@ -467,7 +489,7 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
                     href={connectUrl}
                     className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-indigo-brand px-5 text-[0.84rem] font-semibold text-white transition-colors hover:bg-indigo-deep"
                   >
-                    Connect Store Free
+                    Connect Shopify App
                     <ArrowUpRight size={15} aria-hidden="true" />
                   </a>
                 </div>

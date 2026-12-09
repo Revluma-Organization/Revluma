@@ -12,26 +12,24 @@ function section() {
   return screen.getByRole("region", { name: `${FOUNDING.headline.lead} ${FOUNDING.headline.accent}` });
 }
 
-describe("Founding Merchants Program", () => {
-  it("renders the approved headline, copy and CTA", () => {
+describe("Instant Access & 20-Second Store Audit", () => {
+  it("renders the headline, copy and both Free 20s Scan and Connect Shopify App CTAs", () => {
     const el = section();
-    expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe("Help shape the next generationof store intelligence.");
+    expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe("Audit your Shopify store in 20s,connect directly on Shopify.");
     expect(within(el).getByText(FOUNDING.description)).toBeInTheDocument();
-    expect(within(el).getByRole("link", { name: FOUNDING.cta })).toBeInTheDocument();
-    expect(FOUNDING.description).toBe(
-      "We're inviting Shopify merchants to run Revluma on their real store now, free for 30 days. We set it up with you, it can't change anything in your store, and what you tell us decides what we build next.",
-    );
-    expect(FOUNDING.cta).toBe("Get Early Access");
+    expect(within(el).getByRole("link", { name: FOUNDING.cta })).toHaveAttribute("href", DEFAULT_CONFIG.joinHref);
+    expect(within(el).getByRole("link", { name: FOUNDING.installCta })).toHaveAttribute("href", DEFAULT_CONFIG.signUpHref);
+    expect(FOUNDING.cta).toBe("Run Free 20s Scan");
   });
 
-  it("explains how the program works, what merchants get and what we ask", () => {
+  it("explains how the 20s scan and direct Shopify flow works", () => {
     const el = section();
     expect(within(within(el).getByRole("list", { name: "How the program works" }).parentElement!).getAllByRole("listitem")).toHaveLength(3);
     for (const o of FOUNDING.offer.items) expect(within(el).getByText(o.title)).toBeInTheDocument();
     for (const a of FOUNDING.ask.items) expect(within(el).getByText(a)).toBeInTheDocument();
   });
 
-  it("opens the Founding Merchants waitlist from the CTA", () => {
+  it("launches the storefront scan from the primary CTA", () => {
     const onJoin = vi.fn((e) => e.preventDefault());
     render(
       <LandingConfigProvider value={{ ...DEFAULT_CONFIG, onJoin }}>
@@ -43,9 +41,9 @@ describe("Founding Merchants Program", () => {
     expect(onJoin).toHaveBeenCalledTimes(1);
   });
 
-  it("is an honest invitation: no stated number of places or unverifiable promises", () => {
+  it("is honest and grounded: no waitlist gatekeeping or unverifiable capacity claims", () => {
     const all = JSON.stringify(FOUNDING);
-    expect(all).not.toMatch(/\d+\s*(places|spots|seats|merchants)|only \d|limited to|lifetime|free forever|guarantee|discount|automat|recover/i);
+    expect(all).not.toMatch(/\/waitlist|\d+\s*(places|spots|seats|merchants)|only \d|limited to|lifetime|free forever|guarantee|discount|automat|recover/i);
   });
 
   it("replaces the always-on globe section on the homepage", () => {

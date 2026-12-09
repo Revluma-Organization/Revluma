@@ -18,9 +18,9 @@ export const NAV_LINKS = [
 
 export const CTA = {
   primary: { label: "Scan Your Store Free", href: "#live-scan" },
-  primaryShort: { label: "Start Free Trial", href: SIGN_UP_URL },
+  primaryShort: { label: "Connect Shopify", href: SIGN_UP_URL },
   secondary: { label: "Start Free Trial", href: SIGN_UP_URL },
-  waitlist: { label: "Founding Merchants", href: "/waitlist" },
+  scan: { label: "Run Free 20s Scan", href: "/scan" },
 } as const;
 
 export const SCANNER = {
@@ -241,66 +241,57 @@ export const MEET_REV = {
   },
 } as const;
 
-// Founding Merchants Program: early access on the merchant's real store. No
-// number of places is stated (capacity is not fixed). What is promised is what
-// the team delivers by hand: a personal setup within 24 hours (a store-specific
-// Shopify app with read scopes only, see deploy/shopify-pilot-store.md), 30 days free, a
-// direct line to the team, and a say in what gets built. No price is stated.
+// Instant Access & 20-Second Storefront Audit (replaces legacy /waitlist
+// intake): merchants and Shopify agencies can scan any public storefront right
+// away without an account or install Revluma directly on Shopify Admin.
 export const FOUNDING = {
-  eyebrow: "Founding Merchants Program",
-  headline: { lead: "Help shape the next generation", accent: "of store intelligence." },
+  eyebrow: "Instant Access · Free Storefront Audit",
+  headline: { lead: "Audit your Shopify store in 20s,", accent: "connect directly on Shopify." },
   description:
-    "We're inviting Shopify merchants to run Revluma on their real store now, free for 30 days. We set it up with you, it can't change anything in your store, and what you tell us decides what we build next.",
-  cta: "Get Early Access",
-  ctaNote: "For Shopify merchants. Free for 30 days. We set up your store within 24 hours.",
+    "Skip waitlists and intake forms. Run a live Store Leak Card with zero login, or connect your Shopify Admin for fast-pass store telemetry, checkout Watchdog alerts, and preview-first fixes.",
+  cta: "Run Free 20s Scan",
+  installCta: "Connect Shopify App",
+  ctaNote: "For Shopify stores and agencies. Zero login for the 20s scan. 7-day free trial when connecting your store.",
   steps: [
-    { title: "Request access", body: "Your work email and store address. It takes under a minute." },
-    { title: "We set you up", body: "Within 24 hours we prepare Revluma for your store and email you a secure connect link." },
-    { title: "Connect and use it", body: "Approve the connection in your Shopify admin, then Rev starts reading your store." },
+    { title: "Run free 20s scan", body: "Enter your storefront domain to test live cart AJAX routes, dead links, leftover app scripts, and express wallets." },
+    { title: "Connect directly on Shopify", body: "Approve Shopify authorization once. Fast-pass core sync loads orders, products, policies, and promo nodes right away." },
+    { title: "Fix with preview and rollback", body: "Watch checkout alerts via Web Pixel, review exact before/after diffs, apply 1-click fixes, and roll back anytime." },
   ],
   pass: {
-    label: "Founding Merchant",
-    program: "Early access invitation",
+    label: "Instant Store Pass",
+    program: "Direct access open",
     fields: [
       { label: "Store", value: "your-store.myshopify.com" },
-      { label: "Status", value: "Early access open" },
+      { label: "Status", value: "Live now, no waitlist" },
     ],
   },
   offer: {
-    title: "What founding merchants get",
+    title: "What activates right away",
     items: [
-      { id: "access", title: "Early access", body: "Use Revluma before it's publicly available." },
-      { id: "team", title: "A direct line to the team", body: "Talk with the people building Revluma, not a ticket queue." },
-      { id: "shape", title: "A say in what we build", body: "Your challenges shape what Revluma investigates and explains." },
+      { id: "access", title: "Shareable Store Leak Card", body: "Persistent /scan/id links built for founders and Shopify agencies." },
+      { id: "team", title: "Fast-pass store sync", body: "Orders, products, promo codes, and checkout pixel telemetry start immediately." },
+      { id: "shape", title: "Preview-first 1-click fixes", body: "Inspect exact diffs for redirects, product copy, and promo pauses with rollback." },
     ],
   },
   ask: {
-    title: "What we ask",
-    items: ["A Shopify store you actively run", "Time to share the challenges you face", "Honest feedback on what's useful and what isn't"],
+    title: "What you need to start",
+    items: ["Any public Shopify storefront URL for the 20s scan", "Shopify Admin access for direct OAuth connection", "No credit card required for your 7-day trial"],
   },
 } as const;
 
-// Section 11: FAQ. Answers describe the product as it is today, checked
-// against the code, not the roadmap:
-//  - Shopify only; OAuth requests read scopes only (Backend/src/utils/shopify.js
-//    buildInstallUrl); reauthorisation may only ever add read_* scopes.
+// Section 11: FAQ. Answers describe the product as it is today:
+//  - Shopify only; zero-login public /scan + self-serve Shopify OAuth.
 //  - Synced data: orders, refunds, customers, products, inventory, locations,
-//    abandoned checkouts, plus store policies and navigation. Storefront
-//    traffic is not collected (web pixel not implemented).
-//  - Rev's claim grades (python/src/intelligence/epistemics.py, rev-claim-v1):
-//    verified_fact, calculated_observation, hypothesis, unknown. Unknowns carry
-//    no value; a missing value is never treated as zero (evidence_quality).
-//  - Investigation runtime (python/src/agents/investigation.py): plan, run
-//    authorised read-only tools, validate evidence, separate facts from
-//    hypotheses; a failed tool degrades the answer instead of inventing one.
-//  - Access is early access, opened gradually via the Founding Merchants Program.
+//    abandoned checkouts, policies, navigation, and Web Pixel checkout events.
+//  - Rev's claim grades (rev-claim-v1): verified_fact, calculated_observation,
+//    hypothesis, unknown. Missing values are never treated as zero.
 export const FAQ = {
   eyebrow: "FAQ",
-  headline: { lead: "Questions worth asking", accent: "before you join." },
-  description: "Straight answers about what Revluma is, what it can see in your store, and how Rev reaches its conclusions today.",
+  headline: { lead: "Questions worth asking", accent: "before you connect." },
+  description: "Straight answers about the 20-second Store Leak Scan, what Revluma reads in Shopify, and how fixes preview before publishing.",
   aside: {
-    title: "Still have a question?",
-    body: "Request early access and ask us directly. You'll talk with the people building Revluma, and we set up your store ourselves.",
+    title: "Ready to test your storefront?",
+    body: "Run a free 20-second Store Leak Scan with zero login, or install directly on Shopify with a 7-day free trial.",
   },
   items: [
     {
@@ -315,7 +306,7 @@ export const FAQ = {
       id: "who",
       q: "Who is Revluma built for?",
       a: [
-        "Shopify merchants who want to understand what's affecting their store without digging through reports themselves: founders, operators and small teams who need to know where revenue may be slipping and what deserves attention first.",
+        "Shopify merchants and agencies who want to understand what is affecting conversion and margin without digging through reports themselves: founders, operators, and small teams who need verified answers fast.",
       ],
     },
     {
@@ -329,8 +320,8 @@ export const FAQ = {
       id: "data",
       q: "What Shopify data can it access?",
       a: [
-        "Only the data you authorize. Revluma reads the following, and doesn't request permission to edit any of it:",
-        "Your store's policies and navigation are read as well. Storefront traffic isn't collected today, and Rev tells you when that limits an answer.",
+        "Only the data you authorize. Revluma syncs the following store records along with store policies, navigation, and checkout Web Pixel events:",
+        "If any scope is unavailable, Revluma still reports from the evidence you authorized and clearly notes what could not be checked.",
       ],
       data: ["Orders", "Refunds", "Customers", "Products", "Inventory", "Locations", "Abandoned checkouts"],
     },
@@ -370,16 +361,16 @@ export const FAQ = {
     },
     {
       id: "availability",
-      q: "Is Revluma available to everyone yet?",
+      q: "Is Revluma open to every Shopify store today?",
       a: [
-        "Not yet. Revluma is in early access for Shopify merchants. We're opening it gradually, starting with the Founding Merchants Program, so we can work closely with each store and shape the product around what merchants actually need.",
+        "Yes. Anyone can run a free 20-second Store Leak Scan with zero login, and any Shopify merchant can connect Revluma directly with a 7-day free trial. Fast-pass core sync runs right after connection.",
       ],
     },
     {
       id: "founding",
-      q: "How can I become a founding merchant?",
+      q: "How do shareable Store Leak Cards and direct connections work?",
       a: [
-        "Request early access with your work email and store address. Within 24 hours we set up Revluma for your store and email you a secure connect link. Revluma can see your store data but can't change anything, and the first 30 days are free.",
+        "Every 20-second storefront scan generates a timestamped Store Leak Card URL you can copy and share with founders or clients. From any scan result, click Connect Shopify App to link your store and calculate dollar and COGS margin impact.",
       ],
       cta: true,
     },
@@ -534,7 +525,7 @@ export const FOOTER = {
       links: [
         { label: "Start free trial", to: "signUp" },
         { label: "Sign in", to: "signIn" },
-        { label: "Founding Merchants", to: "join" },
+        { label: "Free 20s Store Scan", to: "join" },
       ],
     },
     {

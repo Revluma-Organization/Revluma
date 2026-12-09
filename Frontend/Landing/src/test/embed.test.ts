@@ -35,11 +35,11 @@ describe("Homepage hero embed", () => {
     expect(vercel.redirects.find((r) => r.source === "/login")?.destination).toBe("/auth/login");
   });
 
-  it("sends every Join Waitlist CTA to the /waitlist application page", () => {
-    expect(EMBED_CONFIG.joinHref).toBe("/waitlist");
+  it("sends every Store Scan CTA directly to the zero-login /scan storefront wedge (no /waitlist dead-end)", () => {
+    expect(EMBED_CONFIG.joinHref).toBe("/scan");
     expect(EMBED_CONFIG.onJoin).toBeUndefined();
     expect(homepage).not.toContain("open-waitlist");
-    expect(existsSync(resolve(__dirname, "../../../waitlist.html"))).toBe(true);
+    expect(existsSync(resolve(__dirname, "../../../scan.html"))).toBe(true);
   });
 
   it("mounts every rebuilt section into a host that exists on the homepage", async () => {

@@ -58,7 +58,7 @@ describe("Footer", () => {
       Updates: "/updates",
       "Start free trial": DEFAULT_CONFIG.signUpHref,
       "Sign in": DEFAULT_CONFIG.signInHref,
-      "Founding Merchants": DEFAULT_CONFIG.joinHref,
+      "Free 20s Store Scan": DEFAULT_CONFIG.joinHref,
       FAQ: "#faq",
       "Contact us": "mailto:hello@getrevluma.com",
       "Privacy Policy": "/pages/privacyPolicy",
@@ -70,7 +70,7 @@ describe("Footer", () => {
     expect(readFileSync(resolve(__dirname, "../../../pages/termsOfService.html"), "utf8")).toMatch(/<h1[^>]*>Terms of Service/);
     // /updates is served from Frontend/updates.html (vercel.json cleanUrls).
     expect(readFileSync(resolve(__dirname, "../../../updates.html"), "utf8")).toMatch(/<h1[^>]*>Revluma updates/);
-    fireEvent.click(within(nav).getByRole("link", { name: "Founding Merchants" }));
+    fireEvent.click(within(nav).getByRole("link", { name: "Free 20s Store Scan" }));
     expect(onJoin).toHaveBeenCalledTimes(1);
   });
 

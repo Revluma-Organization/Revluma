@@ -458,3 +458,77 @@ test('Move 5 Pillar 1: Two-phase syncShopifyStore bounds Phase 1 orders to 60d, 
     else process.env.AUTHORIZED_RESOURCE_SYNC_ENABLED = prevFlag;
   }
 });
+
+test('Step 4 COGS Margin Lens: findings and store money-at-risk upgrade from gross sales to true margin impact and fail closed when COGS is absent', () => {
+  const { applyMarginImpactToFinding, summarizeStoreMarginAtRisk } = require('../services/netProfitService');
+
+  const moneyFinding = {
+    id: 'find-1',
+    finding_contract: {
+      kind: 'money',
+      money: { low: 1000, likely: 1200, high: 1400, currency: 'USD', headline_amount: 1000 },
+    },
+    evidence: { references: [] },
+  };
+
+  // Verified 40% gross margin (net_revenue=1000, cogs_total=600 -> gross_profit=400 -> 40%)
+  const netProfitVerified = {
+    currency: 'USD',
+    truth_status: 'verified_shopify_unit_costs',
+    mixed_currency: false,
+    summary: {
+      net_revenue: 1000,
+      cogs_total: 600,
+      cogs_coverage_pct: 95,
+      contribution_margin_before_ads: 350,
+    },
+    sku_leaderboard: [
+      { sku: 'HERO-01', margin_pct: 25 },
+    ],
+  };
+
+  const upgraded = applyMarginImpactToFinding(moneyFinding, netProfitVerified);
+  assert.equal(upgraded.margin_impact.status, 'verified');
+  assert.equal(upgraded.margin_impact.gross_sales_low, 1000);
+  assert.equal(upgraded.margin_impact.margin_low, 400);
+  assert.equal(upgraded.margin_impact.margin_likely, 480);
+  assert.equal(upgraded.margin_impact.margin_high, 560);
+  assert.equal(upgraded.margin_impact.contribution_margin_low, 350);
+  assert.equal(upgraded.margin_impact.gross_margin_pct, 40);
+
+  // SKU-specific override on matching SKU reference uses exact SKU margin
+  const skuFinding = {
+    ...moneyFinding,
+    evidence: { references: [{ id: 'sku:1', source_type: 'sku', source_record_id: 'HERO-01' }] },
+  };
+  const skuUpgraded = applyMarginImpactToFinding(skuFinding, netProfitVerified);
+  assert.equal(skuUpgraded.margin_impact.source, 'sku_unit_cost');
+  assert.equal(skuUpgraded.margin_impact.margin_low, 250);
+
+  // Store-wide summary converts deduplicated gross risk to true margin
+  const storeMargin = summarizeStoreMarginAtRisk(
+    { currencies: [{ currency: 'USD', low: 1000, likely: 1200, high: 1400 }] },
+    netProfitVerified,
+  );
+  assert.equal(storeMargin.status, 'verified');
+  assert.equal(storeMargin.currencies[0].margin_low, 400);
+
+  // Missing COGS never fabricates a percentage
+  const noCogs = applyMarginImpactToFinding(moneyFinding, {
+    currency: 'USD',
+    truth_status: 'awaiting_cogs',
+    summary: { net_revenue: 1000, cogs_total: null, cogs_coverage_pct: 0 },
+  });
+  assert.equal(noCogs.margin_impact.status, 'awaiting_cogs');
+  assert.equal(noCogs.margin_impact.margin_low, null);
+
+  // Currency mismatch fails closed cleanly
+  const mismatch = applyMarginImpactToFinding(moneyFinding, {
+    currency: 'EUR',
+    truth_status: 'verified_shopify_unit_costs',
+    summary: { net_revenue: 1000, cogs_total: 600, cogs_coverage_pct: 95 },
+  });
+  assert.equal(mismatch.margin_impact.status, 'currency_mismatch');
+  assert.equal(mismatch.margin_impact.margin_low, null);
+});
+

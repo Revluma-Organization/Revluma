@@ -281,6 +281,47 @@ export function FindingDetailsDrawer({
               <span aria-hidden="true">·</span>
               <span>{confidenceText}</span>
             </div>
+
+            {finding.margin_impact && (
+              <div
+                className="mt-3.5 rounded-xl border border-emerald-500/25 bg-emerald-50/75 px-3.5 py-3 text-[12px] dark:bg-emerald-950/30"
+                aria-label="COGS Margin Lens"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-emerald-900 dark:text-emerald-300">
+                    COGS Margin Lens
+                  </span>
+                  <span className="font-mono text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-300">
+                    {finding.margin_impact.gross_margin_pct !== null
+                      ? `${finding.margin_impact.gross_margin_pct}% gross margin · ${finding.margin_impact.cogs_coverage_pct}% COGS coverage`
+                      : `COGS coverage ${finding.margin_impact.cogs_coverage_pct}%`}
+                  </span>
+                </div>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div className="rounded-lg border border-white/70 bg-white/80 px-2.5 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                      Gross Sales Exposure
+                    </p>
+                    <p className="mt-0.5 font-mono text-[13.5px] font-semibold text-slate-900">
+                      {money(finding.margin_impact.gross_sales_low, finding.margin_impact.currency)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 bg-white/90 px-2.5 py-2">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
+                      True Margin Impact
+                    </p>
+                    <p className="mt-0.5 font-mono text-[13.5px] font-bold text-emerald-900">
+                      {finding.margin_impact.margin_low !== null
+                        ? money(finding.margin_impact.margin_low, finding.margin_impact.currency)
+                        : "Awaiting COGS"}
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-700 dark:text-emerald-200/80">
+                  {finding.margin_impact.note}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Recommendation band */}

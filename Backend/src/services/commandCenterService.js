@@ -21,7 +21,11 @@ const { buildOperationalActivity: buildOperationalActivityFeed, validateOperatio
 const { fetchOperationalActivityBundle } = require('./operationalActivityRepository');
 const { buildVerifiedValueLedger } = require('./verifiedValueLedgerService');
 const { getOrganizationFirstLeakReceipt } = require('./firstLeakReceiptService');
-const { getOrganizationNetProfit } = require('./netProfitService');
+const {
+  getOrganizationNetProfit,
+  applyMarginImpactToFinding,
+  summarizeStoreMarginAtRisk,
+} = require('./netProfitService');
 
 const CONTRACT_VERSION = 'command-center-v1';
 const iso = value => value instanceof Date ? value.toISOString() : (typeof value === 'string' ? value : null);
@@ -922,9 +926,12 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     }).catch(() => null),
     getOrganizationFirstLeakReceipt(organizationId, { db: prisma, rebuildIfMissing: false }).catch(() => null),
     primaryStore
-      ? getOrganizationNetProfit(organizationId, { periodDays: healthPeriod || 7 }, { db: prisma, store: primaryStore }).catch(() => null)
+      ? getOrganizationNetProfit(organizationId, { periodDays: healthPeriod?.days || days }, { db: prisma, store: primaryStore, now }).catch(() => null)
       : Promise.resolve(null),
   ]);
+
+  const marginFindings = presentedFindings.map(item => applyMarginImpactToFinding(item, netProfitData));
+  const storeMarginAtRisk = summarizeStoreMarginAtRisk(storeMoneyAtRisk, netProfitData);
 
   return {
     contract_version: CONTRACT_VERSION,
@@ -959,7 +966,7 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
       status,
       state,
       findings,
-      presentedFindings,
+      presentedFindings: marginFindings,
       resolvedFindings: scopedResolvedFindings,
       operationalActivity,
       warnings,
@@ -968,9 +975,10 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
       now,
     }),
     metrics: buildMetrics(snapshot, state, status),
-    priority_finding: presentedFindings[0] || null,
+    priority_finding: marginFindings[0] || null,
     // Deduplicated money at risk for the selected store (finding contract v2).
     money_at_risk: storeMoneyAtRisk,
+    margin_at_risk: storeMarginAtRisk,
     verified_value_ledger: verifiedValueLedger,
     first_leak_receipt: firstLeakReceipt,
     net_profit_summary: netProfitData ? {
@@ -995,7 +1003,7 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
             : 'No open verified findings are recorded across evaluated business signals; this does not prove the store has no unmeasured issues.',
     },
     signal_evaluation: signalEvaluation,
-    findings: presentedFindings,
+    findings: marginFindings,
     business_health: businessHealth,
     operational_activity: operationalActivity,
     activity: [
