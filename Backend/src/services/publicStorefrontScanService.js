@@ -235,6 +235,22 @@ function detectShopifySignals(homeRes) {
   return Boolean(shopIdHeader || /shopify/i.test(String(poweredHeader || '')) || hasCdn || hasShopifyJs);
 }
 
+function extractMyshopifyDomain(homeRes, hostname) {
+  const host = String(hostname || '').trim().toLowerCase();
+  if (/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(host)) return host;
+  const html = String(homeRes?.text || '');
+  const patterns = [
+    /Shopify\.shop\s*=\s*["']([a-z0-9][a-z0-9-]*\.myshopify\.com)["']/i,
+    /"myshopifyDomain"\s*:\s*"([a-z0-9][a-z0-9-]*\.myshopify\.com)"/i,
+    /"myshopify_domain"\s*:\s*"([a-z0-9][a-z0-9-]*\.myshopify\.com)"/i,
+  ];
+  for (const re of patterns) {
+    const match = re.exec(html);
+    if (match?.[1]) return match[1].toLowerCase();
+  }
+  return null;
+}
+
 function extractInternalLinks(html, baseOrigin, maxLinks = 16) {
   const found = new Set();
   const re = /href\s*=\s*["']([^"'#]+)["']/gi;
@@ -1202,6 +1218,7 @@ async function runCoreStorefrontAudit(rawDomain, { fetchImpl = fetch, lookup = d
   };
 
   const scanId = buildScanId(hostname);
+  const myshopifyDomain = extractMyshopifyDomain(homeRes, hostname);
   return {
     version: 2,
     scan_id: scanId,
@@ -1212,6 +1229,7 @@ async function runCoreStorefrontAudit(rawDomain, { fetchImpl = fetch, lookup = d
     duration_ms: Date.now() - startedAt,
     store: {
       domain: hostname,
+      myshopify_domain: myshopifyDomain,
       title: extractTitle(homeRes.text) || hostname,
       is_shopify: isShopify,
       ttfb_ms: ttfbMs,

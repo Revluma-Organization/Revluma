@@ -220,7 +220,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
       const auth = window.revlumaAuth;
       const DRAFT_KEY = 'rv-onboarding';
-      const toLogin = () => window.location.replace('/auth/login.html');
+      const toLogin = () => window.location.replace(auth && auth.withScanContext ? auth.withScanContext('/auth/login.html') : '/auth/login.html');
       if (!auth || !auth.isAuthenticated()) { toLogin(); return; }
 
       const glassReady = loadGlassmorphismCard();
@@ -307,7 +307,9 @@
         }
       }
 
-      // Resume from what the server already has; fall back to the local draft.
+      // Resume from what the server already has; fall back to the local draft,
+      // and prefill store_url from any public storefront scan carried in the funnel.
+      const scannedShop = auth.pendingScannedShop ? auth.pendingScannedShop() : null;
       const draft = readDraft();
       fill({ name: draft.store_name, url: draft.store_url, category: draft.store_category, monthly_orders: draft.monthly_orders, goals: draft.goals });
       try {
@@ -317,6 +319,12 @@
       } catch (err) {
         if (err && err.status === 401) { toLogin(); return; }
         // Anything else: the page still works; saving reports problems.
+      }
+      if (!storeUrl.value && scannedShop) {
+        storeUrl.value = scannedShop;
+        const hint = document.getElementById('storeUrlHint');
+        if (hint) hint.textContent = 'Pre-filled from your storefront scan — confirm or enter your .myshopify.com handle.';
+        if (!storeName.value) storeName.focus();
       }
 
       [storeName, storeUrl].forEach((input) => input.addEventListener('input', () => {
@@ -344,6 +352,9 @@
 
         const answers = { store_name: name, store_url: url, store_category: category.value, monthly_orders: orders.value };
         writeDraft(answers);
+        if (scannedShop && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(url)) {
+          try { sessionStorage.setItem('revluma_scanned_shop', url.toLowerCase()); } catch (_) { /* ignore */ }
+        }
         const button = document.getElementById('step1Submit');
         setBusy(button, true, 'Saving…');
         try {
@@ -376,14 +387,13 @@
         try { localStorage.removeItem(DRAFT_KEY); } catch (_) { /* ignore */ }
 
         await glassReady;
-        // Merchants arriving from an install link go straight back to finish
-        // connecting their store; everyone else chooses a plan.
+        // Merchants land directly on Shopify integration setup next so live
+        // store evidence connects immediately after onboarding.
         const destination = auth.destinationAfterOnboarding();
-        const toPlans = destination === '/dashboard/settings/subscription';
         const next = () => { window.location.href = destination; };
         showGlassmorphismCard('success', 'Store profile saved',
-          toPlans ? 'Next, choose the plan you want to try free for 7 days.' : 'Next, connect your Shopify store.',
-          next, toPlans ? 'Choose your plan' : 'Connect your store');
+          'Next, connect your Shopify store.',
+          next, 'Connect your store');
         setTimeout(next, 3000);
       });
     });

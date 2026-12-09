@@ -261,18 +261,24 @@
           localStorage.setItem('signup_email', values.email);
 
           const pendingVerification = registrationResult?.code === 'EMAIL_VERIFICATION_REQUIRED';
+          const verifyHref = window.revlumaAuth && typeof window.revlumaAuth.withScanContext === 'function'
+            ? window.revlumaAuth.withScanContext('verifyemail.html')
+            : 'verifyemail.html';
           showGlassmorphismCard(
             'success',
             pendingVerification ? 'Verify your account' : 'Check your inbox',
             registrationResult.message || 'We sent a 6-digit code to your email. Enter it on the next screen.',
-            () => window.location.href = 'verifyemail.html',
+            () => window.location.href = verifyHref,
             'Enter Code'
           );
-          setTimeout(() => { window.location.href = 'verifyemail.html'; }, 1200);
+          setTimeout(() => { window.location.href = verifyHref; }, 1200);
         } catch (err) {
           hideGlassmorphismCard();
           if (err.code === 'EMAIL_ALREADY_REGISTERED') {
-            globalError.innerHTML = 'This email already has an account. <a href="/auth/login.html">Sign in instead</a>.';
+            const loginHref = window.revlumaAuth && typeof window.revlumaAuth.withScanContext === 'function'
+              ? window.revlumaAuth.withScanContext('/auth/login.html')
+              : '/auth/login.html';
+            globalError.innerHTML = 'This email already has an account. <a href="' + loginHref + '">Sign in instead</a>.';
           } else {
             globalError.textContent = err.message || 'We could not create your account. Please try again.';
           }
@@ -368,7 +374,10 @@
         onSuccess: user => finishSocialSignUp(user),
         onLinkRequired: () => {
           hideGlassmorphismCard();
-          showFormError('This email already has a Revluma account. <a href="/auth/login.html">Go to sign in</a> and choose Continue with Apple. We will ask for your password once to link your Apple ID.');
+          const loginHref = window.revlumaAuth && typeof window.revlumaAuth.withScanContext === 'function'
+            ? window.revlumaAuth.withScanContext('/auth/login.html')
+            : '/auth/login.html';
+          showFormError('This email already has a Revluma account. <a href="' + loginHref + '">Go to sign in</a> and choose Continue with Apple. We will ask for your password once to link your Apple ID.');
         },
         onError: message => {
           hideGlassmorphismCard();
@@ -393,7 +402,10 @@
       } catch (err) {
         hideGlassmorphismCard();
         if (err.code === 'GOOGLE_ACCOUNT_LINK_REQUIRED') {
-          showFormError('This email already has a Revluma account. <a href="/auth/login.html">Sign in</a> with your password and we will link Google to it.');
+          const loginHref = window.revlumaAuth && typeof window.revlumaAuth.withScanContext === 'function'
+            ? window.revlumaAuth.withScanContext('/auth/login.html')
+            : '/auth/login.html';
+          showFormError('This email already has a Revluma account. <a href="' + loginHref + '">Sign in</a> with your password and we will link Google to it.');
         } else {
           showFormError((err.message || 'Google sign-up failed. Please try again.').replace(/</g, '&lt;'));
         }
@@ -402,13 +414,11 @@
   </script>
   <script src="/assets/js/domain-moved.js" defer></script>
   <script>
-    window.revlumaAuth && window.revlumaAuth.showInstallNotice(document.querySelector('.card'));
-    try {
-      const scannedShop = new URLSearchParams(window.location.search).get('shop');
-      if (scannedShop && /^[a-z0-9.-]+$/i.test(scannedShop.trim())) {
-        sessionStorage.setItem('revluma_scanned_shop', scannedShop.trim().toLowerCase());
-      }
-    } catch {}
+    if (window.revlumaAuth) {
+      window.revlumaAuth.showInstallNotice(document.querySelector('.card'));
+      window.revlumaAuth.showScanNotice(document.querySelector('.card'));
+      window.revlumaAuth.propagateScanContextLinks();
+    }
   </script>
 </body>
 

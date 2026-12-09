@@ -13,6 +13,9 @@ import {
 import { PaymentBrandLogo, type PaymentBrand } from "@/components/billing/PaymentBrandLogo";
 import { ApiError } from "@/lib/api";
 import {
+  TRIAL_DAYS,
+  fetchSubscription,
+  formatBillingDate,
   initializeCheckout,
   syncShopifyBilling,
   verifyCheckoutPayment,
@@ -87,6 +90,7 @@ export const Checkout: FC = () => {
   const [stage, setStage] = useState<CheckoutStage>(() =>
     chargeIdParam || referenceParam ? { kind: "confirming", chargeId: chargeIdParam } : { kind: "idle" },
   );
+  const [trialInfo, setTrialInfo] = useState<{ daysRemaining: number; trialEndsAt: string | null } | null>(null);
   const mountedRef = useRef(true);
   const handledReturnRef = useRef(false);
 
@@ -96,6 +100,32 @@ export const Checkout: FC = () => {
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (chargeIdParam || referenceParam) return;
+    let active = true;
+    fetchSubscription()
+      .then((sub) => {
+        if (!active || !sub || sub.shopify_billing_active) return;
+        const status = String(sub.status || "").toLowerCase();
+        if (status !== "trialing" && status !== "in_trial") return;
+        const rawDays =
+          typeof sub.trial_days_remaining === "number"
+            ? sub.trial_days_remaining
+            : typeof sub.days_remaining === "number"
+              ? sub.days_remaining
+              : sub.trial_ends_at
+                ? Math.max(0, Math.min(TRIAL_DAYS, Math.ceil((new Date(sub.trial_ends_at).getTime() - Date.now()) / 86_400_000)))
+                : 0;
+        if (rawDays > 0) {
+          setTrialInfo({ daysRemaining: rawDays, trialEndsAt: sub.trial_ends_at ?? null });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [chargeIdParam, referenceParam]);
 
   const confirmShopifyCharge = useCallback(
     async (chargeId: string | null, reference: string | null) => {
@@ -330,6 +360,23 @@ export const Checkout: FC = () => {
                     {selection.cycle === "annual" ? "Every 365 days" : "Every 30 days"}, cancel anytime
                   </dd>
                 </div>
+                {trialInfo ? (
+                  <>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-ink-muted">Free trial remaining</dt>
+                      <dd className="font-medium text-success" data-testid="checkout-trial-days">
+                        {trialInfo.daysRemaining} {trialInfo.daysRemaining === 1 ? "day" : "days"} left
+                        {trialInfo.trialEndsAt && formatBillingDate(trialInfo.trialEndsAt)
+                          ? ` (ends ${formatBillingDate(trialInfo.trialEndsAt)})`
+                          : ""}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-ink-muted">Due today</dt>
+                      <dd className="font-medium text-ink">$0.00 (billed {usd(selection.total)} after trial)</dd>
+                    </div>
+                  </>
+                ) : null}
               </dl>
 
               <div className="mt-5 border-t border-line pt-5">
@@ -400,7 +447,9 @@ export const Checkout: FC = () => {
               ) : (
                 <>
                   <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                  Approve {usd(selection.total)} in Shopify
+                  {trialInfo
+                    ? "Start free trial & approve in Shopify"
+                    : `Approve ${usd(selection.total)} in Shopify`}
                 </>
               )}
             </button>

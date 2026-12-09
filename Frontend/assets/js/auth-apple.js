@@ -59,6 +59,9 @@
   // the URL.
   window.revlumaContinueTwoFactor = function (tempToken) {
     try { sessionStorage.setItem('revluma_pending_2fa', tempToken); } catch (_) { /* ignore */ }
-    window.location.href = '/auth/login.html';
+    const nextUrl = window.revlumaAuth && typeof window.revlumaAuth.withScanContext === 'function'
+      ? window.revlumaAuth.withScanContext('/auth/login.html')
+      : '/auth/login.html';
+    window.location.href = nextUrl;
   };
 })();

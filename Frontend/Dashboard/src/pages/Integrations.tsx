@@ -241,12 +241,18 @@ export default function Integrations() {
 
   // Shopify Modal State
   const [shopifyModalOpen, setShopifyModalOpen] = useState(false);
+  const [scannedCustomDomain, setScannedCustomDomain] = useState<string | null>(null);
   const [shopDomain, setShopDomain] = useState(() => {
-    const paramShop = searchParams.get("shop") || "";
-    if (paramShop) return paramShop.trim().toLowerCase().replace(/\.myshopify\.com$/, "");
+    const paramShop = (searchParams.get("shop") || "").trim().toLowerCase();
+    if (/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(paramShop)) {
+      return paramShop.replace(/\.myshopify\.com$/, "");
+    }
     try {
-      const saved = window.sessionStorage.getItem("revluma_scanned_shop") || "";
-      return saved.trim().toLowerCase().replace(/\.myshopify\.com$/, "");
+      const saved = (window.sessionStorage.getItem("revluma_scanned_shop") || "").trim().toLowerCase();
+      if (/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(saved)) {
+        return saved.replace(/\.myshopify\.com$/, "");
+      }
+      return "";
     } catch {
       return "";
     }
@@ -356,22 +362,59 @@ export default function Integrations() {
     };
   }, [organizationId]);
 
-  // Opened from Shopify (custom-distribution install link, or the app in the
-  // Shopify admin): Shopify appends ?shop=<store>.myshopify.com. When that
-  // store is not connected yet, open Connect Shopify with it filled in so the
-  // merchant does not have to type the store they just approved.
+  // Opened from Shopify (custom-distribution install link / admin app), OR
+  // carried in from our public /scan -> onboarding funnel via ?shop= or
+  // sessionStorage.revluma_scanned_shop. When not connected yet, auto-open
+  // Connect Shopify so the merchant does not have to re-hunt for the button.
   const installShopRef = useRef<string | null>(null);
+  const scannedCustomDomainRef = useRef<string | null>(null);
   if (installShopRef.current === null) {
     const arrivedFromCallback = Boolean(searchParams.get("shopify")) || searchParams.has("connected");
-    const installShop = (searchParams.get("shop") || "").trim().toLowerCase();
-    installShopRef.current = !arrivedFromCallback && /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(installShop) ? installShop : "";
+    const paramShop = (searchParams.get("shop") || "").trim().toLowerCase();
+    let savedScanShop = "";
+    try {
+      savedScanShop = (window.sessionStorage.getItem("revluma_scanned_shop") || "").trim().toLowerCase();
+    } catch {
+      savedScanShop = "";
+    }
+    const isMyshopify = (val: string) => /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(val);
+    const isHostname = (val: string) =>
+      /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(val);
+
+    if (!arrivedFromCallback && isMyshopify(paramShop)) {
+      installShopRef.current = paramShop;
+    } else if (!arrivedFromCallback && savedScanShop && (!paramShop || paramShop === savedScanShop)) {
+      if (isMyshopify(savedScanShop)) {
+        installShopRef.current = savedScanShop;
+      } else if (isHostname(savedScanShop)) {
+        installShopRef.current = "";
+        scannedCustomDomainRef.current = savedScanShop;
+      } else {
+        installShopRef.current = "";
+      }
+    } else {
+      installShopRef.current = "";
+    }
   }
   useEffect(() => {
     const installShop = installShopRef.current;
-    if (!installShop || loading || storeLoadError) return;
+    const customDomain = scannedCustomDomainRef.current;
+    if ((!installShop && !customDomain) || loading || storeLoadError) return;
     installShopRef.current = "";
-    if (stores.some(store => store.shop_domain === installShop && store.connection_status === "connected")) return;
-    setShopDomain(installShop.replace(/\.myshopify\.com$/, ""));
+    scannedCustomDomainRef.current = null;
+    try {
+      window.sessionStorage.removeItem("revluma_scanned_shop");
+      window.sessionStorage.removeItem("revluma_scan_id");
+    } catch {
+      // ignore storage errors
+    }
+    if (installShop && stores.some(store => store.shop_domain === installShop && store.connection_status === "connected")) return;
+    if (customDomain && stores.some(store => store.connection_status === "connected")) return;
+    if (installShop) {
+      setShopDomain(installShop.replace(/\.myshopify\.com$/, ""));
+    } else if (customDomain) {
+      setScannedCustomDomain(customDomain);
+    }
     setShopifyModalOpen(true);
   }, [loading, storeLoadError, stores]);
 
@@ -1099,6 +1142,12 @@ export default function Integrations() {
             <div><DialogTitle>Connect Shopify</DialogTitle><DialogDescription id="shopify-domain-description">Enter your store domain. You’ll review access on Shopify before connecting.</DialogDescription></div>
           </div>
           <form onSubmit={handleShopifySubmit} className="space-y-4">
+            {scannedCustomDomain && (
+              <p className="rounded-lg border border-border bg-bg-2 px-3 py-2 text-xs leading-relaxed text-t2" role="status">
+                Scanned <span className="font-semibold text-t1">{scannedCustomDomain}</span> — enter your store&apos;s{" "}
+                <span className="font-mono text-t1">.myshopify.com</span> handle below (found in Shopify Admin → Settings → Domains).
+              </p>
+            )}
             <div className="space-y-2">
               <label htmlFor="shopify-domain" className="flex items-center gap-1.5 text-sm font-medium text-t2">Shopify store domain<FieldInfo title="Shopify store domain"><p>The subdomain shown in Shopify Admin before <span className="text-t1">.myshopify.com</span>.</p><p>Find it in Shopify Admin → Settings → Domains.</p></FieldInfo></label>
               <div className="relative"><input id="shopify-domain" name="shopify-domain" type="text" autoComplete="off" placeholder="mystore" required className={cn(workspaceDesign.control.input, workspaceDesign.focus, "w-full bg-bg-3 pl-3 pr-[110px] text-t1")} value={shopDomain} onChange={event => setShopDomain(event.target.value.replace(".myshopify.com", ""))} /><span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-t3">.myshopify.com</span></div>

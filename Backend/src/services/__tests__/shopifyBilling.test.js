@@ -170,6 +170,7 @@ test('createAppSubscription creates Shopify charge and pending transaction row',
 
   assert.equal(res.mode, 'api');
   assert.equal(res.charge_id, '777');
+  assert.equal(res.trial_days, 5);
   assert.equal(db.state.payment_transactions.length, 1);
   assert.equal(db.state.payment_transactions[0].status, 'pending');
   assert.equal(db.state.payment_transactions[0].amount_cents, 1900);

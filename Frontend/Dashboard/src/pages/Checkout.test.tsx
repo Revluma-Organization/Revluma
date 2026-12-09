@@ -160,6 +160,28 @@ describe("Checkout page (Shopify App Billing)", () => {
     );
   });
 
+  it("shows remaining workspace trial days and $0.00 due today during a 7-day trial", async () => {
+    apiMock.get.mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          plan: "free",
+          billing_cycle: null,
+          status: "trialing",
+          days_remaining: 5,
+          trial_days_remaining: 5,
+          trial_ends_at: "2026-12-08T00:00:00Z",
+          shopify_billing_active: false,
+        },
+      },
+    });
+    renderCheckout("/dashboard/checkout?plan=starter&interval=monthly");
+
+    expect(await screen.findByTestId("checkout-trial-days")).toHaveTextContent("5 days left");
+    expect(screen.getByText(/\$0\.00 \(billed \$19 after trial\)/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start free trial & approve in Shopify/i })).toBeInTheDocument();
+  });
+
   it("shows the server error when initialization fails", async () => {
     apiMock.post.mockRejectedValue(new Error("Shopify Billing API unavailable"));
     renderCheckout("/dashboard/checkout?plan=starter&interval=monthly");

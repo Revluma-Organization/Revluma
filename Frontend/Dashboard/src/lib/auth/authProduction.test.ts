@@ -72,7 +72,7 @@ describe('onboarding is saved to the server as each step completes', () => {
     await waitFor(() => expect(doc().getElementById('step2')!.classList.contains('hidden')).toBe(false));
   });
 
-  it('step 2 saves goals, then moves to plan choice', async () => {
+  it('step 2 saves goals, then moves to Shopify store connection', async () => {
     await openOnboarding({ step: 2, completed: false, store: { name: 'Ada', url: 'https://ada.myshopify.com', category: 'fashion', monthly_orders: 'under_100' }, goals: [] });
     await waitFor(() => expect(doc().getElementById('step2')!.classList.contains('hidden')).toBe(false));
     expect((doc().getElementById('storeName') as HTMLInputElement).value).toBe('Ada');
@@ -81,7 +81,32 @@ describe('onboarding is saved to the server as each step completes', () => {
     submit('step2Form');
     await waitFor(() => expect(callTo('/onboarding/goals')).toHaveLength(1));
     expect(bodyOf(callTo('/onboarding/goals')[0])).toEqual({ goals: ['sales_changes', 'priorities'] });
-    await waitFor(() => expect(dom.window.showGlassmorphismCard).toHaveBeenCalledWith('success', 'Store profile saved', expect.any(String), expect.any(Function), 'Choose your plan'));
+    await waitFor(() => expect(dom.window.showGlassmorphismCard).toHaveBeenCalledWith('success', 'Store profile saved', expect.any(String), expect.any(Function), 'Connect your store'));
+  });
+
+  it('prefills store_url from ?shop= scan context on step 1 without re-entry', async () => {
+    request.mockImplementation(async (url: string) => {
+      if (url.endsWith('/onboarding')) return json({ success: true, data: { step: 1, completed: false, store: {}, goals: [] } });
+      return json({ success: true, data: {} });
+    });
+    dom = new JSDOM(page('onboarding'), { url: 'http://localhost/auth/onboarding.html?shop=ada-scan.myshopify.com&scan_id=ada-scan-11223344', runScripts: 'outside-only' });
+    await new Promise<void>(resolve => dom.window.document.addEventListener('DOMContentLoaded', () => resolve(), { once: true }));
+    const win = dom.window as unknown as Record<string, unknown> & typeof dom.window;
+    win.REVLUMA_API_BASE = API;
+    win.fetch = request;
+    Object.defineProperty(win, 'crypto', { configurable: true, value: webcrypto });
+    win.TextEncoder = TextEncoder;
+    win.console = { ...console, log() {}, info() {}, warn() {}, error() {} };
+    win.scrollTo = () => {};
+    win.localStorage.setItem('rv-auth', JSON.stringify({ state: { accessToken: 'access-1', user: { id: 'u1', onboarding_completed: false } }, version: 0 }));
+    win.eval(client);
+    win.showGlassmorphismCard = vi.fn();
+    win.hideGlassmorphismCard = vi.fn();
+    win.eval(inlineScript('async function loadGlassmorphismCard'));
+    win.eval(inlineScript('saveOnboardingStore'));
+    win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
+    await waitFor(() => expect(callTo('/onboarding')).toHaveLength(1));
+    await waitFor(() => expect((doc().getElementById('storeUrl') as HTMLInputElement).value).toBe('ada-scan.myshopify.com'));
   });
 
   it('a failed save keeps the merchant on the step and shows the server field error', async () => {

@@ -30,9 +30,10 @@ describe("plan catalog", () => {
 });
 
 describe("plan actions", () => {
-  it("offers the trial before any plan, and sales for Enterprise", () => {
-    expect(planCta(plan("starter"), null, "monthly")).toEqual({ kind: "trial", label: "Start free trial" });
-    expect(planCta(plan("starter"), sub({ plan: "free" }), "monthly").kind).toBe("trial");
+  it("routes all initial plan choices and workspace trials through one Shopify checkout flow, and sales for Enterprise", () => {
+    expect(planCta(plan("starter"), null, "monthly")).toEqual({ kind: "checkout", label: "Start free trial" });
+    expect(planCta(plan("starter"), sub({ plan: "free" }), "monthly")).toEqual({ kind: "checkout", label: "Start free trial" });
+    expect(planCta(plan("starter"), sub({ plan: "free", status: "trialing", trial_ends_at: "2026-12-20T00:00:00Z" }), "monthly")).toEqual({ kind: "checkout", label: "Subscribe now" });
     expect(planCta(plan("enterprise"), sub({}), "monthly")).toEqual({ kind: "contact", label: "Contact sales" });
   });
 
@@ -54,6 +55,8 @@ describe("plan actions", () => {
   it("reads subscription states", () => {
     expect(planStateOf(null)).toBe("none");
     expect(planStateOf(sub({ status: "in_trial" }))).toBe("trialing");
+    expect(planStateOf(sub({ plan: "free", status: "trialing", days_remaining: 5, trial_ends_at: "2099-01-10T00:00:00Z" }))).toBe("trialing");
+    expect(planStateOf(sub({ plan: "free", status: "expired", read_only: true }))).toBe("expired");
     expect(planStateOf(sub({ status: "past_due" }))).toBe("past_due");
     expect(planStateOf(sub({ status: "canceled" }))).toBe("cancelled");
   });

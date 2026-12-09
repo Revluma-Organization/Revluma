@@ -375,11 +375,31 @@ describe('Arriving from a Shopify install link', () => {
   });
 
   it('ignores a value that is not a myshopify domain', async () => {
+    window.sessionStorage.clear();
     mockApi();
     render(<MemoryRouter initialEntries={['/dashboard/integrations?shop=evil.example.com']}><Integrations /></MemoryRouter>);
     expect(await screen.findAllByText(/Shopify/)).not.toHaveLength(0);
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(document.getElementById('shopify-domain')).toBeNull();
+  });
+
+  it('auto-opens Connect Shopify from sessionStorage.revluma_scanned_shop when ?shop= is absent', async () => {
+    window.sessionStorage.setItem('revluma_scanned_shop', 'scanned-brand.myshopify.com');
+    window.sessionStorage.setItem('revluma_scan_id', 'scanned-brand-12345678');
+    mockApi();
+    render(<MemoryRouter initialEntries={['/dashboard/integrations']}><Integrations /></MemoryRouter>);
+    await waitFor(() => expect(document.getElementById('shopify-domain')).not.toBeNull());
+    expect((document.getElementById('shopify-domain') as HTMLInputElement).value).toBe('scanned-brand');
+    expect(window.sessionStorage.getItem('revluma_scanned_shop')).toBeNull();
+  });
+
+  it('opens Connect Shopify with domain guidance instead of corrupting input when revluma_scanned_shop is a custom domain', async () => {
+    window.sessionStorage.setItem('revluma_scanned_shop', 'casa-carlini.com');
+    mockApi();
+    render(<MemoryRouter initialEntries={['/dashboard/integrations']}><Integrations /></MemoryRouter>);
+    await waitFor(() => expect(document.getElementById('shopify-domain')).not.toBeNull());
+    expect((document.getElementById('shopify-domain') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(/Scanned/i)).toHaveTextContent('casa-carlini.com');
   });
 });
 

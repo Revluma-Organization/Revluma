@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StorefrontScannerSection, type StoreScanReport } from "@/components/scanner/StorefrontScannerSection";
 import { ScanApp } from "@/scan/ScanApp";
 
@@ -148,6 +148,39 @@ describe("20-second Storefront Leak Scanner", () => {
       "href",
       "/auth/signup?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34",
     );
+    expect(window.sessionStorage.getItem("revluma_scanned_shop")).toBe("casa-carlini.myshopify.com");
+    expect(window.sessionStorage.getItem("revluma_scan_id")).toBe("casa-carlini-ab12cd34");
+  });
+
+  it("prefers extracted myshopify_domain for custom domains and ignores sample audits in sessionStorage", async () => {
+    window.sessionStorage.clear();
+    const customDomainReport: StoreScanReport = {
+      ...MOCK_REPORT,
+      scan_id: "brand-custom-1122",
+      store: {
+        ...MOCK_REPORT.store,
+        domain: "allbirds.com",
+        myshopify_domain: "allbirds-live.myshopify.com",
+      },
+    };
+    render(<ScanApp initialReport={customDomainReport} />);
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute(
+      "href",
+      "/auth/login?shop=allbirds-live.myshopify.com&scan_id=brand-custom-1122",
+    );
+    expect(window.sessionStorage.getItem("revluma_scanned_shop")).toBe("allbirds-live.myshopify.com");
+
+    cleanup();
+    window.sessionStorage.clear();
+    const sampleReport: StoreScanReport = {
+      ...MOCK_REPORT,
+      is_sample: true,
+      scan_id: "sample-storefront-audit",
+      store: { ...MOCK_REPORT.store, domain: "northbound-goods.myshopify.com" },
+    };
+    render(<ScanApp initialReport={sampleReport} />);
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute("href", "/auth/login");
+    expect(window.sessionStorage.getItem("revluma_scanned_shop")).toBeNull();
   });
 
   it("dedicated ScanApp renders preloaded /scan/<id> Store Leak Card, competitor matrix, machine receipt toggle, and primary conversion CTA", async () => {

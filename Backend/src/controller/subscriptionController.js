@@ -39,7 +39,7 @@ async function getAuthenticatedOrg(userId, organizationId) {
   }
   const org = await prisma.organizations.findUnique({
     where: { id: member.organization_id },
-    select: { id: true, company_name: true },
+    select: { id: true, company_name: true, created_at: true },
   });
   if (!org) {
     throw Object.assign(new Error('Organization not found. Complete onboarding first.'), { statusCode: 400 });
@@ -69,27 +69,49 @@ exports.startTrial = async (req, res, next) => {
     const org = await getAuthenticatedOrg(req.user.id, req.user.tenantId);
     const existing = await prisma.subscriptions.findUnique({
       where: { organization_id: org.id },
-      select: { status: true, trial_ends_at: true, plan: true },
+      select: { status: true, trial_ends_at: true, plan: true, shopify_subscription_gid: true },
     });
-    if (existing?.status === 'active') {
+    if (existing?.status === 'active' || existing?.shopify_subscription_gid) {
       return res.status(409).json({ success: false, error: 'Workspace already has an active subscription.' });
     }
-    if (existing?.status === 'trialing' && existing.trial_ends_at > new Date()) {
-      const updated = await prisma.subscriptions.update({
-        where: { organization_id: org.id },
-        data: { plan: requestedPlan, billing_cycle: billingCycle, updated_at: new Date() },
-        select: { plan: true, billing_cycle: true, trial_ends_at: true },
-      });
-      return res.status(200).json({ success: true, data: { ...updated, status: 'in_trial' } });
-    }
-    if (existing?.trial_ends_at) {
+    const now = new Date();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    // Reconciled with `subscriptionState.resolveSubscriptionState` and
+    // `shopifyBilling.remainingTrialDays`: there is one single 7-day workspace
+    // trial anchored at org creation (or existing trial_ends_at), never a
+    // second 7-day reset on top of an existing or lapsed workspace trial.
+    const anchorEndsAt = existing?.trial_ends_at
+      ? new Date(existing.trial_ends_at)
+      : org.created_at
+        ? new Date(new Date(org.created_at).getTime() + TRIAL_DAYS * DAY_MS)
+        : new Date(now.getTime() + TRIAL_DAYS * DAY_MS);
+
+    if (anchorEndsAt.getTime() <= now.getTime()) {
       return res.status(409).json({
         success: false,
         code: 'TRIAL_USED',
-        error: 'Your free trial has already been used. Choose a plan to continue.',
+        error: 'Your free trial has already been used. Choose a plan in Shopify Billing to continue.',
       });
     }
-    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
+
+    const daysRemaining = Math.max(0, Math.min(TRIAL_DAYS, Math.ceil((anchorEndsAt.getTime() - now.getTime()) / DAY_MS)));
+    if (existing?.status === 'trialing' && existing.trial_ends_at > now) {
+      const updated = await prisma.subscriptions.update({
+        where: { organization_id: org.id },
+        data: { plan: requestedPlan, billing_cycle: billingCycle, updated_at: now },
+        select: { plan: true, billing_cycle: true, trial_ends_at: true },
+      });
+      return res.status(200).json({
+        success: true,
+        data: {
+          ...updated,
+          status: 'in_trial',
+          days_remaining: daysRemaining,
+          billing_provider: 'shopify',
+          trial_mode: 'workspace_trial',
+        },
+      });
+    }
     const subscription = await prisma.subscriptions.upsert({
       where: { organization_id: org.id },
       create: {
@@ -99,20 +121,29 @@ exports.startTrial = async (req, res, next) => {
         billing_cycle: billingCycle,
         currency: BILLING_CURRENCY,
         status: 'trialing',
-        trial_ends_at: trialEndsAt,
+        trial_ends_at: anchorEndsAt,
       },
       update: {
         billing_provider: 'shopify',
         plan: requestedPlan,
         billing_cycle: billingCycle,
         status: 'trialing',
-        trial_ends_at: trialEndsAt,
+        trial_ends_at: anchorEndsAt,
         cancelled_at: null,
-        updated_at: new Date(),
+        updated_at: now,
       },
       select: { plan: true, billing_cycle: true, status: true, trial_ends_at: true },
     });
-    return res.status(200).json({ success: true, data: { ...subscription, status: 'in_trial' } });
+    return res.status(200).json({
+      success: true,
+      data: {
+        ...subscription,
+        status: 'in_trial',
+        days_remaining: daysRemaining,
+        billing_provider: 'shopify',
+        trial_mode: 'workspace_trial',
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -186,6 +217,7 @@ exports.initialize = async (req, res, next) => {
         billing_cycle: created.billing_cycle,
         shop_domain: created.shop_domain,
         test: Boolean(created.test),
+        trial_days: created.trial_days ?? 0,
       },
     });
   } catch (error) {
@@ -316,6 +348,7 @@ exports.getCurrent = async (req, res, next) => {
         created_at: true,
         shopify_shop_domain: true,
         shopify_plan_name: true,
+        shopify_subscription_gid: true,
         test: true,
       },
     });
@@ -325,15 +358,19 @@ exports.getCurrent = async (req, res, next) => {
       ? shopifyBillingManageUrl(sub.shopify_shop_domain)
       : null;
 
+    const { shopify_subscription_gid: shopifySubGid, ...publicSub } = sub || {};
+
     return res.status(200).json({
       success: true,
       data: {
-        ...(sub || { plan: 'free', billing_cycle: null, current_period_end: null, trial_ends_at: null }),
+        ...(sub ? publicSub : { plan: 'free', billing_cycle: null, current_period_end: null, trial_ends_at: null }),
         billing_provider: sub?.billing_provider || 'shopify',
         manage_url: manageUrl,
         status: state.state,
         read_only: !state.writable,
         days_remaining: state.days_remaining,
+        trial_days_remaining: state.state === 'trialing' ? state.days_remaining : 0,
+        shopify_billing_active: Boolean(shopifySubGid && state.state === 'active'),
         trial_ends_at: state.trial_ends_at || sub?.trial_ends_at || null,
         reason: state.reason || null,
       },
@@ -441,6 +478,7 @@ exports.planChange = async (req, res, next) => {
         billing_cycle: created.billing_cycle,
         shop_domain: created.shop_domain,
         test: Boolean(created.test),
+        trial_days: created.trial_days ?? 0,
       },
     });
   } catch (error) {

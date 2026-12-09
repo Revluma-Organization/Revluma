@@ -169,6 +169,8 @@ export interface SubscriptionSummary {
   /** Computed server-side by `resolveSubscriptionState`; absent on older builds. */
   read_only?: boolean;
   days_remaining?: number | null;
+  trial_days_remaining?: number | null;
+  shopify_billing_active?: boolean;
   reason?: string | null;
 }
 
@@ -280,7 +282,13 @@ export type PlanState = "none" | "trialing" | "active" | "past_due" | "expired" 
  * page offers a different next step for each.
  */
 export function planStateOf(sub: SubscriptionSummary | null | undefined, now: Date = new Date()): PlanState {
-  if (!sub || !planById(sub.plan) || sub.plan === "free") return "none";
+  if (!sub) return "none";
+  const statusLower = String(sub.status ?? "").toLowerCase();
+  const hasCanonicalTrialOrState =
+    Boolean(sub.trial_ends_at) ||
+    sub.read_only === true ||
+    ["trialing", "in_trial", "expired", "past_due", "cancelled", "canceled", "refunded"].includes(statusLower);
+  if ((!planById(sub.plan) || sub.plan === "free") && !hasCanonicalTrialOrState) return "none";
   const snapshot = snapshotFromSubscription(
     {
       status: sub.status,
@@ -309,10 +317,12 @@ export function planCta(plan: PlanDefinition, sub: SubscriptionSummary | null, c
   const current = planById(sub?.plan);
   const sameCycle = fromBackendCycle(sub?.billing_cycle) === cycle;
 
-  // Nothing has ever been paid: a trial, a lapsed trial, or a workspace that has
-  // not chosen. All three start with a checkout, because a checkout is how the
-  // first card gets saved.
-  if (state === "none") return { kind: "trial", label: "Start free trial" };
+  // Single unified trial + Shopify App Billing checkout flow: a new workspace is
+  // already in its automatic 7-day trial, and choosing a plan sends the merchant
+  // to Shopify App Billing checkout with any remaining trial days carried over.
+  if (state === "none") return { kind: "checkout", label: "Start free trial" };
+  if (state === "trialing" && !current) return { kind: "checkout", label: "Subscribe now" };
+  if (state === "expired" && !current) return { kind: "checkout", label: "Subscribe now" };
 
   /**
    * A live plan changes through `/plan-change`, never through checkout.

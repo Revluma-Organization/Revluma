@@ -306,14 +306,18 @@
 
         try {
           await window.revlumaAuth.verifyEmail(email, code);
+          try { sessionStorage.setItem('revluma_resume_email', email); } catch {}
+          const loginHref = window.revlumaAuth && typeof window.revlumaAuth.withScanContext === 'function'
+            ? window.revlumaAuth.withScanContext('login.html')
+            : 'login.html';
           // Email verification does not create an authenticated session.
           showGlassmorphismCard('success',
             'Email verified',
             'Your email is confirmed. Sign in to set up your store.',
-            () => window.location.href = 'login.html',
+            () => window.location.href = loginHref,
             'Continue to Sign In'
           );
-          setTimeout(() => { window.location.href = 'login.html'; }, 3000);
+          setTimeout(() => { window.location.href = loginHref; }, 3000);
         } catch (err) {
           hideGlassmorphismCard();
           setCodeError(err.message || 'That code is invalid or has expired. Check the digits and try again.');
@@ -349,6 +353,11 @@
   </script>
   <script src="../assets/js/pageLoader.js"></script>
   <script src="/assets/js/domain-moved.js" defer></script>
+  <script>
+    if (window.revlumaAuth) {
+      window.revlumaAuth.propagateScanContextLinks();
+    }
+  </script>
 </body>
 
 </html>

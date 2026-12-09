@@ -429,6 +429,7 @@ async function createAppSubscription(
     billing_cycle: cycle,
     shop_domain: store.shop_domain,
     test: Boolean(appSubscription.test ?? test),
+    trial_days: trialDays,
     period_end: periodEnd ? periodEnd.toISOString() : null,
   };
 }

@@ -6,10 +6,10 @@ const path = require('node:path');
 
 process.env.FRONTEND_URL = process.env.FRONTEND_URL || 'https://revluma.test';
 
-const calls = { graphql: [], transactions: [], txUpdates: [], subscription: null, stores: null, storeProfile: null };
+const calls = { graphql: [], transactions: [], txUpdates: [], subscription: null, stores: null, storeProfile: null, orgCreatedAt: null };
 const prisma = {
   users: { findUnique: async () => ({ id: 'user-1', email: 'owner@example.test' }) },
-  organizations: { findUnique: async () => ({ id: 'org-12345678', company_name: 'Test Store', created_at: new Date() }) },
+  organizations: { findUnique: async () => ({ id: 'org-12345678', company_name: 'Test Store', created_at: calls.orgCreatedAt || new Date() }) },
   stores: {
     findFirst: async () => calls.stores,
   },
@@ -213,6 +213,16 @@ async function initialize(body) {
   res = await startTrial({ plan: 'starter' });
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.code, 'TRIAL_USED');
+
+  // Reconciled single 7-day trial window: an org created >7 days ago with no
+  // subscription row cannot claim a second 7-day trial via /start-trial.
+  calls.subscription = null;
+  calls.orgCreatedAt = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
+  res = await startTrial({ plan: 'starter' });
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.code, 'TRIAL_USED');
+  calls.orgCreatedAt = new Date();
+  calls.subscription = { status: 'trialing', plan: 'starter', billing_cycle: 'monthly', trial_ends_at: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000) };
 
   // Verify / sync activates subscription from live Shopify activeSubscriptions.
   const verifyRes = response();

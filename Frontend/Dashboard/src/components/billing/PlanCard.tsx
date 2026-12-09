@@ -183,8 +183,8 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
   /** The single sentence that answers "what happens next?". */
   const headline = (() => {
     switch (state) {
-      case "none": return `No plan yet — start a ${TRIAL_DAYS}-day free trial, no card needed.`;
-      case "trialing": return trialEnds ? `Your free trial ends ${trialEnds}.` : "Your free trial is running.";
+      case "none": return `No plan yet — start a ${TRIAL_DAYS}-day free trial through Shopify App Billing.`;
+      case "trialing": return trialEnds ? `Your free trial ends ${trialEnds}. Pick a plan when you are ready — nothing is charged until then.` : "Your free trial is running — nothing is charged until you approve a plan.";
       case "active": return renewal ? `Renews ${renewal}.` : "Your plan is active.";
       case "cancelled": return renewal ? `You keep everything until ${renewal}, then it stops. Nothing is charged again.` : "Auto-renewal is off. Nothing is charged again.";
       case "past_due": return "Your last payment didn't go through. Everything is still here — retry the card and it clears.";
@@ -254,7 +254,13 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 id="plan-card-title" className="text-[17px] font-semibold tracking-[-0.01em] text-ink">
-                  {plan ? `${plan.name} plan` : "No plan yet"}
+                  {plan
+                    ? `${plan.name} plan`
+                    : state === "trialing"
+                      ? `${TRIAL_DAYS}-day free trial`
+                      : state === "expired"
+                        ? `${TRIAL_DAYS}-day free trial ended`
+                        : "No plan yet"}
                 </h2>
                 <span className={TONE[badge.tone]}>{badge.label}</span>
               </div>
@@ -264,8 +270,8 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
                   <span className="text-ink-muted">/month</span>
                   {cycle === "yearly" ? <span className="text-ink-muted"> · billed yearly</span> : null}
                 </p>
-              ) : state === "none" ? (
-                <p className="mt-1 text-[13.5px] text-ink-muted">From $19/month</p>
+              ) : state === "none" || state === "trialing" || state === "expired" ? (
+                <p className="mt-1 text-[13.5px] text-ink-muted">Plans from $19/month via Shopify Billing</p>
               ) : null}
             </div>
           </div>
@@ -324,7 +330,7 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
         <p className="max-w-2xl text-[13.5px] leading-6 text-ink-muted">{headline}</p>
 
         {/* The facts that matter, in the order a merchant asks them. */}
-        {state !== "none" && plan ? (
+        {state !== "none" && (plan || state === "trialing") ? (
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 border-t border-line pt-4 sm:grid-cols-3">
             <div className="min-w-0">
               <dt className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-ink-muted">
@@ -338,8 +344,14 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
             <div className="min-w-0">
               <dt className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-ink-muted">Billing</dt>
               <dd className="mt-1 text-[13.5px] font-medium text-ink">
-                {cycle === "yearly" ? "Yearly" : "Monthly"}
-                {price !== null ? <span className="text-ink-muted"> · {formatMoney(price * 100)}/mo</span> : null}
+                {plan ? (
+                  <>
+                    {cycle === "yearly" ? "Yearly" : "Monthly"}
+                    {price !== null ? <span className="text-ink-muted"> · {formatMoney(price * 100)}/mo</span> : null}
+                  </>
+                ) : (
+                  <span className="text-ink-muted">No plan selected yet</span>
+                )}
               </dd>
             </div>
             <div className="min-w-0">
@@ -348,8 +360,10 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
                 Renewal
               </dt>
               <dd className="mt-1 flex items-center gap-1.5 text-[13.5px] font-medium text-ink">
-                {state === "active" || state === "trialing" ? (
+                {state === "active" ? (
                   <><Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />Automatic</>
+                ) : state === "trialing" ? (
+                  <span className="text-ink-muted">Starts after Shopify approval</span>
                 ) : state === "past_due" ? (
                   <span className="text-warning">Paused until paid</span>
                 ) : (
