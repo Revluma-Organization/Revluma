@@ -308,7 +308,7 @@ export function EvidencePanel({
                   {textValue(recommendation.why)}{textValue(recommendation.measure) ? ` Measure: ${recommendation.measure}` : ""}
                 </p>
                 <p style={{ margin: "2px 0 0", fontSize: "0.75rem", color: muted }}>
-                  Recommendation only — nothing was changed.
+                  Suggested next step — review before taking action.
                 </p>
               </div>
             ))}
@@ -329,8 +329,8 @@ export function EvidencePanel({
         ) : null}
 
         <p style={{ margin: "4px 0 16px", fontSize: "0.68rem", color: muted, lineHeight: 1.5 }}>
-          Rev Intelligence is read-only. Evidence identifiers are stable and can be cited
-          when reviewing a finding. Amounts are never combined across currencies.
+          Evidence identifiers are stable and can be cited when reviewing a finding.
+          Amounts are never combined across currencies.
         </p>
       </div>
     </aside>

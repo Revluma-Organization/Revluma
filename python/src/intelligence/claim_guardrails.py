@@ -271,7 +271,7 @@ def direct_action_or_recovery_answer(message: str) -> str | None:
     if not text:
         return None
     if re.search(r"\bhave you (?:fixed|updated|changed)|\bdid you (?:fix|update|change|execute|apply)\b", text):
-        return ("No. Rev is read-only and has not executed or changed anything. "
+        return ("No. Rev has not executed or changed anything from chat. "
                 "Any recommendation remains unconfirmed and unexecuted unless separately "
                 "verified in Shopify or another authorised system.")
     if re.search(r"\bi (?:already |have )(?:fixed|updated|changed)|\bis (?:it|the issue|the problem) fixed now\b", text):

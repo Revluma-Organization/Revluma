@@ -14,7 +14,7 @@ const STATES = Object.freeze([
   'workspace_recovery_required',
 ]);
 const COPY = Object.freeze({
-  authenticated_setup_required: ['Connect your Shopify store', 'Authorize read-only Shopify access to start gathering your store evidence.'],
+  authenticated_setup_required: ['Connect your Shopify store', 'Authorize Shopify access to start gathering your store evidence.'],
   shopify_authorization_pending: ['Finish Shopify authorization', 'Your installation is not verified yet. Return to Shopify or restart authorization safely.'],
   shopify_authorized: ['Shopify access is authorized', 'Authorization succeeded. Initial data retrieval has not completed; this is not briefing readiness.'],
   initial_sync_running: ['Your initial synchronization is running', 'Revluma is retrieving store evidence. No completion time or percentage is estimated.'],

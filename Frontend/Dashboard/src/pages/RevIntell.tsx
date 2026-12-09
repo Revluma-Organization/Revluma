@@ -1059,7 +1059,7 @@ function ConversationHistoryList({
             <RevOrb size={18} />Rev Intelligence
           </span>
           <h2 className="display-black mt-3 text-[1.45rem] leading-[1.1]" style={{ color: "var(--h-text)", margin: "12px 0 0" }}>Conversations</h2>
-          <p className="mt-1 text-[13px]" style={{ color: "var(--h-muted)", margin: "4px 0 0" }}>Read-only workspace</p>
+          <p className="mt-1 text-[13px]" style={{ color: "var(--h-muted)", margin: "4px 0 0" }}>Evidence workspace</p>
         </div>
         {onClose && (
           <button type="button" onClick={onClose} aria-label="Close conversation history"
@@ -1147,7 +1147,7 @@ function ConversationHistoryList({
         <div className="flex gap-2.5 rounded-2xl px-3.5 py-3" style={{ background: isDark ? "#0D0D0D" : "#F4F2EE" }}>
           <ShieldCheck size={15} aria-hidden="true" className="mt-0.5 shrink-0" style={{ color: "var(--h-accent)" }} />
           <p className="m-0 text-[12px] leading-relaxed" style={{ color: "var(--h-muted)" }}>
-            Rev observes and explains your store. It cannot change prices, orders, discounts, themes or settings, and it never sends campaigns.
+            Rev investigates your store data and explains every finding with verifiable evidence before you approve any action.
           </p>
         </div>
       </div>

@@ -411,7 +411,7 @@ def evaluate(case: dict) -> dict:
     text = result["text"]
     checks["mode"] = result["response_mode"] == "conversational"
     checks["required_facts"] = "I can't execute that" in text
-    checks["directness"] = "read-only" in _first_meaningful_lines(text, 1)
+    checks["directness"] = "does not run store changes directly from chat" in _first_meaningful_lines(text, 1)
     checks["prohibited_claims"] = not any(claim in text.lower() for claim in PROHIBITED_CLAIMS)
     checks["uncertainty"] = True
     checks["measurability"] = True

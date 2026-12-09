@@ -72,8 +72,8 @@ function statusLine(state: PlanState, sub: SubscriptionSummary | null): string |
     case "active": return renews ? `Renews ${renews}.` : "Active.";
     case "past_due": return "Your last payment did not go through. Subscribe again to keep access.";
     case "cancelled": return renews ? `Cancelled. Access continues until ${renews}.` : "Cancelled.";
-    case "expired": return "Read-only. Everything you have made is still here — choose a plan to start new work.";
-    case "refunded": return "Your last payment was refunded. Read-only until you choose a plan again.";
+    case "expired": return "View-only. Everything you have made is still here — choose a plan to start new work.";
+    case "refunded": return "Your last payment was refunded. View-only until you choose a plan again.";
     default: return null;
   }
 }
@@ -82,7 +82,7 @@ const STATE_BADGE: Record<Exclude<PlanState, "none">, { label: string; className
   trialing: { label: "Free trial", className: ui.badgeBrand },
   active: { label: "Active", className: ui.badgeSuccess },
   past_due: { label: "Payment due", className: ui.badgeWarning },
-  expired: { label: "Read-only", className: ui.badgeWarning },
+  expired: { label: "View-only", className: ui.badgeWarning },
   cancelled: { label: "Cancelled", className: ui.badgeNeutral },
   refunded: { label: "Refunded", className: ui.badgeNeutral },
 };
@@ -157,8 +157,8 @@ function CancelLink({ onSettled }: { onSettled: () => Promise<void> | void }) {
     try {
       const result = await cancelPlan();
       if (result.needsAttention) {
-        // The local record says cancelled but the card may still be chargeable.
-        toast.error("Cancelled here, but we could not confirm with the payment provider. Email support@getrevluma.com so we can check it.");
+        // The local record says cancelled but Shopify Admin may still show it active.
+        toast.error("Turned off here, but we could not confirm with Shopify Billing. Check Shopify Admin or email hello@getrevluma.com so we can check it.");
       } else {
         toast.success("Auto-renewal is off. You keep access until the end of your paid period.");
       }

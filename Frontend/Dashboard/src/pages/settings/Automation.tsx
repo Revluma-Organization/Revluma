@@ -251,14 +251,14 @@ export function AutomationPresentation({
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-t1">Recovery Automation</h1>
             <p className="mt-1 text-sm text-t3">
-              Automated recovery is deferred. Review policy settings or pause existing authorisation.
+              Review legacy recovery guardrail settings or pause existing authorisation. Active recovery runs from Cart Recovery, Watchdog, Discount Shield, and Flow Triggers.
             </p>
           </div>
         </div>
       </header>
 
       <div role="note" className="rounded-xl border border-border bg-bg-3 p-4 text-sm text-t2">
-        Shopify-only MVP: automated emails and coupons are deferred. New automation cannot be enabled here.
+        Cart Recovery campaigns, Watchdog actions, Discount Shield checks, and Shopify Flow triggers are configured and approved directly in their dedicated pages.
       </div>
       {storesLoading ? (
         <div className="flex min-h-48 items-center justify-center rounded-2xl border border-border bg-bg-2">
@@ -326,7 +326,7 @@ export function AutomationPresentation({
                   <h2 className="font-semibold text-t1">Recovery authorisation</h2>
                 </div>
                 <p className="mt-2 max-w-xl text-sm leading-relaxed text-t3">
-                  Policy for {selectedStore?.shop_domain || "this store"}. Automated recovery remains deferred for the MVP.
+                  Legacy policy guardrails for {selectedStore?.shop_domain || "this store"}. Launch and approve campaigns directly in Cart Recovery and Watchdog.
                 </p>
               </div>
               <Switch
@@ -343,7 +343,7 @@ export function AutomationPresentation({
             }`}>
               <div className="flex items-center gap-2">
                 {policy.enabled ? <CheckCircle2 className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
-                {policy.enabled ? "Existing authorisation recorded; recovery is deferred" : "Policy disabled; recovery remains deferred"}
+                {policy.enabled ? "Existing authorisation recorded; manage active campaigns in Cart Recovery" : "Policy paused here; manage active campaigns in Cart Recovery"}
               </div>
             </div>
           </motion.section>
@@ -355,7 +355,7 @@ export function AutomationPresentation({
             className="rounded-2xl border border-border bg-bg-2 p-6 shadow-sm"
           >
             <h2 className="font-semibold text-t1">Allowed actions</h2>
-            <p className="mt-1 text-sm text-t3">Retained policy settings for future recovery support.</p>
+            <p className="mt-1 text-sm text-t3">Guardrail policy settings for store-wide caps.</p>
 
             <div className="mt-5 space-y-4">
               <div className="flex items-start gap-3 rounded-xl border border-border bg-bg-3 p-4">
@@ -365,7 +365,7 @@ export function AutomationPresentation({
                     <Mail className="h-4 w-4" /> Cart-recovery email
                   </Label>
                   <p className="mt-1 text-xs leading-relaxed text-t3">
-                    Deferred. Any future email recovery requires recorded shopper marketing consent.
+                    Cart recovery sequences require recorded shopper marketing consent and are launched from Cart Recovery.
                   </p>
                 </div>
               </div>
@@ -382,7 +382,7 @@ export function AutomationPresentation({
                     <Percent className="h-4 w-4" /> Percentage discount
                   </Label>
                   <p className="mt-1 text-xs leading-relaxed text-t3">
-                    Deferred Shopify percentage-discount policy. No coupon actions run from this page.
+                    Shopify percentage-discount cap guardrail. Configure and approve live offers from Cart Recovery or Discount Shield.
                   </p>
                   {discountsEnabled && (
                     <div className="mt-4 max-w-xs">
@@ -417,7 +417,7 @@ export function AutomationPresentation({
             className="rounded-2xl border border-border bg-bg-2 p-6 shadow-sm"
           >
             <h2 className="font-semibold text-t1">Safety limits</h2>
-            <p className="mt-1 text-sm text-t3">Policy limits are validated before saving. Automated sending is deferred.</p>
+            <p className="mt-1 text-sm text-t3">Policy limits are validated before saving and guard automated campaign volume.</p>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div>
                 <Label htmlFor="customer-limit" className="text-sm font-medium text-t2">
@@ -475,8 +475,8 @@ export function AutomationPresentation({
                     Confirm merchant authorisation
                   </Label>
                   <p className="mt-1 text-sm leading-relaxed text-t2">
-                    Future recovery requires merchant authorisation within these limits and separate
-                    shopper marketing consent. Recovery remains deferred.
+                    Recovery actions require merchant authorisation within these limits and separate
+                    shopper marketing consent.
                   </p>
                 </div>
               </div>

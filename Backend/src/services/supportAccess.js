@@ -194,7 +194,7 @@ function supportRequestPolicy(req) {
   const method = String(req.method || '').toUpperCase();
   const path = String(req.originalUrl || req.url || '').split('?')[0];
   if (!SAFE_METHODS.has(method) || BLOCKED_PATHS.some((pattern) => pattern.test(path))) {
-    return { status: 403, code: 'SUPPORT_READ_ONLY', error: 'Support view is read-only. Nothing can be changed from it.' };
+    return { status: 403, code: 'SUPPORT_READ_ONLY', error: 'Support view cannot make changes in your workspace.' };
   }
   return null;
 }

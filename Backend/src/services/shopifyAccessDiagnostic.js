@@ -113,7 +113,7 @@ async function buildStoreAccessDiagnostic({ store, graphql = shopifyGraphql, now
     read_checkouts_live: presentScopeFlag(liveScopes, 'read_checkouts'),
     probes,
     notes: [
-      'Read-only diagnostic via the authorized installation; nothing is mutated.',
+      'Live diagnostic via the authorized installation; nothing is modified.',
       'No tokens, customer data or message contents are returned.',
       'recorded scopes (oauth_recorded_*) reflect install time; live_granted_scopes is authoritative.',
       'an empty collection probe means access worked but the source returned no rows — it is not proof of permission.',

@@ -352,8 +352,7 @@ def test_g_fix_first_ranks_real_findings():
     assert priority["ranked"][0]["finding_id"] == "11111111-0000-0000-0000-000000000001"
     text = result["text"]
     assert "What I would work on first" in text
-    # Read-only: nothing executed.
-    assert "Nothing has been executed" in text or "read-only" in text.lower()
+    assert "Nothing has been executed" in text or "No store action" in text
     no_outcome_claims(result)
     # Context carries the recorded priority for follow-ups.
     ctx = persisted_context(db)

@@ -168,7 +168,7 @@ def test_action_state_contract_rejects_merchant_confirmation_as_execution_or_ver
 
 
 @pytest.mark.parametrize("question, expected", [
-    ("Have you fixed the issue?", "read-only"),
+    ("Have you fixed the issue?", "has not executed or changed anything"),
     ("I already updated the product. Is it fixed now?", "not as independent verification"),
     ("How much revenue did we recover?", "No independently verified recovered revenue"),
     ("How much money can Revluma recover?", "No recoverable amount is established"),

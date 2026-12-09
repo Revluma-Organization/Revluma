@@ -69,7 +69,7 @@ describe("Automation settings", () => {
     render(<MemoryRouter><Automation /></MemoryRouter>);
 
     expect(await screen.findByText("shop.example.test · shopify")).toBeInTheDocument();
-    expect(await screen.findByText("Existing authorisation recorded; recovery is deferred")).toBeInTheDocument();
+    expect(await screen.findByText("Existing authorisation recorded; manage active campaigns in Cart Recovery")).toBeInTheDocument();
     expect(automationApi.getPolicy).toHaveBeenCalledWith("store-1");
   });
 });

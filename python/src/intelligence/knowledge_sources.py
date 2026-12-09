@@ -70,12 +70,11 @@ def _live_shopify_enabled() -> bool:
 # ---------------------------------------------------------------------------
 
 _READ_ONLY_POLICY = (
-    "Rev is read-only. It reads authorised Shopify evidence that Revluma has synchronised for the "
-    "authenticated organization. It cannot change prices, products, themes, orders, discounts or "
-    "campaigns, cannot issue refunds, and does not send emails or messages. It can explain evidence and "
-    "recommend a next step that the merchant applies in Shopify, then investigate the recorded result. "
-    "It does not invent numbers or causes: missing data is reported as unknown, never as zero, and "
-    "abandoned-checkout value is not presented as lost or recoverable revenue."
+    "Rev reads authorised Shopify evidence that Revluma has synchronised for the "
+    "authenticated organization. It investigates performance, explains evidence, and recommends "
+    "next steps without running store changes directly from chat. Store actions are approved "
+    "from Watchdog or Cart Recovery. It does not invent numbers or causes: missing data is reported "
+    "as unknown, never as zero, and abandoned-checkout value is not presented as lost or recoverable revenue."
 )
 
 _EVIDENCE_POLICY = (
@@ -116,7 +115,7 @@ def revluma_documents() -> tuple[dict, ...]:
         period = "Requires a reporting period." if entry.get("requires_period") else "Not tied to a reporting period."
         documents.append(_doc(
             f"tool:{entry['name']}", f"Rev capability: {entry['label']}",
-            f"{entry['description']} {period} Read-only and scoped to the authenticated organization. "
+            f"{entry['description']} {period} Scoped to the authenticated organization. "
             f"Reads: {sources}.", f"runtime:tools.catalog#{entry['name']}", "capabilities"))
     for key, definition in sorted(metric_registry.REGISTRY.items()):
         parts = [f"{definition.label}: {definition.definition}", f"Formula: {definition.formula}."]

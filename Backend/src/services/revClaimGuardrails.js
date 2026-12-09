@@ -159,7 +159,7 @@ function assertResponseGuardrails(payload) {
 
 function safePersistedNarrative(content) {
   if (typeof content !== 'string' || !narrativeGuardrailErrors(content).length) return content;
-  return 'This earlier generated statement was suppressed because its causal, financial-impact, or action claim was not independently supported. Rev is read-only; please request a fresh evidence-based answer.';
+  return 'This earlier generated statement was suppressed because its causal, financial-impact, or action claim was not independently supported. Please request a fresh evidence-based answer.';
 }
 
 module.exports = {

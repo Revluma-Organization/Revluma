@@ -82,7 +82,7 @@ function PerformanceScreen({
               </>
             ) : null}
             <span aria-hidden="true" className="text-dc-on-surface-variant/40">·</span>
-            <span className="text-[11.5px] text-dc-on-surface-variant">Read-only, verified evidence</span>
+            <span className="text-[11.5px] text-dc-on-surface-variant">Verified store evidence</span>
           </div>
         </div>
 
