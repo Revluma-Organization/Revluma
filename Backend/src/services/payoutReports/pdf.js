@@ -6,8 +6,8 @@
 
 const path = require('path');
 const PDFDocument = require('pdfkit');
-const { parseMicros, formatAmount, toDecimalString } = require('./money');
-const { labels, monthName, typeLabel, statusLabel } = require('./labels');
+const { buildReportDocument } = require('./document');
+const { cellText, moneyText } = require('./format');
 
 const FONT_DIR = path.join(path.dirname(require.resolve('dejavu-fonts-ttf/package.json')), 'ttf');
 const FONTS = {
@@ -28,16 +28,6 @@ const RULE = '#d9dee7';
 const BAND = '#f3f5f9';
 const ACCENT = '#2563eb';
 const ACCENT_TINT = '#eef4ff';
-
-function amount(value, currency, lang) {
-  if (value === null || value === undefined) return '—';
-  return formatAmount(parseMicros(value), currency, lang);
-}
-
-function formatTimestamp(iso) {
-  const d = new Date(iso);
-  return `${d.toISOString().slice(0, 10)} ${d.toISOString().slice(11, 16)} UTC`;
-}
 
 class Layout {
   constructor(doc) {
@@ -147,85 +137,96 @@ class Layout {
   }
 }
 
-function summaryBlock(layout, t, lang, L) {
+function scaleColumns(columns) {
+  const total = columns.reduce((sum, col) => sum + col.weight, 0);
+  let used = 0;
+  return columns.map((col, index) => {
+    const width = index === columns.length - 1 ? CONTENT_WIDTH - used : Math.round((col.weight / total) * CONTENT_WIDTH * 100) / 100;
+    used += width;
+    return { ...col, width };
+  });
+}
+
+function tableRows(rows, lang, { bold = false } = {}) {
+  return rows.map((row) => ({
+    cells: row.cells.map((cell) => cellText(cell, lang)),
+    numeric: row.cells.map((cell) => cell.t === 'money' || cell.t === 'int'),
+    bold,
+    span: row.span,
+    sub: row.note ? { text: row.note, offset: 0, width: 300 } : null,
+  }));
+}
+
+function drawTable(layout, columns, rows, totals, lang) {
+  const scaled = scaleColumns(columns);
+  const body = tableRows(rows, lang);
+  for (const row of body) if (row.sub) row.sub.offset = scaled[0].width;
+  layout.table(scaled.map((col) => ({ ...col, numeric: col.align === 'right' })), [...body, ...tableRows(totals || [], lang, { bold: true })]);
+}
+
+function summaryBlock(layout, summary, lang) {
   const doc = layout.doc;
-  const rows = [
-    [L.payoutsCount, String(t.count), false],
-    [L.charges, amount(t.charges, t.currency, lang), false],
-    [L.refunds, amount(t.refunds, t.currency, lang), false],
-    [L.other, amount(t.other, t.currency, lang), false],
-    [L.fees, amount(t.fees, t.currency, lang), false],
-    [`${L.net} (${t.currency})`, amount(t.net, t.currency, lang), true],
-  ];
   const width = 330;
-  layout.ensure(rows.length * 15 + 10);
-  for (const [label, value, bold] of rows) {
+  layout.ensure(summary.rows.length * 15 + 10);
+  for (const row of summary.rows) {
+    const bold = Boolean(row.total);
     if (bold) {
       layout.y += 2;
       doc.moveTo(MARGIN, layout.y).lineTo(MARGIN + width, layout.y).lineWidth(0.8).strokeColor(INK).stroke();
       layout.y += 4;
     }
-    layout.cell(label, MARGIN, width - 120, { font: bold ? 'B' : 'R', size: bold ? 9.5 : 9 });
-    layout.cell(value, MARGIN + width - 120, 120, { font: bold ? 'B' : 'R', size: bold ? 9.5 : 9, align: 'right', shrink: true });
+    layout.cell(row.label, MARGIN, width - 120, { font: bold ? 'B' : 'R', size: bold ? 9.5 : 9 });
+    layout.cell(cellText(row.cell, lang), MARGIN + width - 120, 120, { font: bold ? 'B' : 'R', size: bold ? 9.5 : 9, align: 'right', shrink: true });
     layout.y += bold ? 16 : 14.5;
   }
 }
 
-function verifiedBox(layout, count, L) {
+function verifiedBox(layout, verified) {
   const doc = layout.doc;
-  const text = L.verified(count);
   doc.font('R').fontSize(8.5);
-  const textHeight = doc.heightOfString(text, { width: CONTENT_WIDTH - 24, lineGap: 1.5 });
+  const textHeight = doc.heightOfString(verified.text, { width: CONTENT_WIDTH - 24, lineGap: 1.5 });
   const height = textHeight + 28;
   layout.ensure(height + 6);
   doc.rect(MARGIN, layout.y, CONTENT_WIDTH, height).fillAndStroke(ACCENT_TINT, ACCENT);
-  doc.font('B').fontSize(9.5).fillColor(ACCENT).text(`✓  ${L.verifiedTitle}`, MARGIN + 12, layout.y + 8, { lineBreak: false });
-  doc.font('R').fontSize(8.5).fillColor(INK).text(text, MARGIN + 12, layout.y + 22, { width: CONTENT_WIDTH - 24, lineGap: 1.5 });
+  doc.font('B').fontSize(9.5).fillColor(ACCENT).text(`✓  ${verified.title}`, MARGIN + 12, layout.y + 8, { lineBreak: false });
+  doc.font('R').fontSize(8.5).fillColor(INK).text(verified.text, MARGIN + 12, layout.y + 22, { width: CONTENT_WIDTH - 24, lineGap: 1.5 });
   layout.y += height + 6;
 }
 
-function drawChrome(doc, report, L) {
-  const c = report.content;
+function drawChrome(doc, model) {
   const range = doc.bufferedPageRange();
-  const company = c.company;
-  const idLine = [company.org_number ? `${L.orgNo} ${company.org_number}` : null, company.vat_number ? `${L.vatNo} ${company.vat_number}` : null].filter(Boolean).join('     ');
-  const address = (company.address_lines || []).filter(Boolean).concat(company.country ? [company.country] : []).join(', ');
+  const id = model.identity;
   for (let i = 0; i < range.count; i++) {
     doc.switchToPage(range.start + i);
     const bottom = doc.page.margins.bottom;
     doc.page.margins.bottom = 0; // writing inside the footer must not open a page
     const right = { width: 200, align: 'right', lineBreak: false };
     const left = { width: CONTENT_WIDTH - 210, lineBreak: false };
-    doc.font('B').fontSize(12).fillColor(INK).text(company.legal_name, MARGIN, 36, left);
-    doc.font('B').fontSize(12).fillColor(INK).text(L.documentTitle, PAGE.width - MARGIN - 200, 36, right);
-    if (idLine) doc.font('R').fontSize(8.5).fillColor(INK).text(idLine, MARGIN, 54, left);
-    doc.font('R').fontSize(9).fillColor(INK).text(monthName(c.period, c.language), PAGE.width - MARGIN - 200, 54, right);
-    if (address) doc.font('R').fontSize(8).fillColor(MUTED).text(address, MARGIN, 67, left);
-    doc.font('R').fontSize(8).fillColor(MUTED).text(`${L.reportNo} ${report.report_number}`, PAGE.width - MARGIN - 200, 67, right);
+    doc.font('B').fontSize(12).fillColor(INK).text(id.legalName, MARGIN, 36, left);
+    doc.font('B').fontSize(12).fillColor(INK).text(id.documentTitle, PAGE.width - MARGIN - 200, 36, right);
+    if (id.idLine) doc.font('R').fontSize(8.5).fillColor(INK).text(id.idLine, MARGIN, 54, left);
+    doc.font('R').fontSize(9).fillColor(INK).text(id.periodLabel, PAGE.width - MARGIN - 200, 54, right);
+    if (id.address) doc.font('R').fontSize(8).fillColor(MUTED).text(id.address, MARGIN, 67, left);
+    doc.font('R').fontSize(8).fillColor(MUTED).text(id.reportNoLine, PAGE.width - MARGIN - 200, 67, right);
     doc.moveTo(MARGIN, 86).lineTo(PAGE.width - MARGIN, 86).lineWidth(1).strokeColor(ACCENT).stroke();
 
     const fy = PAGE.height - 54;
     doc.moveTo(MARGIN, fy).lineTo(PAGE.width - MARGIN, fy).lineWidth(0.5).strokeColor(RULE).stroke();
-    doc.font('C').fontSize(6.8).fillColor(MUTED).text(L.source(formatTimestamp(report.generated_at), c.store.domain), MARGIN, fy + 6, { width: CONTENT_WIDTH - 90, lineBreak: false });
-    doc.font('C').fontSize(7).fillColor(MUTED).text(L.page(i + 1, range.count), PAGE.width - MARGIN - 90, fy + 6, { width: 90, align: 'right', lineBreak: false });
-    const versionNote = report.version > 1 ? `   ${L.supersedes(report.version)}` : '';
-    doc.font('C').fontSize(6.3).fillColor(MUTED).text(`${L.fingerprintLabel} ${report.fingerprint}${versionNote}`, MARGIN, fy + 16, { width: CONTENT_WIDTH, lineBreak: false });
+    doc.font('C').fontSize(6.8).fillColor(MUTED).text(model.footer.source, MARGIN, fy + 6, { width: CONTENT_WIDTH - 90, lineBreak: false });
+    doc.font('C').fontSize(7).fillColor(MUTED).text(model.L.page(i + 1, range.count), PAGE.width - MARGIN - 90, fy + 6, { width: 90, align: 'right', lineBreak: false });
+    const versionNote = model.footer.versionNote ? `   ${model.footer.versionNote}` : '';
+    doc.font('C').fontSize(6.3).fillColor(MUTED).text(`${model.footer.fingerprint}${versionNote}`, MARGIN, fy + 16, { width: CONTENT_WIDTH, lineBreak: false });
     doc.page.margins.bottom = bottom;
   }
 }
 
-function renderBody(layout, report, L) {
-  const c = report.content;
-  const lang = c.language;
+function renderBody(layout, model) {
+  const { L, lang } = model;
   const doc = layout.doc;
 
-  doc.font('B').fontSize(15).fillColor(INK).text(L.heading, MARGIN, layout.y, { lineBreak: false });
+  doc.font('B').fontSize(15).fillColor(INK).text(model.title, MARGIN, layout.y, { lineBreak: false });
   layout.y += 24;
-  const meta = [
-    [L.period, `${c.period_first_day} – ${c.period_last_day}`],
-    [L.store, `${c.store.name} (${c.store.domain})`],
-    [L.timeZone, c.time_zone],
-  ];
+  const meta = model.meta.filter(([label]) => [L.period, L.store, L.timeZone].includes(label));
   for (const [label, value] of meta) {
     layout.cell(label, MARGIN, 80, { font: 'R', size: 8.5, color: MUTED });
     layout.cell(value, MARGIN + 80, CONTENT_WIDTH - 80, { font: 'R', size: 8.5 });
@@ -233,111 +234,59 @@ function renderBody(layout, report, L) {
   }
 
   layout.heading(L.summary);
-  if (c.payouts.length === 0) {
-    layout.paragraph(L.noPayouts, { size: 9 });
+  if (model.noPayouts) {
+    layout.paragraph(model.noPayouts, { size: 9 });
   } else {
-    c.totals.forEach((t, index) => {
+    model.summaries.forEach((summary, index) => {
       if (index > 0) layout.y += 8;
-      summaryBlock(layout, t, lang, L);
+      summaryBlock(layout, summary, lang);
     });
     layout.y += 6;
-    verifiedBox(layout, c.payouts.length, L);
+    verifiedBox(layout, model.verified);
   }
 
-  if (c.payouts.length > 0) {
-    layout.heading(L.payoutsTitle);
-    const columns = [
-      { label: L.colDate, width: 60 },
-      { label: L.colPayout, width: 92 },
-      { label: L.colCharges, width: 72, align: 'right', numeric: true },
-      { label: L.colRefunds, width: 66, align: 'right', numeric: true },
-      { label: L.colOther, width: 60, align: 'right', numeric: true },
-      { label: L.colFees, width: 66, align: 'right', numeric: true },
-      { label: `${L.colNet}`, width: CONTENT_WIDTH - 416, align: 'right', numeric: true },
-    ];
-    const rows = c.payouts.map((p) => ({
-      cells: [p.date, p.id, amount(p.totals.charges, p.currency, lang), amount(p.totals.refunds, p.currency, lang), amount(p.totals.other, p.currency, lang), amount(p.totals.fees, p.currency, lang), `${amount(p.amount, p.currency, lang)}`],
-      sub: p.bank_reference ? { text: `${L.bankRef} ${p.bank_reference}`, offset: 60, width: 300 } : null,
-    }));
-    for (const t of c.totals) {
-      rows.push({ bold: true, span: 2, cells: [`${L.total} ${t.currency}`, '', amount(t.charges, t.currency, lang), amount(t.refunds, t.currency, lang), amount(t.other, t.currency, lang), amount(t.fees, t.currency, lang), amount(t.net, t.currency, lang)] });
-    }
-    layout.table(columns, rows);
+  if (model.payouts) {
+    layout.heading(model.payouts.title);
+    drawTable(layout, model.payouts.columns, model.payouts.rows, model.payouts.totals, lang);
   }
 
-  if (c.excluded_payouts.length > 0) {
-    layout.heading(L.excludedTitle);
-    layout.paragraph(L.excludedNote, { size: 8, color: MUTED });
-    layout.table([
-      { label: L.colDate, width: 80 },
-      { label: L.colPayout, width: 140 },
-      { label: 'Status', width: 120 },
-      { label: L.colAmount, width: CONTENT_WIDTH - 340, align: 'right', numeric: true },
-    ], c.excluded_payouts.map((p) => ({ cells: [p.date, p.id, statusLabel(p.status, lang), p.amount === null ? '—' : `${amount(p.amount, p.currency, lang)} ${p.currency}`] })));
+  if (model.excluded) {
+    layout.heading(model.excluded.title);
+    layout.paragraph(model.excluded.note, { size: 8, color: MUTED });
+    drawTable(layout, model.excluded.columns, model.excluded.rows, [], lang);
   }
 
-  if (c.year_end) {
-    const ye = c.year_end;
-    layout.heading(L.yearEndTitle(monthName(c.period, lang), c.period_last_day));
-    layout.paragraph(L.yearEndNote, { size: 8, color: MUTED });
-    if (ye.transactions.length === 0) {
-      layout.paragraph(L.yearEndNone, { size: 8.5 });
-    } else {
-      const rows = ye.transactions.map((tx) => ({
-        cells: [tx.date, typeLabel(tx.type, lang), tx.order || '—', amount(tx.amount, tx.currency, lang), amount(tx.fee, tx.currency, lang), amount(tx.net, tx.currency, lang),
-          tx.payout_id && tx.payout_date ? `${tx.payout_date} · ${tx.payout_id}` : tx.payout_id ? `${statusLabel(tx.payout_status, lang)} · ${tx.payout_id}` : L.notYetPaid],
-      }));
-      for (const t of ye.totals) {
-        rows.push({ bold: true, span: 3, cells: [`${L.total} ${t.currency} (${t.count})`, '', '', amount(sumGross(t), t.currency, lang), amount(t.fees, t.currency, lang), amount(t.net, t.currency, lang), ''] });
-      }
-      layout.table([
-        { label: L.colDate, width: 56 },
-        { label: L.colType, width: 70 },
-        { label: L.colOrder, width: 52 },
-        { label: L.colAmount, width: 66, align: 'right', numeric: true },
-        { label: L.colFee, width: 54, align: 'right', numeric: true },
-        { label: L.colNetShort, width: 66, align: 'right', numeric: true },
-        { label: L.colPaidOut, width: CONTENT_WIDTH - 364 },
-      ], rows);
-    }
+  if (model.yearEnd) {
+    const ye = model.yearEnd;
+    layout.heading(ye.title);
+    layout.paragraph(ye.note, { size: 8, color: MUTED });
+    if (ye.none) layout.paragraph(ye.none, { size: 8.5 });
+    else drawTable(layout, ye.columns, ye.rows, ye.totals, lang);
   }
 
-  layout.heading(L.notesTitle);
-  for (const note of L.notes(c.time_zone)) layout.paragraph(`•  ${note}`, { size: 8, color: INK, gap: 3 });
+  layout.heading(model.notes.title);
+  for (const note of model.notes.items) layout.paragraph(`•  ${note}`, { size: 8, color: INK, gap: 3 });
 
-  if (c.payouts.length > 0) {
+  if (model.details) {
     layout.newPage();
-    doc.font('B').fontSize(13).fillColor(INK).text(L.detailTitle, MARGIN, layout.y, { lineBreak: false });
+    doc.font('B').fontSize(13).fillColor(INK).text(model.details.title, MARGIN, layout.y, { lineBreak: false });
     layout.y += 20;
-    for (const p of c.payouts) {
+    for (const p of model.details.payouts) {
+      const h = p.headingParts;
+      const heading = L.payoutLine(h.id, h.date, moneyText(h.amount, h.currency, lang), h.currency);
       layout.ensure(70);
       doc.rect(MARGIN, layout.y, CONTENT_WIDTH, 17).fill(ACCENT_TINT);
-      layout.cell(L.payoutLine(p.id, p.date, amount(p.amount, p.currency, lang), p.currency), MARGIN + 6, CONTENT_WIDTH - 12, { font: 'B', size: 8.5, y: layout.y + 4.5 });
+      layout.cell(heading, MARGIN + 6, CONTENT_WIDTH - 12, { font: 'B', size: 8.5, y: layout.y + 4.5 });
       layout.y += 21;
-      const rows = p.transactions.map((tx) => ({
-        cells: [tx.date, typeLabel(tx.type, lang), tx.order || (tx.adjustment_reason ? tx.adjustment_reason : '—'), amount(tx.amount, p.currency, lang), amount(tx.fee, p.currency, lang), amount(tx.net, p.currency, lang)],
-      }));
       layout.repeatHeader = () => {
-        layout.cell(`${L.payoutLine(p.id, p.date, amount(p.amount, p.currency, lang), p.currency)}  ${L.continued}`, MARGIN + 3, CONTENT_WIDTH - 6, { font: 'CB', size: 7.5, color: MUTED });
+        layout.cell(`${heading}  ${p.continued}`, MARGIN + 3, CONTENT_WIDTH - 6, { font: 'CB', size: 7.5, color: MUTED });
         layout.y += 13;
       };
-      rows.push({ bold: true, span: 3, cells: [`✓ ${L.detailTotal(p.transactions.length)}`, '', '', amount(sumGross(p.totals), p.currency, lang), amount(p.totals.fees, p.currency, lang), amount(p.totals.net, p.currency, lang)] });
-      layout.table([
-        { label: L.colDate, width: 64 },
-        { label: L.colType, width: 110 },
-        { label: L.colOrder, width: CONTENT_WIDTH - 424 },
-        { label: L.colAmount, width: 86, align: 'right', numeric: true },
-        { label: L.colFee, width: 76, align: 'right', numeric: true },
-        { label: L.colNetShort, width: 88, align: 'right', numeric: true },
-      ], rows);
+      drawTable(layout, model.details.columns, p.rows, [p.total], lang);
       layout.repeatHeader = null;
       layout.y += 8;
     }
   }
-}
-
-function sumGross(t) {
-  return toDecimalString(parseMicros(t.charges) + parseMicros(t.refunds) + parseMicros(t.other), t.currency);
 }
 
 /**
@@ -345,7 +294,7 @@ function sumGross(t) {
  * Resolves to a Buffer. The same report always renders the same text.
  */
 function renderPayoutReportPdf(report) {
-  const L = labels(report.content.language);
+  const model = buildReportDocument(report);
   return new Promise((resolve, reject) => {
     const generated = new Date(report.generated_at);
     const doc = new PDFDocument({
@@ -354,9 +303,9 @@ function renderPayoutReportPdf(report) {
       bufferPages: true,
       autoFirstPage: true,
       info: {
-        Title: `${L.documentTitle} ${report.report_number}`,
-        Author: report.content.company.legal_name,
-        Subject: `${L.heading} ${report.content.period}`,
+        Title: model.fileTitle,
+        Author: model.identity.legalName,
+        Subject: `${model.title} ${report.content.period}`,
         Creator: 'Revluma',
         Producer: 'Revluma payout reports',
         CreationDate: generated,
@@ -370,8 +319,8 @@ function renderPayoutReportPdf(report) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     try {
       const layout = new Layout(doc);
-      renderBody(layout, report, L);
-      drawChrome(doc, report, L);
+      renderBody(layout, model);
+      drawChrome(doc, model);
       doc.end();
     } catch (error) {
       reject(error);
@@ -379,4 +328,4 @@ function renderPayoutReportPdf(report) {
   });
 }
 
-module.exports = { renderPayoutReportPdf, _private: { sumGross } };
+module.exports = { renderPayoutReportPdf };

@@ -6,7 +6,7 @@
 const prisma = require('../configs/database').prisma;
 const { requireMembership } = require('../utils/organizationContext');
 const { normaliseProfileInput, publicProfile } = require('../services/payoutReports/profile');
-const { generatePayoutReport, renderReport, fileName, emailReport, PayoutReportError } = require('../services/payoutReports/service');
+const { generatePayoutReport, renderReport, fileName, emailReport, PayoutReportError, REPORT_FORMATS } = require('../services/payoutReports/service');
 const { assertPeriod, previousPeriod } = require('../services/payoutReports/period');
 
 const MANAGE_ROLES = new Set(['owner', 'admin']);
@@ -154,19 +154,26 @@ async function scopedReport(req, res) {
   return { ...scoped, report };
 }
 
+// GET .../reports/:reportId/pdf | /docx | /xlsx
 exports.downloadReport = async (req, res, next) => {
   try {
+    const format = String(req.params.format || 'pdf').toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(REPORT_FORMATS, format)) {
+      return res.status(404).json({ success: false, code: 'PAYOUT_REPORT_FORMAT_UNSUPPORTED', error: 'Choose PDF, Word (docx) or Excel (xlsx).' });
+    }
     const scoped = await scopedReport(req, res);
     if (!scoped) return undefined;
-    const pdf = await renderReport(scoped.report);
+    const file = await renderReport(scoped.report, format);
+    const name = fileName(scoped.report, format);
     res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Length': String(pdf.length),
-      'Content-Disposition': `attachment; filename="${fileName(scoped.report)}"`,
+      'Content-Type': REPORT_FORMATS[format].contentType,
+      'Content-Length': String(file.length),
+      'Content-Disposition': `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`,
       'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       'X-Report-Fingerprint': scoped.report.fingerprint,
     });
-    return res.status(200).send(pdf);
+    return res.status(200).send(file);
   } catch (error) { return next(error); }
 };
 

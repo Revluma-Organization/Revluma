@@ -103,21 +103,41 @@ export async function emailPayoutReport(storeId: string, reportId: string): Prom
   return response.data.data.emailed_to;
 }
 
-/** Download the issued PDF exactly as stored. */
-export async function downloadPayoutReport(storeId: string, report: PayoutReportSummary): Promise<void> {
+export type PayoutReportFormat = "pdf" | "docx" | "xlsx";
+
+export const PAYOUT_REPORT_FORMATS: ReadonlyArray<{ format: PayoutReportFormat; label: string; description: string }> = [
+  { format: "pdf", label: "PDF", description: "For filing and sharing" },
+  { format: "docx", label: "Word (.docx)", description: "Editable document" },
+  { format: "xlsx", label: "Excel (.xlsx)", description: "Figures as numbers, one sheet per section" },
+];
+
+function formatName(format: PayoutReportFormat): string {
+  return PAYOUT_REPORT_FORMATS.find((f) => f.format === format)?.label.replace(/ \(.*\)$/, "") ?? "file";
+}
+
+/** File name from Content-Disposition (RFC 5987 filename* first). */
+export function dispositionFileName(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const extended = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (extended) {
+    try { return decodeURIComponent(extended[1].trim()); } catch { /* fall through */ }
+  }
+  return /filename="([^"]+)"/i.exec(disposition)?.[1] ?? null;
+}
+
+/** Download an issued report as PDF, Word or Excel. All three carry the same figures. */
+export async function downloadPayoutReport(storeId: string, report: PayoutReportSummary, format: PayoutReportFormat = "pdf"): Promise<void> {
   const headers = await getStreamingAuthHeaders();
-  const response = await fetch(`${getApiBaseUrl()}${base(storeId)}/reports/${encodeURIComponent(report.id)}/pdf`, {
+  const response = await fetch(`${getApiBaseUrl()}${base(storeId)}/reports/${encodeURIComponent(report.id)}/${format}`, {
     headers,
     credentials: "include",
   });
-  if (!response.ok) throw new ApiError(response.status, "The PDF could not be downloaded.");
+  if (!response.ok) throw new ApiError(response.status, `The ${formatName(format)} file could not be downloaded.`);
   const blob = await response.blob();
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const match = /filename="([^"]+)"/.exec(disposition);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = match?.[1] || `${report.report_number}.pdf`;
+  link.download = dispositionFileName(response.headers.get("Content-Disposition")) || `${report.report_number}.${format}`;
   document.body.appendChild(link);
   link.click();
   link.remove();

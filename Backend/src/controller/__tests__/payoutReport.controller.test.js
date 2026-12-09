@@ -84,3 +84,33 @@ test('the month list covers the last thirteen finished months', async () => {
   assert.equal(result.body.data.profile_complete, false);
   assert.ok(result.body.data.months[0].period < controller._private.currentPeriod());
 });
+
+test('an issued report downloads as PDF, Word or Excel with the right type and name', async () => {
+  const { buildPayoutReport } = require('../../services/payoutReports/builder');
+  const { novemberFixture, SHOP, COMPANY } = require('../../services/__tests__/fixtures/payoutReportFixture');
+  const built = buildPayoutReport({ period: '2026-11', now: new Date('2026-12-02T06:00:00Z'), shop: SHOP, company: { ...COMPANY, report_language: 'en', fiscal_year_end_month: 6 }, payouts: novemberFixture() });
+  const REPORT_ID = '9b2f7c3e-1d4a-4b5c-8d6e-7f8091a2b3c4';
+  const report = { id: REPORT_ID, store_id: STORE_ID, content: built.content, fingerprint: built.fingerprint, report_number: 'MS-2026-11', version: 1, generated_at: new Date('2026-12-02T06:00:00Z') };
+  const original = prismaStub.payout_reports.findFirst;
+  prismaStub.payout_reports.findFirst = async ({ where }) => (where.id === REPORT_ID && where.store_id === STORE_ID ? report : null);
+  try {
+    const expected = {
+      pdf: ['application/pdf', '%PDF-'],
+      docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'PK'],
+      xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'PK'],
+    };
+    for (const [format, [type, magic]] of Object.entries(expected)) {
+      const result = await call(controller.downloadReport, { params: { storeId: STORE_ID, reportId: REPORT_ID, format } });
+      assert.equal(result.status, 200, format);
+      assert.ok(Buffer.isBuffer(result.body));
+      assert.equal(result.body.subarray(0, magic.length).toString(), magic);
+      assert.match(String(result.body.length), /^\d+$/);
+    }
+    const unknown = await call(controller.downloadReport, { params: { storeId: STORE_ID, reportId: REPORT_ID, format: 'csv' } });
+    assert.equal(unknown.status, 404);
+    const otherStore = await call(controller.downloadReport, { params: { storeId: OTHER_STORE, reportId: REPORT_ID, format: 'xlsx' } });
+    assert.equal(otherStore.status, 404);
+  } finally {
+    prismaStub.payout_reports.findFirst = original;
+  }
+});

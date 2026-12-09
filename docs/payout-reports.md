@@ -1,12 +1,16 @@
 # Payout reports
 
-A monthly PDF per store that an accountant can accept as the record behind
+A monthly report per store, available to every Revluma merchant on Shopify
+Payments, that an accountant can accept as the record behind
 the Shopify Payments deposits on the bank statement. It lists every payout
 with its date, ID and amount, and the sales, refunds, adjustments and fees
 behind each one. In the last month of the fiscal year it also lists the
 sales that were paid out after the year closed.
 
-Revluma reads the data from Shopify. The merchant exports nothing.
+Revluma reads the data from Shopify. The merchant exports nothing. Each
+issued report downloads as **PDF**, **Word (.docx)** or **Excel (.xlsx)**.
+All three are drawn from the same frozen report, so they carry identical
+figures.
 
 ## Where the code lives
 
@@ -16,7 +20,8 @@ Revluma reads the data from Shopify. The merchant exports nothing.
 | Months in the store time zone | `Backend/src/services/payoutReports/period.js` |
 | Shopify GraphQL reads | `Backend/src/services/payoutReports/shopifyPayouts.js` |
 | Proofs and report model (pure) | `Backend/src/services/payoutReports/builder.js` |
-| PDF layout (EN/SV) | `Backend/src/services/payoutReports/pdf.js`, `labels.js` |
+| Shared document model (sections, rows, cells) | `Backend/src/services/payoutReports/document.js` |
+| PDF / Word / Excel rendering (EN/SV) | `pdf.js`, `docx.js`, `xlsx.js`, `labels.js` in the same folder |
 | Issue, version, e-mail | `Backend/src/services/payoutReports/service.js` |
 | Monthly delivery job | `Backend/src/services/payoutReports/delivery.js` (scheduler: `payout-report-delivery`, hourly) |
 | API | `Backend/src/controller/payoutReportController.js`, `/api/v1/payout-reports` |
@@ -59,8 +64,8 @@ Every attempt is written to `payout_report_runs` with its outcome and reasons.
 
 ## The document
 
-- **Header on every page:** legal name, org. number, VAT number, address,
-  month and report number.
+- **Header on every page:** legal name, company registration number, VAT
+  number, address, month and report number.
 - **Footer on every page:** the source (Shopify Payments via the Admin API),
   when the data was retrieved, the store domain, the page number and the
   data fingerprint.
@@ -77,6 +82,25 @@ Every attempt is written to `payout_report_runs` with its outcome and reasons.
   repeated with "(continued)".
 - **Language:** English or Swedish labels. The figures are identical in
   both; only the number format changes.
+
+## Download formats
+
+`GET /api/v1/payout-reports/stores/:storeId/reports/:reportId/:format`,
+where `format` is `pdf`, `docx` or `xlsx` (anything else is a 404). The file
+name is `Payout-report_<store>_<report number>.<ext>`.
+
+- **PDF:** A4, fixed layout, for filing and sharing.
+- **Word:** A4 with real Word structure: running header and footer with
+  `Page X of Y` fields, tables whose header row repeats on every page, rows
+  that never split across pages, right-aligned figures and document
+  properties. Opens cleanly in Word, Pages, Google Docs and LibreOffice.
+- **Excel:** sheets *Summary*, *Payouts*, *Transactions* (one row per
+  transaction with its payout), *Year-end* and *Not paid* (when present).
+  Amounts are numbers with a number format, dates are real dates, IDs stay
+  text. Every table has a frozen, filterable header row and prints on A4
+  with the company and page numbers in the margins. An amount is written as
+  a number only when it reads back as exactly the same decimal; otherwise it
+  is written as text. Totals are the report's own exact totals.
 
 ## Monthly e-mail
 

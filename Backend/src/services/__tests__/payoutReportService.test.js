@@ -161,7 +161,7 @@ function issued(lang = 'en', extra = {}) {
 test('the PDF carries the company identity, every payout and the exact totals', async () => {
   const { buffer, text } = await pdfText(issued('en'));
   assert.equal(buffer.subarray(0, 5).toString(), '%PDF-');
-  for (const expected of ['Sveto AB', 'Org. no. 556722-6534', 'VAT no. SE556722653401', 'Report no. MS-2026-11', 'November 2026',
+  for (const expected of ['Sveto AB', 'Reg. no. 556722-6534', 'VAT no. SE556722653401', 'Report no. MS-2026-11', 'November 2026',
     '164044505425', '164500000001', '164500000002', '730.45', '1,457.98', '951.79', '3,140.22', '3,488.00', '-82.78',
     'Verified to the cent', 'Bank ref. SHOPIFY-7X2K9', '#1003', 'Europe/Stockholm']) {
     assert.ok(text.includes(expected), `PDF is missing ${expected}`);
@@ -194,6 +194,128 @@ test('the PDF renders the same text every time and survives thousands of rows', 
   assert.ok(buffer.length > 10000);
   assert.ok(text.includes('#7999'));
   assert.ok(text.includes('(continued)'));
+});
+
+// ── Word and Excel ──────────────────────────────────────────────────────
+
+const JSZip = require('jszip');
+const ExcelJS = require('exceljs');
+const { renderPayoutReportDocx } = require('../payoutReports/docx');
+const { renderPayoutReportXlsx, _private: xlsxPrivate } = require('../payoutReports/xlsx');
+const { fileName, renderReport, reportFormat } = require('../payoutReports/service');
+
+function yearEndIssued(lang = 'en') {
+  const payouts = novemberFixture();
+  return issued(lang, { company: { ...COMPANY, report_language: lang, fiscal_year_end_month: 11 }, payouts, yearEndTransactions: payouts[3].transactions });
+}
+
+async function docxText(buffer) {
+  const zip = await JSZip.loadAsync(buffer);
+  const xml = {};
+  for (const name of Object.keys(zip.files)) if (name.endsWith('.xml')) xml[name] = await zip.file(name).async('string');
+  const plain = (s) => s.replace(/<w:tab\/>/g, ' ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&gt;/g, '>').replace(/&lt;/g, '<');
+  return { xml, body: plain(xml['word/document.xml']), header: plain(xml['word/header1.xml'] || ''), footer: plain(xml['word/footer1.xml'] || '') };
+}
+
+test('the Word file has the identity in the page header, every figure, and real Word structure', async () => {
+  const buffer = await renderPayoutReportDocx(yearEndIssued('en'));
+  assert.equal(buffer.subarray(0, 2).toString(), 'PK');
+  const { xml, body, header, footer } = await docxText(buffer);
+  for (const expected of ['Sveto AB', 'Reg. no. 556722-6534', 'VAT no. SE556722653401', 'Report no. MS-2026-11', 'November 2026']) {
+    assert.ok(header.includes(expected), `header is missing ${expected}`);
+  }
+  for (const expected of ['164044505425', '164500000001', '164500000002', '730.45', '1,457.98', '951.79', '3,140.22', '3,488.00', '-82.78',
+    'Verified to the cent', 'Bank ref. SHOPIFY-7X2K9', '#1003', 'Europe/Stockholm', 'Year-end: November 2026', '#1006', '292.65']) {
+    assert.ok(body.includes(expected), `Word body is missing ${expected}`);
+  }
+  assert.ok(footer.includes('Data fingerprint (SHA-256)'));
+  const doc = xml['word/document.xml'];
+  assert.match(xml['word/footer1.xml'], /NUMPAGES/);
+  assert.match(xml['word/footer1.xml'], /PAGE/);
+  assert.ok((doc.match(/<w:tblHeader\/>/g) || []).length >= 3, 'table header rows repeat on each page');
+  assert.match(doc, /<w:pgSz w:w="11906" w:h="16838"/); // A4
+  assert.match(doc, /<w:jc w:val="right"\/>/); // figures are right-aligned
+});
+
+test('the Swedish Word file uses Swedish labels and number format', async () => {
+  const { body, header, xml } = await docxText(await renderPayoutReportDocx(issued('sv')));
+  for (const expected of ['Org.nr 556722-6534', 'Momsreg.nr SE556722653401', 'november 2026']) assert.ok(header.includes(expected), expected);
+  for (const expected of ['1\u00a0457,98', '3\u00a0140,22', 'Avstämt på öret']) assert.ok(body.includes(expected), expected);
+  assert.match(xml['word/footer1.xml'], /Sida /);
+});
+
+test('the Excel file holds exact numbers, real dates and the report totals', async () => {
+  const buffer = await renderPayoutReportXlsx(yearEndIssued('en'));
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer);
+  assert.deepEqual(workbook.worksheets.map((s) => s.name), ['Summary', 'Payouts', 'Transactions', 'Year-end']);
+
+  const payouts = workbook.getWorksheet('Payouts');
+  assert.deepEqual(payouts.getRow(4).values.slice(1), ['Date', 'Payout ID', 'Sales', 'Refunds', 'Other', 'Fees', 'Net to bank', 'Bank ref']);
+  const net = [5, 6, 7].map((r) => payouts.getCell(r, 7).value);
+  assert.deepEqual(net, [730.45, 1457.98, 951.79]);
+  assert.equal(payouts.getCell(5, 2).value, '164044505425'); // IDs stay text, never rounded
+  assert.ok(payouts.getCell(5, 1).value instanceof Date);
+  assert.equal(payouts.getCell(5, 1).numFmt, 'yyyy-mm-dd');
+  assert.equal(payouts.getCell(5, 7).numFmt, '#,##0.00;-#,##0.00;#,##0.00');
+  assert.equal(payouts.getCell(6, 8).value, 'SHOPIFY-7X2K9');
+  assert.equal(payouts.getCell(8, 1).value, 'Total SEK');
+  assert.equal(payouts.getCell(8, 7).value, 3140.22);
+  assert.equal(payouts.views[0].state, 'frozen');
+  assert.equal(payouts.views[0].ySplit, 4);
+  assert.ok(payouts.autoFilter);
+  assert.equal(payouts.pageSetup.paperSize, 9);
+
+  const tx = workbook.getWorksheet('Transactions');
+  let cents = 0;
+  let rows = 0;
+  for (let r = 5; r <= tx.rowCount; r++) {
+    if (tx.getCell(r, 1).value === 'Total SEK') { assert.equal(tx.getCell(r, 8).value, 3140.22); break; }
+    cents += Math.round(tx.getCell(r, 8).value * 100);
+    rows += 1;
+  }
+  assert.equal(rows, 7);
+  assert.equal(cents, 314022); // the transaction rows add up to the payouts
+
+  const summary = workbook.getWorksheet('Summary');
+  const values = [];
+  summary.eachRow((row) => values.push(row.values.slice(1).join('|')));
+  assert.ok(values.some((v) => v === 'Net paid to the bank (SEK)|3140.22'));
+  assert.ok(values.some((v) => v.startsWith('Reg. no.|556722-6534')));
+  assert.equal(workbook.getWorksheet('Year-end').getCell(5, 6).value, 292.65);
+});
+
+test('Excel never writes an amount that would read back differently', () => {
+  assert.equal(xlsxPrivate.exactNumber('1457.98'), 1457.98);
+  assert.equal(xlsxPrivate.exactNumber('-0.10'), -0.1);
+  assert.equal(xlsxPrivate.exactNumber('1200'), 1200);
+  assert.equal(xlsxPrivate.exactNumber('12345678901234567.89'), null); // beyond double precision: stays text
+  assert.equal(xlsxPrivate.moneyFormat(0), '#,##0;-#,##0;#,##0');
+});
+
+test('every format is offered with its own file name; unknown formats are refused', async () => {
+  const report = issued('en');
+  assert.equal(fileName(report), 'Payout-report_matsilver-se_MS-2026-11.pdf');
+  assert.equal(fileName(report, 'docx'), 'Payout-report_matsilver-se_MS-2026-11.docx');
+  assert.equal(fileName(report, 'xlsx'), 'Payout-report_matsilver-se_MS-2026-11.xlsx');
+  assert.throws(() => reportFormat('csv'), (error) => error.code === 'PAYOUT_REPORT_FORMAT_UNSUPPORTED' && error.statusCode === 400);
+  const [pdf, docx, xlsx] = await Promise.all(['pdf', 'docx', 'xlsx'].map((f) => renderReport({ ...report, generated_at: new Date(report.generated_at) }, f)));
+  assert.equal(pdf.subarray(0, 4).toString(), '%PDF');
+  assert.equal(docx.subarray(0, 2).toString(), 'PK');
+  assert.equal(xlsx.subarray(0, 2).toString(), 'PK');
+});
+
+test('Word and Excel survive thousands of rows', async () => {
+  const big = novemberFixture();
+  for (let i = 0; i < 3000; i++) big[2].transactions.push(tx(big[2].payout.id, { gross: 1000 + i, fee: 25, at: '2026-11-12T10:00:00Z', order: `#${5000 + i}` }));
+  const total = big[2].transactions.reduce((sum, t) => sum + Math.round(Number(t.net.amount) * 100), 0);
+  big[2].payout.net.amount = `${Math.floor(total / 100)}.${String(total % 100).padStart(2, '0')}`;
+  const report = issued('en', { payouts: big });
+  const { body } = await docxText(await renderPayoutReportDocx(report));
+  assert.ok(body.includes('#7999'));
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(await renderPayoutReportXlsx(report));
+  assert.equal(workbook.getWorksheet('Transactions').rowCount, 4 + 3007 + 1);
 });
 
 test('the e-mail states the month, store and net in the report language', () => {

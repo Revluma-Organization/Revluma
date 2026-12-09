@@ -6,6 +6,8 @@
 const fetchers = require('./shopifyPayouts');
 const { buildPayoutReport } = require('./builder');
 const { renderPayoutReportPdf } = require('./pdf');
+const { renderPayoutReportDocx } = require('./docx');
+const { renderPayoutReportXlsx } = require('./xlsx');
 const { assertPeriod, assertTimeZone, periodBounds, periodClosed } = require('./period');
 const { monthName } = require('./labels');
 const { formatAmount, parseMicros } = require('./money');
@@ -175,8 +177,24 @@ async function generatePayoutReport(db, { store, period, trigger = 'manual', now
   return { status: 'ready', report, problems: [] };
 }
 
-function renderReport(report) {
-  return renderPayoutReportPdf({
+// Every issued report can be downloaded in each of these formats. All three
+// are drawn from the same frozen content, so they carry identical figures.
+const REPORT_FORMATS = Object.freeze({
+  pdf: { extension: 'pdf', contentType: 'application/pdf', render: renderPayoutReportPdf },
+  docx: { extension: 'docx', contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', render: renderPayoutReportDocx },
+  xlsx: { extension: 'xlsx', contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', render: renderPayoutReportXlsx },
+});
+
+function reportFormat(format = 'pdf') {
+  const key = String(format || 'pdf').toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(REPORT_FORMATS, key)) {
+    throw new PayoutReportError('PAYOUT_REPORT_FORMAT_UNSUPPORTED', 'Choose PDF, Word (docx) or Excel (xlsx).', 400);
+  }
+  return REPORT_FORMATS[key];
+}
+
+function renderReport(report, format = 'pdf') {
+  return reportFormat(format).render({
     content: report.content,
     fingerprint: report.fingerprint,
     report_number: report.report_number,
@@ -185,9 +203,10 @@ function renderReport(report) {
   });
 }
 
-function fileName(report) {
+function fileName(report, format = 'pdf') {
   const store = String(report.content?.store?.domain || 'store').replace(/\.myshopify\.com$/, '').replace(/[^a-z0-9-]+/gi, '-');
-  return `Payout-report_${store}_${report.report_number}.pdf`;
+  const number = String(report.report_number || 'report').replace(/[^a-z0-9-]+/gi, '-');
+  return `Payout-report_${store}_${number}.${reportFormat(format).extension}`;
 }
 
 function escapeHtml(value) {
@@ -241,5 +260,5 @@ async function emailReport(db, report, recipients, { sendMail = require('../../u
 }
 
 module.exports = {
-  PayoutReportError, generatePayoutReport, collectShopifyData, renderReport, fileName, reportEmail, emailReport, reportNumber, classifyFetchError,
+  PayoutReportError, REPORT_FORMATS, reportFormat, generatePayoutReport, collectShopifyData, renderReport, fileName, reportEmail, emailReport, reportNumber, classifyFetchError,
 };
