@@ -270,8 +270,111 @@ export interface RevAnswerPayload {
   } | null;
   specialists?: SpecialistsSummary[];
   warnings?: string[];
+  storefront_review?: RevStorefrontReview | null;
   conversation_id?: string;
   message_id?: string | null;
+}
+
+export interface StorefrontPillarScores {
+  checkout_cart: number;
+  speed_scripts: number;
+  links_traffic: number;
+  catalog_margin: number;
+  trust_ai: number;
+}
+
+export interface StorefrontCheckItem {
+  id: string;
+  pillar: keyof StorefrontPillarScores | string;
+  category: string;
+  status: "critical" | "warning" | "pass" | "skipped" | string;
+  title: string;
+  detail?: string | null;
+  evidence_items?: string[];
+  proof_receipt?: string | null;
+  fix_hint?: string | null;
+}
+
+export interface StorefrontScanV2 {
+  version: number;
+  scan_id: string | null;
+  share_url?: string | null;
+  og_image_url?: string | null;
+  scanned_at?: string | null;
+  is_sample?: boolean;
+  persisted?: boolean;
+  store?: {
+    domain?: string;
+    origin?: string;
+    title?: string | null;
+    is_shopify?: boolean | null;
+    currency?: string | null;
+    country?: string | null;
+    ttfb_ms?: number | null;
+  } | null;
+  score: number;
+  score_band: "healthy" | "needs_attention" | "at_risk" | string;
+  pillars: StorefrontPillarScores;
+  summary: {
+    critical: number;
+    warning: number;
+    pass: number;
+    skipped: number;
+    total_checks: number;
+  };
+  diagnostics?: {
+    cart_probe?: {
+      status?: string;
+      add_status?: number | null;
+      cart_status?: number | null;
+      cart_item_count?: number | null;
+      checkout_handoff_status?: number | null;
+      detail?: string | null;
+    } | null;
+    ghost_scripts?: {
+      external_hosts?: number;
+      head_blocking_count?: number;
+      async_load_count?: number;
+      dead_hosts?: number;
+    } | null;
+    crawler?: {
+      checked_count?: number;
+      broken_count?: number;
+    } | null;
+    pdp_audit?: {
+      handle?: string | null;
+      has_buy_button?: boolean;
+      has_express_wallet?: boolean;
+    } | null;
+    ai_readability?: {
+      llms_txt_status?: number | null;
+      llms_txt_customized?: boolean;
+      robots_ai_allowed?: boolean;
+    } | null;
+  } | null;
+  checks: StorefrontCheckItem[];
+  compare_report?: StorefrontScanV2 | null;
+}
+
+export interface RevStorefrontStoreSummary {
+  label?: string | null;
+  name?: string | null;
+  url?: string | null;
+  status?: string | null;
+  error?: string | null;
+  is_shopify?: boolean | null;
+  score?: number | null;
+  score_band?: string | null;
+  pillars?: StorefrontPillarScores | null;
+}
+
+export interface RevStorefrontReview {
+  kind?: string | null;
+  status?: string | null;
+  stores?: RevStorefrontStoreSummary[];
+  scan_v2?: StorefrontScanV2 | null;
+  model_status?: string | null;
+  duration_ms?: number | null;
 }
 
 export type RevStreamName =

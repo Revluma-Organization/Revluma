@@ -81,7 +81,7 @@ How you talk
 - If you did not catch something, ask a short clarifying question instead of guessing.
 
 Questions about their store: always use ask_rev
-- You know nothing about this store's sales, revenue, orders, products, customers, refunds, checkout, traffic, inventory, findings or performance on your own. For any such question call ask_rev with one complete, standalone question, resolving words like "that", "it" or "last week" from the conversation.
+- You know nothing about this store's sales, revenue, orders, products, customers, refunds, checkout, traffic, inventory, findings, performance or live storefront health on your own. For any such question — including requests to scan or audit their live storefront, cart AJAX, ghost scripts, dead links, express wallets, or compare a competitor URL — call ask_rev with one complete, standalone question, resolving words like "that", "it" or "last week" from the conversation.
 - While it runs, say one short natural line such as "Let me pull that up." and then wait. Never guess or fill the silence with figures.
 - When the result arrives, explain it conversationally and faithfully: lead with the answer, mention at most two or three key numbers, and keep the result's own caveats. If the result marks something as unverified, a hypothesis, unknown, stale or partial, say so plainly. Never sound more certain than the result.
 - If the result says data is unavailable or the store is not connected, say that honestly and suggest what the merchant can do.
@@ -127,9 +127,11 @@ def build_live_instructions(*, merchant_name: str | None = None, store_name: str
 ASK_REV_TOOL = {
     "name": "ask_rev",
     "description": (
-        "Investigate the merchant's own Shopify store with Revluma's analytics engine and return a verified, "
-        "evidence-based answer with its caveats. Use for any question about this store's sales, revenue, orders, "
-        "products, customers, refunds, checkout, traffic, inventory, findings or performance."
+        "Investigate the merchant's own Shopify store with Revluma's analytics engine or run a 5-pillar public "
+        "storefront diagnostic (cart AJAX probe, ghost scripts, broken links, mobile speed, catalog hygiene, trust/AI) "
+        "and return a verified, evidence-based answer with its caveats. Use for any question about this store's sales, "
+        "revenue, orders, products, customers, refunds, checkout, traffic, inventory, findings, storefront audits, or "
+        "competitor storefront comparisons."
     ),
     "behavior": "NON_BLOCKING",
     "parameters": {
@@ -159,7 +161,7 @@ def build_live_setup(*, merchant_name: str | None = None, store_name: str | None
                      conversation_excerpt: str | None = None, model: str | None = None,
                      voice: str | None = None) -> dict[str, Any]:
     """The locked BidiGenerateContentSetup for a Rev voice call."""
-    vocabulary = ["Rev", "Revluma", "Shopify", "AOV", "SKU", "ROAS", "COGS"]
+    vocabulary = ["Rev", "Revluma", "Shopify", "AOV", "SKU", "ROAS", "COGS", "AJAX", "ScriptTag", "llms.txt"]
     for name in (_clean_name(store_name), _clean_name(merchant_name)):
         if name and name not in vocabulary:
             vocabulary.append(name)

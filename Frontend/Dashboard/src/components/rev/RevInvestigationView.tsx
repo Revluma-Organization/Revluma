@@ -6,6 +6,7 @@ import RevMarkdown from "@/components/rev/RevMarkdown";
 import { CitationChip } from "@/components/rev/CitationChip";
 import { RevVerifiedComparison } from "@/components/rev/RevVerifiedComparison";
 import { RevMetricCards } from "@/components/rev/RevMetricCards";
+import { RevStorefrontScanCard } from "@/components/rev/RevStorefrontScanCard";
 import { parseVerifiedComparison } from "@/lib/revComparison";
 import { deriveMetricCards } from "@/lib/revVisuals";
 import { InvestigationTimeline } from "@/components/rev/InvestigationTimeline";
@@ -248,6 +249,8 @@ export function RevInvestigationView({
   );
   const followUps = stringList(investigation?.follow_ups);
   const body = textValue(payload.text);
+  const hasStorefrontScan = Boolean(payload.storefront_review?.scan_v2);
+  const pureStorefrontScan = hasStorefrontScan && evidenceCount === 0;
   const evidenceContent = (ev: unknown) => {
     const record = ev as { items?: unknown; limitations?: unknown } | null | undefined;
     return recordList<EvidenceItem>(record?.items).length > 0 ||
@@ -259,7 +262,7 @@ export function RevInvestigationView({
     recordList(payload.hypotheses).length || recordList(payload.recommendations).length ||
     Boolean(textValue(payload.response?.situation) || textValue(payload.response?.insight) ||
             textValue(payload.response?.implication) || textValue(payload.response?.recommendation)) ||
-    carriesEvidence
+    carriesEvidence || hasStorefrontScan
       ? "investigation"
       : "conversational"
   );
@@ -308,13 +311,13 @@ export function RevInvestigationView({
   const hasSummary = Boolean(body || sections.length || confidenceSentence);
   const hasFindings = facts.length > 0 || comparisonFacts.length > 0 || hypotheses.length > 0 || unknowns.length > 0;
   const hasNextSteps = recommendations.length > 0 || (followUps.length > 0 && !streaming);
-  const empty = !hasSummary && !facts.length && !comparisonFacts.length && !hypotheses.length && !unknowns.length && !recommendations.length;
+  const empty = !hasSummary && !hasStorefrontScan && !facts.length && !comparisonFacts.length && !hypotheses.length && !unknowns.length && !recommendations.length;
 
   const ledgerShown = !quiet && evidenceItems.length > 0;
-  const showProvenance = quiet ? monetary : Boolean(investigation?.period?.start || monetary);
+  const showProvenance = quiet ? monetary : Boolean((investigation?.period?.start && !pureStorefrontScan) || monetary);
   const showSources = citedEvidenceIds.length > 0 && (!quiet || monetary);
   const showHowChecked = !quiet && (steps.length > 0 || evidenceItems.length > 0);
-  const showEvidenceButton = (!quiet || monetary) && !(ledgerShown && onOpenEvidence);
+  const showEvidenceButton = (!quiet || monetary) && !pureStorefrontScan && !(ledgerShown && onOpenEvidence);
 
   const renderCitedEntry = (entry: { text: string; ids: string[] }) => (
     <>
@@ -338,7 +341,7 @@ export function RevInvestigationView({
 
   return (
     <article className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
-      {!quiet && state !== "streaming" && state !== "verified" && (
+      {!quiet && state !== "streaming" && state !== "verified" && !pureStorefrontScan && (
         <div className="flex flex-wrap items-center gap-2">
           <span style={{
             fontSize: "0.62rem", fontWeight: 750, letterSpacing: "0.04em",
@@ -399,6 +402,14 @@ export function RevInvestigationView({
           The legacy verified-comparison card set takes precedence. */}
       {!quiet && !streaming && metricCards.length > 0 && !parseVerifiedComparison(body) && (
         <RevMetricCards cards={metricCards} tone={dark ? "dark" : "light"} onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
+      )}
+
+      {!quiet && !streaming && hasStorefrontScan && (
+        <RevStorefrontScanCard
+          storefrontReview={payload.storefront_review}
+          dark={dark}
+          onFollowUp={onFollowUp}
+        />
       )}
 
 

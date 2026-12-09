@@ -256,12 +256,12 @@ export function buildStarters(ctx: StoreContext): Starter[] {
 
   const store = storeLabel(ctx);
   const starters: Starter[] = [
-    { icon: BarChart2,  label: "Overview",  sub: "Give me a clear overview of how my store is performing.", color: "#1F06AC" },
-    { icon: TrendingUp, label: "Revenue",   sub: `How much revenue did ${store} generate last month?`,      color: "#059669" },
-    { icon: ShoppingCart, label: "Products", sub: "Which products contributed the most to revenue?",         color: "#d97706" },
-    { icon: Users,      label: "Customers", sub: "Which customers are most valuable?",                      color: "#7c3aed" },
-    { icon: Zap,        label: "Diagnosis", sub: "Why might purchases be dropping?",                        color: "#db2777" },
-    { icon: RefreshCw,  label: "Priority",  sub: "What is the most important issue I should look at first?", color: "#0891b2" },
+    { icon: BarChart2,  label: "Overview",   sub: "Give me a clear overview of how my store is performing.", color: "#1F06AC" },
+    { icon: TrendingUp, label: "Revenue",    sub: `How much revenue did ${store} generate last month?`,      color: "#059669" },
+    { icon: ShoppingCart, label: "Products",  sub: "Which products contributed the most to revenue?",         color: "#d97706" },
+    { icon: Users,      label: "Customers",  sub: "Which customers are most valuable?",                      color: "#7c3aed" },
+    { icon: Zap,        label: "Storefront", sub: "Scan my public storefront for checkout friction, ghost scripts, and broken links.", color: "#db2777" },
+    { icon: RefreshCw,  label: "Priority",   sub: "What is the most important issue I should look at first?", color: "#0891b2" },
   ];
 
   // Surface a data-health question first when the feed looks stale or webhook

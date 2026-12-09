@@ -1861,6 +1861,7 @@ TOOL_STEP_LABELS = {
     "traffic_observations": "Reviewing recorded traffic events",
     "refund_observations": "Checking refund provenance",
     "findings": "Loading verified open findings",
+    "scan_storefront": "Scanning live storefront diagnostics (cart, scripts, links, speed, AI)",
 }
 
 
@@ -4581,9 +4582,9 @@ def _own_storefront_domain(organization_id: str, db) -> str | None:
 
 
 STOREFRONT_STEP_LABELS = {
-    "read": "Reading the storefront: pages, products and policies",
-    "look": "Looking at photos and video, finding social profiles",
-    "think": "Reviewing it against ecommerce principles",
+    "read": "Scanning storefront: cart probe, scripts, links, products & policies",
+    "look": "Inspecting product media and public brand presence",
+    "think": "Scoring 5-pillar diagnostics and ecommerce principles",
 }
 
 
@@ -4637,7 +4638,19 @@ def _storefront_result(message: str, request: dict, *, organization_id: str, db,
 
     steps = _plan_steps(list(STOREFRONT_STEP_LABELS), STOREFRONT_STEP_LABELS)
     result["investigation"]["steps"] = steps
+    result["investigation"]["status"] = "running"
     by_stage = {step["tool"]: step for step in steps}
+    emit({
+        "event": "plan",
+        "data": {
+            "investigation_id": investigation_id,
+            "intent": INTENT_STOREFRONT,
+            "label": "Storefront Audit & Diagnostic",
+            "period": window,
+            "steps": steps,
+            "read_only": True,
+        },
+    })
 
     def progress(stage: str, status: str) -> None:
         step = by_stage.get(stage)
@@ -4669,7 +4682,17 @@ def _storefront_result(message: str, request: dict, *, organization_id: str, db,
     result["text"] = text
     result["storefront_review"] = payload
     result["investigation"]["status"] = "complete"
-    result["investigation"]["tools_used"] = ["read_storefront"]
+    result["investigation"]["tools_used"] = ["read_storefront", "storefront_diagnostics_v2"]
+    if kind == "own":
+        result["investigation"]["follow_ups"] = [
+            "Check my conversion rate and checkout completion over the last 30 days",
+            "Review open findings prioritized by commercial urgency",
+        ]
+    else:
+        result["investigation"]["follow_ups"] = [
+            "Run the diagnostic on my own storefront to compare",
+            "Check how my checkout rate compares over the last 30 days",
+        ]
     result["data_sources"] = [{"source": "public_storefront", "url": store["url"], "status": store["status"]}
                               for store in payload["stores"] if store.get("url")]
     result["meta"]["narrative_model"] = payload.get("model_status") == "ok"
@@ -5997,6 +6020,16 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
             "tool_statuses": {name: value.status for name, value in tool_results_by_name.items()},
         },
     })
+    agent_scans = (agent_run or {}).get("storefront_scans") or []
+    if agent_scans and "storefront_review" not in result:
+        primary_scan = agent_scans[0]
+        if len(agent_scans) > 1:
+            primary_scan = {**primary_scan, "compare_report": agent_scans[1]}
+        result["storefront_review"] = {
+            "kind": "agent_scan",
+            "stores": [],
+            "scan_v2": primary_scan,
+        }
     result["investigation"].update({
         "status": overall,
         "steps": plan,
