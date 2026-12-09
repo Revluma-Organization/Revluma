@@ -42,7 +42,7 @@ const BADGE: Record<string, { label: string; tone: Tone }> = {
   active: { label: "Active", tone: "success" },
   past_due: { label: "Payment failed", tone: "warning" },
   cancelled: { label: "Ends soon", tone: "neutral" },
-  expired: { label: "Read-only", tone: "warning" },
+  expired: { label: "View-only", tone: "warning" },
   refunded: { label: "Refunded", tone: "neutral" },
 };
 
@@ -188,8 +188,8 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
       case "active": return renewal ? `Renews ${renewal}.` : "Your plan is active.";
       case "cancelled": return renewal ? `You keep everything until ${renewal}, then it stops. Nothing is charged again.` : "Auto-renewal is off. Nothing is charged again.";
       case "past_due": return "Your last payment didn't go through. Everything is still here — retry the card and it clears.";
-      case "expired": return "Read-only. Everything you've made is still here — choose a plan to start new work.";
-      case "refunded": return "Your last charge was refunded. Read-only until you choose a plan again.";
+      case "expired": return "View-only. Everything you've made is still here — choose a plan to start new work.";
+      case "refunded": return "Your last charge was refunded. View-only until you choose a plan again.";
       default: return "Your plan is active.";
     }
   })();
@@ -217,7 +217,7 @@ export const PlanCard: FC<PlanCardProps> = ({ sub, loading, failed, onReload, on
     try {
       const result = await cancelPlan();
       if (result.needsAttention) {
-        toast.error("Turned off here, but we couldn't confirm it with Shopify. Check Shopify Admin or email support@getrevluma.com.");
+        toast.error("Turned off here, but we couldn't confirm it with Shopify. Check Shopify Admin or email hello@getrevluma.com.");
       } else {
         toast.success(result.periodEnd ? `Auto-renewal is off. You keep access until ${formatBillingDate(result.periodEnd)}.` : "Auto-renewal is off.");
       }

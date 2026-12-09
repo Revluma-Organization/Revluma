@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import Integrations from './Integrations';
 
 const storesResponse = (stores: unknown[]) => ({ ok: true, status: 200, data: { success: true, data: { stores } } });
-const journeyResponse = { ok: true, status: 200, data: { success: true, data: { contract_version: 'rev-merchant-journey-v1', organization_id: 'org-1', selected_store_id: null, selected: { state: 'authenticated_setup_required', title: 'Connect your Shopify store', explanation: 'Authorize read-only access.', next_route: '/dashboard/integrations', can_enter_workspace: false, store: null, required_resources: [], limited_capabilities: [] }, stores: [] } } };
+const journeyResponse = { ok: true, status: 200, data: { success: true, data: { contract_version: 'rev-merchant-journey-v1', organization_id: 'org-1', selected_store_id: null, selected: { state: 'authenticated_setup_required', title: 'Connect your Shopify store', explanation: 'Authorize Shopify access.', next_route: '/dashboard/integrations', can_enter_workspace: false, store: null, required_resources: [], limited_capabilities: [] }, stores: [] } } };
 const statesResponse = (states: unknown[]) => ({ ok: true, status: 200, data: { success: true, data: { contract_version: 'rev-integration-state-v1', states } } });
 
 // A minimal-but-valid rev-integration-state-v1 block (server contract shape).
@@ -683,5 +683,19 @@ describe('Shopify disconnect and live revocation sync', () => {
     await waitFor(() => expect(screen.getByText('Welcome back')).toBeInTheDocument());
     expect(journeyCalls).toBeGreaterThan(initialJourneyCalls);
     vi.useRealTimers();
+  });
+
+  it('links to live privacy security section and shows accurate live automation capabilities without deferred or read-only copy', async () => {
+    mockApi({ stores: [], states: [] });
+    render(<MemoryRouter><Integrations /></MemoryRouter>);
+
+    const learnMore = await screen.findByRole('link', { name: /Learn more/i });
+    expect(learnMore).toHaveAttribute('href', 'https://getrevluma.com/pages/privacyPolicy#security');
+    expect(document.body.innerHTML).not.toContain('revlumaai.com');
+    expect(document.body.textContent).not.toMatch(/automated recovery is deferred|read[\s-]?only/i);
+    expect(document.body.textContent).toMatch(/Cart Recovery/i);
+    expect(document.body.textContent).toMatch(/Watchdog/i);
+    expect(document.body.textContent).toMatch(/Discount Shield/i);
+    expect(document.body.textContent).toMatch(/Flow triggers/i);
   });
 });

@@ -84,7 +84,7 @@ function permissionsCheck(live) {
     // "Not granted yet" read as a defect, and it was the only place a merchant
     // ever saw the pixel mentioned. State it as a choice with a consequence,
     // because the pixel is the only way to see where shoppers abandon.
-    message: `${live.scopes.size} read-only permissions verified with Shopify.${pixelMissing.length ? ' Storefront insight is off, so checkout drop-off and cart reasons cannot be measured until it is turned on.' : ' Storefront insight is on.'}`,
+    message: `${live.scopes.size} permissions verified with Shopify.${pixelMissing.length ? ' Storefront insight is off, so checkout drop-off and cart reasons cannot be measured until it is turned on.' : ' Storefront insight is on.'}`,
     granted_count: live.scopes.size, missing: [], optional_missing: pixelMissing };
 }
 

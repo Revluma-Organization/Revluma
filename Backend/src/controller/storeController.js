@@ -273,7 +273,7 @@ exports.getMerchantJourney = async (req, res, next) => {
     if (storeId && !selectedState) return res.status(404).json({ success: false, error: 'Store not found.' });
     const selected = selectedState ? projectJourneyState(selectedState) : {
       state: 'authenticated_setup_required', reason: 'no_shopify_store', store: null,
-      title: 'Connect your Shopify store', explanation: 'Authorize read-only Shopify access to start gathering your store evidence.',
+      title: 'Connect your Shopify store', explanation: 'Authorize Shopify access to start gathering your store evidence.',
       next_route: '/dashboard/integrations', can_enter_workspace: false, required_resources: [], limited_capabilities: [],
       authorization: { verified: false, verification: 'not_installed' }, synchronization: { state: 'unknown', last_succeeded_at: null },
     };

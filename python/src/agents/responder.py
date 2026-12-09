@@ -249,13 +249,13 @@ def compose_capability(has_store: bool) -> str:
             "customers, checkouts, and refunds where those sources are accessible and current. "
             "I will call out gaps or stale data rather than treating them as zero.\n\n"
             "I can also explain ecommerce concepts and help you decide what to investigate next. "
-            "I provide read-only analysis and recommendations; you make any store changes."
+            "I provide evidence-backed analysis and recommendations; approve store changes from your dashboard."
         )
     return (
         "I can explain ecommerce concepts and help reason through operational and commercial "
         "questions. For store-specific analysis, an authorized Shopify connection and sufficiently "
         "complete data are needed. I will be clear about what is and is not available. "
-        "I provide read-only analysis and recommendations; you make any store changes."
+        "I provide evidence-backed analysis and recommendations; approve store changes from your dashboard."
     )
 
 
@@ -287,7 +287,7 @@ def _static_knowledge(message: str, understanding) -> str:
     if understanding.intent == "identity":
         return ("I'm Rev, Revluma's commercial and operational intelligence assistant. "
                 "I help merchants investigate available Shopify evidence, understand its limits, "
-                "and decide what to do next. My role is advisory and read-only.")
+                "and decide what to do next.")
 
     if any(k in msg for k in ("abandon", "abandoned checkout", "cart recovery")):
         return ("An abandoned checkout is a checkout record that has not been linked to a completed order in the available data; it is not proof of a permanently lost sale. "

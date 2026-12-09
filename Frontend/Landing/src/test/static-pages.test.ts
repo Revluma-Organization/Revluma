@@ -62,4 +62,29 @@ describe("Static marketing & dashboard HTML hygiene", () => {
     const iconMatches = dashHtml.match(/rel="icon"/g) ?? [];
     expect(iconMatches.length).toBe(1);
   });
+
+  it("aligns legal pages, updates log, and sitemap with Shopify App Billing, no-PII pixel, /scan, and hello@getrevluma.com", () => {
+    const privacy = readFileSync(resolve(FRONTEND, "pages/privacyPolicy.html"), "utf8");
+    const terms = readFileSync(resolve(FRONTEND, "pages/termsOfService.html"), "utf8");
+    const updates = readFileSync(resolve(FRONTEND, "updates.html"), "utf8");
+    const sitemap = readFileSync(resolve(FRONTEND, "sitemap.xml"), "utf8");
+
+    expect(privacy).not.toMatch(/if the shopper is known to the store, a customer identifier/i);
+    expect(privacy).toMatch(/never reads or transmits[\s\S]*customer identifiers/i);
+    expect(privacy).toContain("Shopify App Billing");
+    expect(privacy).not.toContain("support@getrevluma.com");
+    expect(privacy).not.toMatch(/read[\s-]?only/i);
+
+    expect(terms).toContain("Shopify App Billing");
+    expect(terms).not.toContain("support@getrevluma.com");
+    expect(terms).not.toMatch(/read[\s-]?only/i);
+
+    expect(updates).not.toContain("/waitlist");
+    expect(updates).not.toContain("only reads and recommends");
+    expect(updates).not.toMatch(/read[\s-]?only/i);
+    expect(updates).toContain('href="/scan"');
+
+    expect(sitemap).not.toContain("/waitlist");
+    expect(sitemap).toContain("https://getrevluma.com/scan");
+  });
 });

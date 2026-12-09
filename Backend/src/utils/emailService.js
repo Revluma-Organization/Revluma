@@ -30,9 +30,9 @@ const EARLY_ACCESS_STEPS = [
   'What happens next:',
   '1. Within 24 hours we set up Revluma for your store and email you a secure link to connect it.',
   '2. You approve the connection in your Shopify admin. It takes about 3 minutes.',
-  '3. Rev starts reading your store and shows you where revenue may be slipping.',
+  '3. Rev analyzes your store and shows you where revenue may be slipping.',
   '',
-  'Revluma can see your store data but cannot change anything in your store. The first 30 days are free.',
+  'Revluma analyzes your store data to surface revenue leaks and only applies store changes you approve. The first 30 days are free.',
 ];
 
 const ALERT_KINDS = {
@@ -46,7 +46,7 @@ function earlyAccessHtml({ heading, greeting, intro, position, after, button = n
   const steps = [
     'Within 24 hours we set up Revluma for your store and email you a secure link to connect it.',
     'You approve the connection in your Shopify admin. It takes about 3 minutes.',
-    'Rev starts reading your store and shows you where revenue may be slipping.',
+    'Rev analyzes your store and shows you where revenue may be slipping.',
   ];
   return `
     <!DOCTYPE html>
@@ -62,7 +62,7 @@ function earlyAccessHtml({ heading, greeting, intro, position, after, button = n
           <ol style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#3f3d4e;">
             ${steps.map((step) => `<li style="margin:0 0 4px;">${escapeHtml(step)}</li>`).join('')}
           </ol>
-          <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#3f3d4e;">Revluma can see your store data but cannot change anything in your store. The first 30 days are free.</p>
+          <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#3f3d4e;">Revluma analyzes your store data to surface revenue leaks and only applies store changes you approve. The first 30 days are free.</p>
           ${position ? `<div style="margin:0 0 18px;padding:14px 16px;border:1px solid #e8e6e1;border-radius:14px;background:#f4f2ee;font-size:14px;color:#3f3d4e;">You are Founding Merchant <strong style="color:#0c0a1d;">#${position}</strong>. We set stores up in the order they arrive.</div>` : ''}
           <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#3f3d4e;">${escapeHtml(after)}</p>
           ${button ? `<p style="margin:0 0 24px;"><a href="${button.href}" style="display:inline-block;padding:12px 20px;border-radius:999px;background:#0c0a1d;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">${escapeHtml(button.label)}</a></p>` : ''}
@@ -123,7 +123,7 @@ const emailService = {
   // promise as above; the full application stays optional.
   async sendWaitlistJoinedEmail(recipientEmail, { waitlist_position }) {
     const position = Number.isInteger(waitlist_position) && waitlist_position > 0 ? waitlist_position : null;
-    const link = 'https://getrevluma.com/waitlist';
+    const link = 'https://getrevluma.com/scan';
     const msg = {
       to: recipientEmail,
       subject: 'Your Revluma early access: we are setting up your store',
@@ -134,7 +134,7 @@ const emailService = {
         ...EARLY_ACCESS_STEPS,
         ...(position ? [`You are Founding Merchant #${position}. We set stores up in the order they arrive.`] : []),
         '',
-        `Optional: tell us where it hurts (about four minutes) so your first report starts with what matters to you: ${link}`,
+        `Want to preview your storefront leaks right now? Run a free 20-second scan here: ${link}`,
         '',
         'Questions? Just reply to this email.',
         '',
@@ -145,8 +145,8 @@ const emailService = {
         greeting: 'Hi there,',
         intro: 'Thanks for requesting early access to Revluma.',
         position,
-        after: 'Optional: tell us where it hurts (about four minutes) so your first report starts with what matters to you.',
-        button: { href: link, label: 'Tell us about your store' },
+        after: 'Want to preview your storefront leaks right now? Run a free 20-second scan while we prepare your account.',
+        button: { href: link, label: 'Scan your storefront' },
       }),
     };
     await sendMail(msg, { kind: 'waitlist_joined' });
@@ -422,7 +422,7 @@ const emailService = {
               <p>Hi ${escapeHtml(userName)},</p>
               <p>Your Revluma account password was just changed.</p>
               <div class="notice">
-                If you did not make this change, contact us immediately at support@getrevluma.com.
+                If you did not make this change, contact us immediately at hello@getrevluma.com.
                 All other sessions have been signed out for your security.
               </div>
               <div class="footer">

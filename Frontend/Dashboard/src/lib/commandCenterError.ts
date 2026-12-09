@@ -175,7 +175,7 @@ export const FAILURE_MESSAGES: Record<CommandCenterFailureKind, { title: string;
   },
   bad_request: {
     title: "The request was rejected",
-    body: "The server could not process this request. If this keeps happening, email support@getrevluma.com with the time it happened.",
+    body: "The server could not process this request. If this keeps happening, email hello@getrevluma.com with the time it happened.",
   },
   unauthorized: {
     title: "Your session is no longer valid",

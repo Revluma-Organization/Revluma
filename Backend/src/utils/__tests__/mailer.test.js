@@ -73,14 +73,14 @@ test('custom args become Resend tags and an idempotency key is forwarded', async
   const http = fakeHttp({ status: 200, data: { id: 'resend-email-2' } });
   await sendMail({
     ...message,
-    replyTo: 'support@getrevluma.com',
+    replyTo: 'hello@getrevluma.com',
     customArgs: { sequence_send_id: '0b9c2f1e-1111-4a4a-9c9c-000000000001', action_key: 'cart:abc/1 2', empty: '' },
     idempotencyKey: 'recovery-0b9c2f1e',
     trackingSettings: { clickTracking: { enable: false } },
   }, { env: RESEND, http });
 
   const { body, config } = http.calls[0];
-  assert.equal(body.reply_to, 'support@getrevluma.com');
+  assert.equal(body.reply_to, 'hello@getrevluma.com');
   assert.deepEqual(body.tags, [
     { name: 'sequence_send_id', value: '0b9c2f1e-1111-4a4a-9c9c-000000000001' },
     { name: 'action_key', value: 'cart_abc_1_2' },
@@ -91,8 +91,8 @@ test('custom args become Resend tags and an idempotency key is forwarded', async
 
 test('EMAIL_REPLY_TO is used when the message has no reply-to', async () => {
   const http = fakeHttp({ status: 200, data: { id: 'x' } });
-  await sendMail(message, { env: { ...RESEND, EMAIL_REPLY_TO: 'support@getrevluma.com' }, http });
-  assert.equal(http.calls[0].body.reply_to, 'support@getrevluma.com');
+  await sendMail(message, { env: { ...RESEND, EMAIL_REPLY_TO: 'hello@getrevluma.com' }, http });
+  assert.equal(http.calls[0].body.reply_to, 'hello@getrevluma.com');
 });
 
 test('a Resend error falls back to SendGrid with the SendGrid sender', async () => {

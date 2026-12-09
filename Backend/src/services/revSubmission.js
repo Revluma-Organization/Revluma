@@ -32,7 +32,7 @@ function validateSubmission(body) {
     throw submissionError(400, 'MESSAGE_TOO_LONG', `Message must be ${MAX_QUESTION_LENGTH} characters or fewer.`);
   }
   if (body?.execute === true) {
-    throw submissionError(403, 'READ_ONLY', 'Rev Intelligence is read-only. It cannot execute store changes.');
+    throw submissionError(403, 'READ_ONLY', 'Rev Intelligence investigates store evidence; approve store changes from Watchdog or Cart Recovery.');
   }
   const requestId = body?.request_id == null ? uuidv4() : String(body.request_id).trim().toLowerCase();
   if (!UUID.test(requestId)) {

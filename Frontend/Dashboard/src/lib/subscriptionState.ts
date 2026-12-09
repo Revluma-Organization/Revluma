@@ -261,7 +261,7 @@ export function bannerCopy(snapshot: SubscriptionSnapshot): {
       return {
         title: "This charge was refunded",
         detail:
-          "Your access is read-only because the last payment was returned. Everything you have made is still here — choose a plan to start new work again.",
+          "Your access is view-only because the last payment was returned. Everything you have made is still here — choose a plan to start new work again.",
         action: "Choose a plan",
       };
     case "expired": {
@@ -271,7 +271,7 @@ export function bannerCopy(snapshot: SubscriptionSnapshot): {
         return {
           title: "We could not charge your card",
           detail:
-            "Your workspace is read-only until the payment goes through. Everything you have made is still here — update your payment method to start working again.",
+            "Your workspace is view-only until the payment goes through. Everything you have made is still here — update your payment method to start working again.",
           action: "Update payment",
         };
       }

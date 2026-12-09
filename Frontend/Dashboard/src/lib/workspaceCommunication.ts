@@ -17,7 +17,7 @@ const MESSAGES = {
   contradictory: { title: "The available information doesn’t agree", body: "Revluma won’t choose between conflicting records. Review the evidence and its freshness.", action: "review" },
   invalid_response: { title: "Revluma received an unusable response", body: "Nothing has been marked complete. Try again; contact support if this continues.", action: "retry" },
   unavailable: { title: "This information isn’t currently available", body: "A supporting service did not respond. Verified information already shown remains available.", action: "retry" },
-  read_only: { title: "Rev Intelligence is read-only", body: "Ask Rev to explain or recommend next steps. It cannot change your store.", action: "none" },
+  read_only: { title: "Rev Intelligence investigates your store", body: "Ask Rev to explain findings or review next steps. Approve store changes from Watchdog or Cart Recovery.", action: "none" },
   validation: { title: "Check this request and try again", body: "Revluma couldn’t accept the information provided. No new operation was started.", action: "review" },
   not_found: { title: "This information is no longer available", body: "It may have been removed or replaced. Return to the workspace and choose a current item.", action: "review" },
   failed: { title: "Revluma couldn’t complete this request", body: "No success is assumed. Try again or review the affected connection.", action: "retry" },

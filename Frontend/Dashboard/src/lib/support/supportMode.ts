@@ -20,7 +20,7 @@ const SUPPORT_HASH_PARAM = "rv_support";
 /** The persisted auth store uses this key while a support view is open. */
 export const SUPPORT_AUTH_KEY = "rv-support-auth";
 export const SUPPORT_ENDED_EVENT = "revluma:support-ended";
-export const SUPPORT_READ_ONLY_MESSAGE = "Support view is read-only. Nothing can be changed from it.";
+export const SUPPORT_READ_ONLY_MESSAGE = "Support view cannot make changes in your workspace.";
 
 export interface SupportSession {
   token: string;

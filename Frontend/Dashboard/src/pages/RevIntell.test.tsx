@@ -1868,7 +1868,7 @@ describe('Task 224 — Rev Intelligence conversation experience (305–311)', ()
       unavailable: 'A supporting service did not respond. Verified information already shown remains available.',
       invalidResponse: 'Nothing has been marked complete. Try again; contact support if this continues.',
       rateLimited: 'Wait a moment before trying again. Existing information remains available.',
-      readOnly: 'Ask Rev to explain or recommend next steps. It cannot change your store.',
+      readOnly: 'Ask Rev to explain findings or review next steps. Approve store changes from Watchdog or Cart Recovery.',
       unsupported: 'The connected store does not provide the information needed for this request.',
       unauthorized: 'Sign in again to continue. Revluma has not changed your store connection.',
       forbidden: 'Reconnect Shopify or ask a workspace owner to review your access.',

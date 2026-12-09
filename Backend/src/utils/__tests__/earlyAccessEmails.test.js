@@ -31,12 +31,14 @@ test('merchant confirmations promise the 24-hour setup and 30 free days, nothing
     for (const part of [body.text, body.html]) {
       assert.match(part, /Within 24 hours we set up Revluma for your store/);
       assert.match(part, /30 days are free/);
-      assert.match(part, /cannot change anything in your store/);
+      assert.match(part, /only applies store changes you approve/);
       assert.doesNotMatch(part, /waitlist position|guarantee|\$\d/i, 'no queue language and no price');
       assert.doesNotMatch(part, /\u2014/, 'no em dashes');
     }
   }
   assert.match(sent[0].text, /Founding Merchant #7/);
+  assert.match(sent[0].text, /https:\/\/getrevluma\.com\/scan/);
+  assert.doesNotMatch(sent[0].text, /getrevluma\.com\/waitlist/);
   assert.match(sent[1].html, /Ada &lt;b&gt;Obi&lt;\/b&gt;/, 'names are escaped');
   assert.doesNotMatch(sent[1].html, /<b>Obi<\/b>/);
 });

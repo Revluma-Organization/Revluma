@@ -11,7 +11,7 @@ const response = (overrides: Record<string, unknown> = {}) => ({
     checked_at: "2026-12-04T08:00:00Z", duration_ms: 1400,
     checks: [
       { id: "connection", status: "ok", title: "Shopify connection", message: "Shopify answered in 0.6 s for Casa Carlini." },
-      { id: "permissions", status: "ok", title: "Permissions", message: "26 read-only permissions verified with Shopify." },
+      { id: "permissions", status: "ok", title: "Permissions", message: "26 permissions verified with Shopify." },
       { id: "data_sync", status: "ok", title: "Data synchronization", message: "Your data is available." },
       { id: "webhooks", status: "ok", title: "Live updates", message: "12 live update subscriptions are active." },
     ],

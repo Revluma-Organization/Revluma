@@ -278,7 +278,7 @@ INTENT_LABELS = {
     INTENT_FINDINGS: "Finding and recommendation investigation",
     INTENT_TRAFFIC: "Traffic and event investigation",
     INTENT_COVERAGE: "Data availability review",
-    INTENT_READ_ONLY: "Read-only boundary",
+    INTENT_READ_ONLY: "Investigation boundary",
     INTENT_CAPABILITY: "Capabilities",
     INTENT_GREETING: "Conversation",
     INTENT_SOCIAL: "Conversation",
@@ -2224,7 +2224,7 @@ def _priority_text(priority: dict | None, explanation: dict | None,
             "verified_no_open_findings": ("No open findings with verified current evidence are recorded, so there "
                 "is nothing I can rank. That is a verified-healthy state for the findings I can see — it is not a "
                 "claim that the store has no problems of any kind."),
-            "evidence_unavailable": ("I could not read the recorded findings (the read-only query did not "
+            "evidence_unavailable": ("I could not read the recorded findings (the store query did not "
                 "complete), so I will not rank or recommend from them. Nothing is presented as a priority."),
             "stale_findings_require_reverification": ("The recorded findings are older than the 48-hour re-verification "
                 "policy, so their evidence is not current. I will not rank a stale finding as a present priority; "
@@ -2260,7 +2260,7 @@ def _priority_text(priority: dict | None, explanation: dict | None,
     lines.append(f"   Not established: {explanation['uncertain']}")
     if explanation.get("verification"):
         lines.append(f"   How progress is verified: {explanation['verification']}")
-    lines.append(f"   Next step: {explanation['next_step']} Nothing has been executed; Rev is read-only.")
+    lines.append(f"   Next step: {explanation['next_step']} Nothing has been executed automatically.")
     for entry in ranked[1:4]:
         exposure = (f"exposure {entry['money_exposure']['formatted']}; "
                     if isinstance(entry.get("money_exposure"), dict) and entry["money_exposure"].get("formatted")
@@ -3176,7 +3176,7 @@ def _compose_text(*, intent: str, label: str, window: dict, facts: list[dict],
         "partial": "Some checks could not complete; only the verified findings are shown.",
         "insufficient_data": "The checks did not return enough verified data.",
     }.get(overall_status, "Check status unavailable.")
-    provenance = (f"Read-only analysis of recorded merchant data. "
+    provenance = (f"Evidence-backed analysis of recorded merchant data. "
                   f"Period: {describe_period(window)}. "
                   f"Sources: your store's recorded orders, checkouts, customers and settings. "
                   f"{status_sentence}")
@@ -4521,7 +4521,7 @@ def _conversation_result(message: str, classification: dict, *, investigation_id
         )
         result["text"] = (
             "## What I can do\n"
-            "I investigate your store using verified, read-only evidence.\n\n"
+            "I investigate your store using verified store evidence.\n\n"
             f"{capabilities}\n"
             "- Storefront review: paste any store link, yours or a competitor's.\n\n"
             "## What I can't do yet\n"
@@ -4977,19 +4977,19 @@ def _read_only_result(message: str, classification: dict, *, investigation_id: s
     described = ", ".join(action["description"] for action in requested) or "store changes"
     result["text"] = (
         "## I can't execute that\n"
-        f"Rev Intelligence is read-only in this release, so I can't perform {described}. "
+        f"Rev Intelligence investigates store evidence and does not run store changes directly from chat, so I can't perform {described}. "
         "I won't claim a change happened when it didn't.\n\n"
         "## What I can do\n"
         "- Explain the trade-offs using your verified store evidence.\n"
-        "- Recommend a specific, measurable next step for you to apply in Shopify.\n"
-        "- Investigate what changed after you make the change.\n\n"
+        "- Recommend a specific, measurable next step you can review and approve in your dashboard.\n"
+        "- Investigate what changed after an approved change runs.\n\n"
         "Tell me the outcome you want and I'll help you prepare it."
     )
     result["requested_actions"] = requested
     result["executed_actions"] = []
     result["investigation"]["status"] = "complete"
     result["response_mode"] = RESPONSE_MODE_CONVERSATIONAL
-    result["mode_reason"] = "the answer explains Rev's read-only boundary"
+    result["mode_reason"] = "the answer explains Rev's investigation boundary"
     result["investigation_outcome"] = base_outcome(
         outcome="unsupported_capability", investigation_id=investigation_id,
         question=message, intent=INTENT_READ_ONLY,
@@ -5836,7 +5836,7 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
                     "retry_eligible": failure["retryable"],
                 }
                 step["status"] = "failed"
-                step["detail"] = "The read-only query failed; this evidence is unavailable."
+                step["detail"] = "The store query failed; this evidence is unavailable."
                 skipped.append(f"{TOOL_STEP_LABELS.get(tool, tool)}: query failed.")
                 break
         record_stage("tool_execution", (time.monotonic() - tool_started) * 1000,

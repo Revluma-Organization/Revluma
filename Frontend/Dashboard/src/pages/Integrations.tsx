@@ -143,7 +143,7 @@ const PLATFORMS: Platform[] = [
     name: "Shopify",
     tagline: "The world's leading e-commerce platform",
     description:
-      "Connect Shopify to sync store data and review evidence-backed operational findings. Automated recovery is deferred.",
+      "Connect Shopify to sync store data, uncover verified revenue leaks, and run Watchdog alerts, Discount Shield, Cart Recovery, and Shopify Flow triggers.",
     logo: shopifyLogo,
     accentColor: "#5C8F4D",
     accentBg: "hsl(142 40% 42% / 0.10)",
@@ -690,7 +690,7 @@ export default function Integrations() {
             Connect Your Store
           </h1>
           <p className="mt-1 text-[0.85rem] text-t2">
-            Connect Shopify to review store activity and operational intelligence. Automated recovery is deferred.
+            Connect Shopify to monitor store health, calculate true SKU net profit, and launch Cart Recovery, Watchdog alerts, Discount Shield, and Shopify Flow triggers.
           </p>
         </div>
         <div className="flex items-center gap-2 self-start rounded-full border border-border bg-bg-2 px-3 py-1.5 text-[0.72rem] font-semibold text-t2 sm:self-auto">
@@ -738,7 +738,7 @@ export default function Integrations() {
           </div>
           <h3 className={DESIGN_TOKENS.emptyState.title}>No Store Connected</h3>
           <p className={DESIGN_TOKENS.emptyState.description}>
-            Connect Shopify to begin reviewing store data and verified findings. Automated recovery is deferred.
+            Connect Shopify to sync store data, uncover verified findings, and activate Cart Recovery, Watchdog, Discount Shield, and Flow Triggers.
           </p>
           <button
             onClick={() => handleConnectClick("shopify")}
@@ -1159,7 +1159,7 @@ export default function Integrations() {
         <ShieldCheck className="h-3 w-3" />
         All store connections are encrypted in transit and at rest.
         <a
-          href="https://revlumaai.com/security"
+          href="https://getrevluma.com/pages/privacyPolicy#security"
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-0.5 font-medium text-t3 hover:text-t1"
