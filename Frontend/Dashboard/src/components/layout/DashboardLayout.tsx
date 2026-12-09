@@ -1,6 +1,6 @@
 import { Outlet, useLocation, useSearchParams } from "react-router-dom";
 import { SubscriptionBanner } from "@/components/billing/SubscriptionBanner";
-import { useSubscriptionState } from "@/hooks/useSubscriptionState";
+import { useSubscriptionState, WorkspaceSubscriptionContext } from "@/hooks/useSubscriptionState";
 import { motion, AnimatePresence } from "framer-motion";
 import { Search, Bell, Sparkles, Compass } from "lucide-react";
 import { Sidebar } from "./Sidebar";
@@ -118,6 +118,7 @@ export function DashboardLayout() {
   const subscription = useSubscriptionState();
   const commandCenter = basePath === "/dashboard/overview";
   return (
+    <WorkspaceSubscriptionContext.Provider value={subscription}>
     <div className="app-h flex w-full overflow-hidden bg-bg">
       <Sidebar />
       <main tabIndex={-1} className={`cc-scroll flex min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden ${commandCenter ? `bg-dc-surface text-dc-on-surface ${shell.workspace} dark:bg-black dark:text-ink` : "bg-bg"}`}>
@@ -145,5 +146,6 @@ export function DashboardLayout() {
       <CopilotPanel />
       <ProductTour />
     </div>
+    </WorkspaceSubscriptionContext.Provider>
   );
 }

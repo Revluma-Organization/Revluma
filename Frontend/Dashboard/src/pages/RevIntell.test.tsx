@@ -5,6 +5,7 @@ import api, { ApiError } from '@/lib/api';
 import { RevStreamError, streamRevAnswer, type RevAnswerPayload, type RevStreamRequest } from '@/lib/revStream';
 import RevIntell from './RevIntell';
 import { historyGroupLabel } from '@/lib/revHistory';
+import { WorkspaceSubscriptionContext } from '@/hooks/useSubscriptionState';
 
 const theme = vi.hoisted(() => ({ value: 'dark' }));
 const answerView = vi.hoisted(() => vi.fn());
@@ -3087,5 +3088,60 @@ describe('ChatGPT parity pass 2 (docs/rev-intell-chatgpt-ui-study.md §9)', () =
     expect(await screen.findByText('Generation stopped.')).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape', code: 'Escape', shiftKey: true });
     await waitFor(() => expect(composer()).toHaveFocus());
+  });
+});
+
+describe('Read-only workspace (subscription gate)', () => {
+  const expiredTrial = {
+    snapshot: { status: 'expired' as const, read_only: true, days_remaining: 0, trial_ends_at: '2026-12-03T21:31:45.008Z', plan: 'starter', reason: 'trial_ended' as const },
+    isLoading: false,
+    readOnly: true,
+  };
+  function renderBlocked(value: typeof expiredTrial | null) {
+    return render(<MemoryRouter initialEntries={['/dashboard/rev-intell/A']}>
+      <WorkspaceSubscriptionContext.Provider value={value}>
+        <Routes><Route path="/dashboard/rev-intell/:conversationId?" element={<RevIntell />} /></Routes>
+      </WorkspaceSubscriptionContext.Provider>
+    </MemoryRouter>);
+  }
+
+  it('explains a 402 from the stream as a plan state, with a plan link instead of a futile retry', async () => {
+    renderPage('/dashboard/rev-intell/A'); await screen.findByText('Message from A');
+    send('Hello chat');
+    await act(async () => {
+      streams[0].result.reject(new RevStreamError('SUBSCRIPTION_EXPIRED', 'Your trial has ended.', 402));
+    });
+    expect(await screen.findByText(/Your trial has ended, so Rev can’t answer new questions/)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn’t start this answer/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Choose a plan' })).toHaveAttribute('href', '/dashboard/settings/billing');
+  });
+
+  it('says so above the composer and sends nothing while the workspace is read-only', async () => {
+    renderBlocked(expiredTrial); await screen.findByText('Message from A');
+    const notice = document.querySelector('[data-rev-plan-notice]') as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(within(notice).getByText('Your trial has ended')).toBeInTheDocument();
+    expect(within(notice).getByText(/past conversations stay readable/i)).toBeInTheDocument();
+    expect(within(notice).getByRole('link', { name: 'Choose a plan' })).toHaveAttribute('href', '/dashboard/settings/billing');
+
+    const box = screen.getByPlaceholderText('Choose a plan to ask Rev new questions');
+    fireEvent.change(box, { target: { value: 'Hello chat' } });
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    fireEvent.keyDown(box, { key: 'Enter', code: 'Enter' });
+    expect(streams).toHaveLength(0);
+    expect(api.post).not.toHaveBeenCalled();
+    // The draft is kept for when the plan is active.
+    expect((box as HTMLTextAreaElement).value).toBe('Hello chat');
+    // History stays readable.
+    expect(screen.getByText('Message from A')).toBeInTheDocument();
+  });
+
+  it('shows no notice and sends normally for a writable workspace', async () => {
+    renderBlocked({ ...expiredTrial, readOnly: false, snapshot: { ...expiredTrial.snapshot, status: 'trialing' as never, read_only: false, days_remaining: 5, reason: null as never } });
+    await screen.findByText('Message from A');
+    expect(document.querySelector('[data-rev-plan-notice]')).toBeNull();
+    send('Hello chat');
+    expect(streams).toHaveLength(1);
   });
 });

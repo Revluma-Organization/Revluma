@@ -80,6 +80,13 @@ const CODE_CLASSIFICATION: Record<string, { kind: RevFailureKind; retryable: boo
   FINDING_EVIDENCE_UNVERIFIED:   { kind: "finding_error",       retryable: false },
   STREAM_UNSUPPORTED:            { kind: "unsupported_browser", retryable: false },
   UNAUTHORIZED:                  { kind: "unauthorized",        retryable: false },
+  // The subscription gate (402): the workspace is read-only until a plan is
+  // active. Re-sending cannot succeed, so the page offers "Choose a plan".
+  SUBSCRIPTION_EXPIRED:          { kind: "read_only",           retryable: false },
+  SUBSCRIPTION_CANCELLED:        { kind: "read_only",           retryable: false },
+  SUBSCRIPTION_REFUNDED:         { kind: "read_only",           retryable: false },
+  // The gate could not read the plan (503). Transient, and never the merchant's fault.
+  SUBSCRIPTION_UNVERIFIED:       { kind: "service_unavailable", retryable: true },
   VALIDATION_ERROR:              { kind: "bad_request",         retryable: false },
 };
 
@@ -87,6 +94,9 @@ const CODE_CLASSIFICATION: Record<string, { kind: RevFailureKind; retryable: boo
  *  so there is no transport status to read) into its recovery decision. A known code
  *  uses its closed mapping; an unknown/absent code is an unreadable response
  *  (retryable), never a fabricated transport failure. */
+/** Codes that mean "a plan is needed", never "something broke". */
+export const REV_PLAN_BLOCK_CODES: readonly string[] = ["SUBSCRIPTION_EXPIRED", "SUBSCRIPTION_CANCELLED", "SUBSCRIPTION_REFUNDED"];
+
 export function classifyRevResponseError(code?: string | null): RevFailure {
   if (code && CODE_CLASSIFICATION[code]) {
     const c = CODE_CLASSIFICATION[code];
