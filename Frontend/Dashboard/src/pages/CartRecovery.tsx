@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { api, ApiError } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -74,6 +74,19 @@ export default function CartRecovery() {
   const [batchBusy, setBatchBusy] = useState<"preview" | "confirm" | "rollback" | null>(null);
   const [batchAction, setBatchAction] = useState<BatchActionRecord | null>(null);
 
+  /**
+   * True for as long as this screen is mounted. The actions below await the
+   * network and then set state; without this guard an in-flight call that
+   * settles after the merchant leaves the page (or after a test unmounts it)
+   * writes into a torn-down tree, which is a React warning in the app and a
+   * `window is not defined` crash in jsdom.
+   */
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
   const load = useCallback(async () => {
     try {
       const response = await api.get<{
@@ -84,6 +97,7 @@ export default function CartRecovery() {
           carts: CartRow[];
         };
       }>("/dashboard/cart-recovery");
+      if (!mountedRef.current) return;
       const { store_id: nextStoreId, stats: nextStats, carts: nextCarts } = response.data.data;
       setStoreId(nextStoreId || nextCarts?.[0]?.store_id || null);
       setStats({ total_abandoned: String(nextStats.total_abandoned), total_recovered: String(nextStats.total_recovered), recovery_rate: nextStats.recovery_rate + "%" });
@@ -91,9 +105,10 @@ export default function CartRecovery() {
       setError(null);
       setUpdatedAt(new Date());
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Unable to load cart recovery data");
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
@@ -117,6 +132,7 @@ export default function CartRecovery() {
         `/dashboard/cart-recovery/${encodeURIComponent(cartId)}/action`,
         { action },
       );
+      if (!mountedRef.current) return;
       if (action === "mark_recovered") {
         setNotice("Checkout marked as recovered.");
       } else if (res.data?.data?.queued) {
@@ -126,6 +142,7 @@ export default function CartRecovery() {
       }
       await load();
     } catch (err) {
+      if (!mountedRef.current) return;
       if (err instanceof ApiError) {
         const body = err.body as { error?: string; code?: string } | undefined;
         setError(body?.error || err.message);
@@ -133,7 +150,7 @@ export default function CartRecovery() {
         setError(err instanceof Error ? err.message : "Unable to perform cart action.");
       }
     } finally {
-      setBusyId(null);
+      if (mountedRef.current) setBusyId(null);
     }
   };
 
@@ -141,10 +158,14 @@ export default function CartRecovery() {
     if (!cart.recovery_url) return;
     try {
       await navigator.clipboard.writeText(cart.recovery_url);
+      if (!mountedRef.current) return;
       setCopiedId(cart.id);
-      window.setTimeout(() => setCopiedId((prev) => (prev === cart.id ? null : prev)), 2000);
+      window.setTimeout(() => {
+        if (!mountedRef.current) return;
+        setCopiedId((prev) => (prev === cart.id ? null : prev));
+      }, 2000);
     } catch {
-      setError("Could not copy link to clipboard.");
+      if (mountedRef.current) setError("Could not copy link to clipboard.");
     }
   };
 
@@ -176,6 +197,7 @@ export default function CartRecovery() {
         },
       );
       if (res.data?.action) {
+        if (!mountedRef.current) return;
         setBatchAction(res.data.action);
         setNotice("1-Click Recovery dry-run preview generated. Review scope and opted-in count before confirming.");
       }
@@ -201,6 +223,7 @@ export default function CartRecovery() {
         { confirmation_hash: batchAction.confirmation_hash },
       );
       if (res.data?.action) {
+        if (!mountedRef.current) return;
         setBatchAction(res.data.action);
         setNotice("Checkout recovery outreach triggered and recorded in Verified Value Ledger.");
         await load();
@@ -227,6 +250,7 @@ export default function CartRecovery() {
         { confirmation_hash: batchAction.confirmation_hash },
       );
       if (res.data?.action) {
+        if (!mountedRef.current) return;
         setBatchAction(res.data.action);
         setNotice("Pending recovery sequence cancelled and rolled back cleanly.");
         await load();
