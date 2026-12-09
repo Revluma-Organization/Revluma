@@ -10,6 +10,7 @@ const {
   CHANNELS_SETTINGS_GROUP,
 } = require('./watchdogRealtimeService');
 const { maskChannelsForResponse } = require('./watchdogAlertDelivery');
+const { getOrganizationDiscountShield } = require('./discountShieldService');
 
 const PIXEL_ERROR_EVENT_TYPES = new Set([
   'CHECKOUT_EXTENSION_ERROR',
@@ -172,7 +173,7 @@ async function getOrganizationWatchdog(organizationId, deps = {}) {
     db.intelligence_findings?.findMany
       ? db.intelligence_findings.findMany({
           where: { organization_id: organizationId, status: 'open' },
-          select: { id: true, type: true, severity: true, title: true, metadata: true, detected_at: true },
+          select: { id: true, type: true, severity: true, title: true, evidence: true, detected_at: true },
           orderBy: { detected_at: 'desc' },
           take: 50,
         }).catch(() => [])
@@ -294,6 +295,12 @@ async function getOrganizationWatchdog(organizationId, deps = {}) {
     }
   }
 
+  const enrichedShield = await getOrganizationDiscountShield(
+    organizationId,
+    { liveShopifyScan: false },
+    { db, store: primaryStore, env: deps.env },
+  ).catch(() => null);
+
   const publicActions = actionRows.slice(0, 10).map(publicAction);
 
   return {
@@ -338,6 +345,22 @@ async function getOrganizationWatchdog(organizationId, deps = {}) {
       active_code_count: activeDiscounts.length,
       unexpired_code_count: flaggedCodes.length,
       flagged_codes: flaggedCodes,
+      ...(enrichedShield
+        ? {
+            currency: enrichedShield.currency,
+            cogs_mode: enrichedShield.cogs_mode,
+            cogs_coverage_pct: enrichedShield.cogs_coverage_pct,
+            cogs_config: enrichedShield.cogs_config,
+            summary: enrichedShield.summary,
+            signals: enrichedShield.signals,
+            leaking_codes: enrichedShield.leaking_codes,
+            codes: enrichedShield.codes,
+            actionable_summary: enrichedShield.actionable_summary,
+            last_scanned_at: enrichedShield.last_scanned_at,
+            write_scope_granted: enrichedShield.write_scope_granted,
+            actions_enabled: enrichedShield.actions_enabled,
+          }
+        : {}),
     },
     findings: {
       open_count: openFindings.length,

@@ -1,52 +1,83 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Eye, Loader2, RotateCcw, ShieldCheck, Wand2 } from "lucide-react";
+import {
+  CheckCircle2,
+  Eye,
+  Loader2,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  Wand2,
+} from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { Finding } from "./types";
 
-interface SuggestedAction {
-  actionType: "product_update_description" | "url_redirect_create" | "discount_code_deactivate";
+type CommerceActionType =
+  | "url_redirect_create"
+  | "discount_code_deactivate"
+  | "discount_code_harden"
+  | "product_update_description";
+
+interface CombinesWithInput {
+  orderDiscounts: boolean;
+  productDiscounts: boolean;
+  shippingDiscounts: boolean;
+}
+
+interface PreviewPayload {
+  action_type?: CommerceActionType;
+  store_id?: string;
+  product_id?: string;
+  description?: string;
+  path?: string;
+  target?: string;
+  discount_id?: string;
+  combines_with?: CombinesWithInput;
+  ends_at?: string | null;
+  usage_limit?: number | null;
+  applies_once_per_customer?: boolean;
+}
+
+interface BackendSuggestion {
+  finding_id?: string;
+  finding_type?: string;
+  action_type: CommerceActionType;
   label: string;
-  description: string;
-  reversible: boolean;
-  requiresConfirmation: boolean;
-  defaultInput: {
-    storeId: string;
-    productId?: string;
-    description?: string;
-    path?: string;
-    target?: string;
-    discountCodeId?: string;
-  };
+  rationale?: string;
+  scope_required?: string;
+  has_write_scope?: boolean;
+  preview_payload: PreviewPayload;
+  alternatives?: BackendSuggestion[];
 }
 
-interface PreviewReceipt {
+interface BackendActionRecord {
   id: string;
+  action_type?: string;
   status: string;
-  confirm_token?: string | null;
-  action_hash?: string;
-  expires_at?: string;
-  diff?: {
-    field?: string;
-    before?: unknown;
-    after?: unknown;
-    note?: string;
-  };
-  reversible?: boolean;
-}
-
-interface ExecutionReceipt {
-  id: string;
-  status: string;
+  resource_id?: string | null;
   target_id?: string | null;
+  confirmation_hash?: string | null;
+  confirmation_expires_at?: string | null;
+  error_code?: string | null;
+  preview?: {
+    title?: string;
+    before?: Record<string, unknown> | null;
+    after?: Record<string, unknown> | null;
+    read_at?: string;
+  } | null;
+  provider_result?: Record<string, unknown> | null;
   rolled_back_at?: string | null;
-  rollback_note?: string | null;
 }
 
-function defaultActionChoice(finding: Finding): SuggestedAction["actionType"] {
+function defaultActionChoice(finding: Finding): CommerceActionType {
   const haystack = `${finding.type} ${finding.title} ${finding.recommendation?.step ?? ""}`.toLowerCase();
   if (haystack.includes("redirect") || haystack.includes("404") || haystack.includes("broken")) {
     return "url_redirect_create";
+  }
+  if (haystack.includes("stack") || haystack.includes("combines")) {
+    return "discount_code_harden";
   }
   if (haystack.includes("discount") || haystack.includes("margin") || haystack.includes("coupon")) {
     return "discount_code_deactivate";
@@ -54,11 +85,23 @@ function defaultActionChoice(finding: Finding): SuggestedAction["actionType"] {
   return "product_update_description";
 }
 
+function defaultExpiryIso(hoursAhead = 24): string {
+  const date = new Date(Date.now() + hoursAhead * 60 * 60 * 1000);
+  return date.toISOString().slice(0, 16);
+}
+
 function errorCopy(err: unknown): string {
   if (err instanceof ApiError) {
-    const body = err.body as { code?: string; error?: string; message?: string } | undefined;
-    if (body?.code === "COMMERCE_ACTIONS_DISABLED") {
+    const body = err.body as { error_code?: string; code?: string; error?: string; message?: string } | undefined;
+    const code = body?.error_code || body?.code;
+    if (code === "COMMERCE_ACTIONS_DISABLED") {
       return "Preview only on this workspace: enable Shopify commerce actions to apply live edits.";
+    }
+    if (code === "REQUIRED_SCOPE_NOT_GRANTED") {
+      return body?.error || "Re-authorize Shopify permissions so Revluma can apply this guardrail.";
+    }
+    if (code === "DISCOUNT_CHANGED_SINCE_PREVIEW" || code === "PRODUCT_CHANGED_SINCE_PREVIEW") {
+      return "Shopify state changed after preview was generated. Refresh the dry-run preview before applying.";
     }
     return body?.error || body?.message || err.message;
   }
@@ -66,23 +109,48 @@ function errorCopy(err: unknown): string {
 }
 
 export function ActionStudioCard({ finding }: { finding: Finding }) {
-  const [suggestions, setSuggestions] = useState<SuggestedAction[]>([]);
-  const [activeType, setActiveType] = useState<SuggestedAction["actionType"]>(() =>
-    defaultActionChoice(finding),
-  );
-  const [storeId, setStoreId] = useState<string>("");
+  const [suggestions, setSuggestions] = useState<BackendSuggestion[]>([]);
+  const [actionsEnabled, setActionsEnabled] = useState<boolean>(true);
+  const [activeType, setActiveType] = useState<CommerceActionType>(() => defaultActionChoice(finding));
+  const [storeId, setStoreId] = useState<string>(() => finding.store_id || "");
   const [productId, setProductId] = useState<string>("");
   const [description, setDescription] = useState<string>(finding.recommendation?.step ?? "");
   const [pathInput, setPathInput] = useState<string>("/products/old-item");
   const [targetInput, setTargetInput] = useState<string>("/collections/featured");
   const [discountCodeId, setDiscountCodeId] = useState<string>("");
-  const [openComposer, setOpenComposer] = useState(false);
 
-  const [busy, setBusy] = useState<"preview" | "execute" | "rollback" | null>(null);
-  const [preview, setPreview] = useState<PreviewReceipt | null>(null);
-  const [executed, setExecuted] = useState<ExecutionReceipt | null>(null);
+  // Harden guardrails inputs
+  const [combinesOrder, setCombinesOrder] = useState(false);
+  const [combinesProduct, setCombinesProduct] = useState(false);
+  const [combinesShipping, setCombinesShipping] = useState(false);
+  const [endsAtLocal, setEndsAtLocal] = useState<string>(() => defaultExpiryIso(24));
+  const [usageLimitInput, setUsageLimitInput] = useState<string>("25");
+  const [oncePerCustomer, setOncePerCustomer] = useState(true);
+
+  const [openComposer, setOpenComposer] = useState(false);
+  const [busy, setBusy] = useState<"preview" | "execute" | "rollback" | "reconcile" | null>(null);
+  const [actionRecord, setActionRecord] = useState<BackendActionRecord | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorNote, setErrorNote] = useState<string | null>(null);
+
+  const applySuggestion = (s: BackendSuggestion) => {
+    setActiveType(s.action_type);
+    const p = s.preview_payload || {};
+    if (p.store_id) setStoreId(p.store_id);
+    if (p.product_id) setProductId(p.product_id);
+    if (p.description) setDescription(p.description);
+    if (p.path) setPathInput(p.path);
+    if (p.target) setTargetInput(p.target);
+    if (p.discount_id) setDiscountCodeId(p.discount_id);
+    if (p.combines_with) {
+      setCombinesOrder(Boolean(p.combines_with.orderDiscounts));
+      setCombinesProduct(Boolean(p.combines_with.productDiscounts));
+      setCombinesShipping(Boolean(p.combines_with.shippingDiscounts));
+    }
+    if (p.ends_at) setEndsAtLocal(new Date(p.ends_at).toISOString().slice(0, 16));
+    if (p.usage_limit != null) setUsageLimitInput(String(p.usage_limit));
+    if (typeof p.applies_once_per_customer === "boolean") setOncePerCustomer(p.applies_once_per_customer);
+  };
 
   useEffect(() => {
     if (!openComposer) return;
@@ -91,63 +159,82 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
       try {
         const res = await api.get<{
           success: boolean;
-          data?: { storeId?: string; suggestions?: SuggestedAction[] };
-        }>(`/commerce/actions/suggestions?findingId=${encodeURIComponent(finding.id)}`);
-        if (!active || !res.data?.data) return;
-        const rows = res.data.data.suggestions ?? [];
-        setSuggestions(rows);
-        if (res.data.data.storeId) setStoreId(res.data.data.storeId);
-        const match = rows.find((item) => item.actionType === defaultActionChoice(finding)) ?? rows[0];
-        if (match) {
-          setActiveType(match.actionType);
-          if (match.defaultInput.storeId) setStoreId(match.defaultInput.storeId);
-          if (match.defaultInput.productId) setProductId(match.defaultInput.productId);
-          if (match.defaultInput.description) setDescription(match.defaultInput.description);
-          if (match.defaultInput.path) setPathInput(match.defaultInput.path);
-          if (match.defaultInput.target) setTargetInput(match.defaultInput.target);
-          if (match.defaultInput.discountCodeId) setDiscountCodeId(match.defaultInput.discountCodeId);
+          actions_enabled?: boolean;
+          store_id?: string | null;
+          suggestions?: BackendSuggestion[];
+        }>(`/commerce/actions/suggestions?finding_id=${encodeURIComponent(finding.id)}`);
+        if (!active) return;
+        const payload = res.data;
+        if (typeof payload?.actions_enabled === "boolean") {
+          setActionsEnabled(payload.actions_enabled);
+        }
+        if (payload?.store_id) setStoreId((prev) => prev || payload.store_id || "");
+
+        const rawRows = Array.isArray(payload?.suggestions) ? payload.suggestions : [];
+        const flattened: BackendSuggestion[] = [];
+        for (const item of rawRows) {
+          flattened.push(item);
+          if (Array.isArray(item.alternatives)) {
+            for (const alt of item.alternatives) flattened.push(alt);
+          }
+        }
+        setSuggestions(flattened);
+
+        const preferred =
+          flattened.find((item) => item.action_type === defaultActionChoice(finding)) ?? flattened[0];
+        if (preferred) {
+          applySuggestion(preferred);
         }
       } catch {
-        // Silent fallback: catalog & form still work when the store isn't ready for write suggestions yet.
+        // Silent fallback: manual inputs stay editable when store hasn't synced suggestions yet
       }
     };
     void loadSuggestions();
     return () => {
       active = false;
     };
-  }, [finding.id, openComposer]);
+  }, [finding, openComposer]);
 
   const handlePreview = async () => {
     setBusy("preview");
     setErrorNote(null);
     setStatusNote(null);
-    setExecuted(null);
+    setActionRecord(null);
 
     const idempotencyKey = `rev-${finding.id.slice(0, 8)}-${Date.now()}`;
     const payload: Record<string, unknown> = {
-      actionType: activeType,
-      storeId: storeId.trim(),
-      idempotencyKey,
-      findingId: finding.id,
+      action_type: activeType,
+      store_id: storeId.trim(),
+      idempotency_key: idempotencyKey,
     };
 
     if (activeType === "product_update_description") {
-      payload.productId = productId.trim();
+      payload.product_id = productId.trim();
       payload.description = description;
     } else if (activeType === "url_redirect_create") {
       payload.path = pathInput.trim();
       payload.target = targetInput.trim();
     } else if (activeType === "discount_code_deactivate") {
-      payload.discountCodeId = discountCodeId.trim();
+      payload.discount_id = discountCodeId.trim();
+    } else if (activeType === "discount_code_harden") {
+      payload.discount_id = discountCodeId.trim();
+      payload.combines_with = {
+        orderDiscounts: combinesOrder,
+        productDiscounts: combinesProduct,
+        shippingDiscounts: combinesShipping,
+      };
+      payload.ends_at = endsAtLocal.trim() ? new Date(endsAtLocal).toISOString() : null;
+      payload.usage_limit = usageLimitInput.trim() ? Number(usageLimitInput.trim()) : null;
+      payload.applies_once_per_customer = oncePerCustomer;
     }
 
     try {
-      const res = await api.post<{ success: boolean; data?: PreviewReceipt }>(
+      const res = await api.post<{ success: boolean; action?: BackendActionRecord }>(
         "/commerce/actions/preview",
         payload,
       );
-      if (res.data?.data) {
-        setPreview(res.data.data);
+      if (res.data?.action) {
+        setActionRecord(res.data.action);
         setStatusNote("Before/after diff verified against live Shopify state.");
       }
     } catch (err) {
@@ -157,22 +244,27 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
     }
   };
 
-  const handleExecute = async () => {
-    if (!preview?.id || !preview.confirm_token) return;
+  const handleConfirm = async () => {
+    if (!actionRecord?.id || !actionRecord.confirmation_hash) return;
     setBusy("execute");
     setErrorNote(null);
     setStatusNote(null);
     try {
-      const res = await api.post<{ success: boolean; data?: ExecutionReceipt }>(
-        "/commerce/actions/execute",
+      const res = await api.post<{ success: boolean; action?: BackendActionRecord }>(
+        `/commerce/actions/${encodeURIComponent(actionRecord.id)}/confirm`,
         {
-          requestId: preview.id,
-          confirmToken: preview.confirm_token,
+          confirmation_hash: actionRecord.confirmation_hash,
         },
       );
-      if (res.data?.data) {
-        setExecuted(res.data.data);
-        setStatusNote("Change applied to Shopify. Instant rollback snapshot stored.");
+      if (res.data?.action) {
+        setActionRecord(res.data.action);
+        if (res.data.action.status === "executed") {
+          setStatusNote("Guardrail applied to Shopify. Full prior snapshot saved for 1-click rollback.");
+        } else if (res.data.action.status === "execution_uncertain") {
+          setErrorNote("Shopify response was ambiguous. Click Reconcile Live State to check safely without double-writing.");
+        } else if (res.data.action.status === "failed") {
+          setErrorNote(`Shopify rejected this change (${res.data.action.error_code || "userErrors"}).`);
+        }
       }
     } catch (err) {
       setErrorNote(errorCopy(err));
@@ -182,18 +274,39 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
   };
 
   const handleRollback = async () => {
-    const targetRequestId = executed?.id || preview?.id;
-    if (!targetRequestId) return;
+    if (!actionRecord?.id || !actionRecord.confirmation_hash) return;
     setBusy("rollback");
     setErrorNote(null);
     try {
-      const res = await api.post<{ success: boolean; data?: ExecutionReceipt }>(
-        `/commerce/actions/${encodeURIComponent(targetRequestId)}/rollback`,
+      const res = await api.post<{ success: boolean; action?: BackendActionRecord }>(
+        `/commerce/actions/${encodeURIComponent(actionRecord.id)}/rollback`,
+        { confirmation_hash: actionRecord.confirmation_hash },
+      );
+      if (res.data?.action) {
+        setActionRecord(res.data.action);
+        if (res.data.action.status === "rolled_back") {
+          setStatusNote("Rolled back cleanly in Shopify to the prior snapshot.");
+        }
+      }
+    } catch (err) {
+      setErrorNote(errorCopy(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleReconcile = async () => {
+    if (!actionRecord?.id) return;
+    setBusy("reconcile");
+    setErrorNote(null);
+    try {
+      const res = await api.post<{ success: boolean; action?: BackendActionRecord }>(
+        `/commerce/actions/${encodeURIComponent(actionRecord.id)}/reconcile`,
         {},
       );
-      if (res.data?.data) {
-        setExecuted(res.data.data);
-        setStatusNote("Rolled back cleanly in Shopify to the prior state.");
+      if (res.data?.action) {
+        setActionRecord(res.data.action);
+        setStatusNote(`Reconciled live Shopify state: ${res.data.action.status}.`);
       }
     } catch (err) {
       setErrorNote(errorCopy(err));
@@ -217,12 +330,21 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
     );
   }
 
+  const matchedSuggestion = suggestions.find((item) => item.action_type === activeType);
+  const canConfirm =
+    actionRecord?.status === "awaiting_confirmation" && Boolean(actionRecord.confirmation_hash);
+  const canRollback =
+    (actionRecord?.status === "executed" || actionRecord?.status === "rollback_failed") &&
+    Boolean(actionRecord.confirmation_hash);
+  const isUncertain =
+    actionRecord?.status === "execution_uncertain" || actionRecord?.status === "rollback_uncertain";
+
   return (
     <div className="mt-3 space-y-3 border-t border-white/15 pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-band-accent">
           <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Action Studio (Preview + Rollback)
+          Action Studio (Preview + 1-Click Rollback)
         </span>
         <button
           type="button"
@@ -233,20 +355,29 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
         </button>
       </div>
 
+      {!actionsEnabled && (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-300/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-100">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>Safe Preview Mode active: dry-run diff runs against live Shopify data; mutations require commerce actions enabled.</span>
+        </div>
+      )}
+
       {/* Action selector */}
-      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
         {[
+          { id: "discount_code_harden" as const, label: "Harden Code Guardrails" },
+          { id: "discount_code_deactivate" as const, label: "Pause Discount Code" },
           { id: "url_redirect_create" as const, label: "Create 404 Redirect" },
-          { id: "discount_code_deactivate" as const, label: "Pause Discount" },
-          { id: "product_update_description" as const, label: "Update Copy" },
+          { id: "product_update_description" as const, label: "Update Product Copy" },
         ].map((option) => (
           <button
             key={option.id}
             type="button"
             onClick={() => {
-              setActiveType(option.id);
-              setPreview(null);
-              setExecuted(null);
+              const s = suggestions.find((item) => item.action_type === option.id);
+              if (s) applySuggestion(s);
+              else setActiveType(option.id);
+              setActionRecord(null);
               setErrorNote(null);
               setStatusNote(null);
             }}
@@ -262,10 +393,8 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
         ))}
       </div>
 
-      {suggestions.length > 0 && (
-        <p className="text-[11px] text-band-faint">
-          {suggestions.find((item) => item.actionType === activeType)?.description}
-        </p>
+      {matchedSuggestion?.rationale && (
+        <p className="text-[11px] text-band-faint">{matchedSuggestion.rationale}</p>
       )}
 
       {/* Compact typed inputs matching backend policy */}
@@ -302,7 +431,7 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
           </div>
         )}
 
-        {activeType === "discount_code_deactivate" && (
+        {(activeType === "discount_code_deactivate" || activeType === "discount_code_harden") && (
           <input
             type="text"
             value={discountCodeId}
@@ -311,6 +440,74 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
             aria-label="Shopify discount code ID"
             className="w-full rounded-lg border border-white/20 bg-black/25 px-3 py-1.5 font-mono text-[12px] text-white placeholder:text-white/40 focus:border-white/50 focus:outline-none"
           />
+        )}
+
+        {activeType === "discount_code_harden" && (
+          <div className="space-y-2 rounded-lg border border-white/15 bg-black/20 p-2.5 text-[11px] text-white/90">
+            <p className="flex items-center gap-1.5 font-semibold text-white">
+              <Lock className="h-3 w-3 text-band-spark" aria-hidden="true" />
+              Stacking & Expiry Guardrails
+            </p>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={combinesOrder}
+                  onChange={(e) => setCombinesOrder(e.target.checked)}
+                />
+                <span>Stack order discounts</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={combinesProduct}
+                  onChange={(e) => setCombinesProduct(e.target.checked)}
+                />
+                <span>Stack product discounts</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={combinesShipping}
+                  onChange={(e) => setCombinesShipping(e.target.checked)}
+                />
+                <span>Stack free shipping</span>
+              </label>
+            </div>
+            <div className="grid gap-2 pt-1 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-[10.5px] text-band-faint">End date (ISO/local)</span>
+                <input
+                  type="datetime-local"
+                  value={endsAtLocal}
+                  onChange={(e) => setEndsAtLocal(e.target.value)}
+                  aria-label="Discount end date"
+                  className="w-full rounded-md border border-white/20 bg-black/30 px-2 py-1 font-mono text-[11px] text-white focus:border-white/50 focus:outline-none"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-[10.5px] text-band-faint">Usage limit cap</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000000}
+                  value={usageLimitInput}
+                  onChange={(e) => setUsageLimitInput(e.target.value)}
+                  placeholder="25"
+                  aria-label="Discount usage limit"
+                  className="w-full rounded-md border border-white/20 bg-black/30 px-2 py-1 font-mono text-[11px] text-white focus:border-white/50 focus:outline-none"
+                />
+              </label>
+            </div>
+            <label className="flex cursor-pointer items-center gap-1.5 pt-0.5">
+              <input
+                type="checkbox"
+                checked={oncePerCustomer}
+                onChange={(e) => setOncePerCustomer(e.target.checked)}
+              />
+              <span>Limit to 1 use per customer</span>
+            </label>
+          </div>
         )}
 
         {activeType === "product_update_description" && (
@@ -336,19 +533,21 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
       </div>
 
       {/* Preview Diff */}
-      {preview?.diff && (
+      {actionRecord?.preview && (
         <div className="rounded-lg border border-white/20 bg-black/30 p-3 text-[11.5px]">
-          <p className="font-semibold text-white">Verified Diff Preview</p>
+          <p className="font-semibold text-white">
+            Verified Diff Preview{actionRecord.preview.title ? ` — ${actionRecord.preview.title}` : ""}
+          </p>
           <p className="mt-1 text-band-faint">
             Before:{" "}
             <span className="font-mono text-white/80">
-              {JSON.stringify(preview.diff.before ?? null)}
+              {JSON.stringify(actionRecord.preview.before ?? null)}
             </span>
           </p>
           <p className="mt-0.5 text-emerald-200">
             After:{" "}
             <span className="font-mono text-emerald-100">
-              {JSON.stringify(preview.diff.after ?? null)}
+              {JSON.stringify(actionRecord.preview.after ?? null)}
             </span>
           </p>
         </div>
@@ -370,7 +569,7 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          onClick={handlePreview}
+          onClick={() => void handlePreview()}
           disabled={busy !== null}
           className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-[12px] font-semibold text-white transition-colors hover:bg-white/20 disabled:opacity-50"
         >
@@ -379,13 +578,13 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
           ) : (
             <Eye className="h-3.5 w-3.5" aria-hidden="true" />
           )}
-          <span>{preview ? "Refresh Preview" : "Run Dry-Run Preview"}</span>
+          <span>{actionRecord ? "Refresh Preview" : "Run Dry-Run Preview"}</span>
         </button>
 
-        {preview?.confirm_token && !executed && (
+        {canConfirm && (
           <button
             type="button"
-            onClick={handleExecute}
+            onClick={() => void handleConfirm()}
             disabled={busy !== null}
             className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-[12px] font-bold text-slate-950 transition-colors hover:bg-emerald-400 disabled:opacity-50"
           >
@@ -398,10 +597,10 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
           </button>
         )}
 
-        {executed && executed.status !== "rolled_back" && (
+        {canRollback && (
           <button
             type="button"
-            onClick={handleRollback}
+            onClick={() => void handleRollback()}
             disabled={busy !== null}
             className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300/40 bg-amber-500/20 px-3 py-1.5 text-[12px] font-semibold text-amber-100 transition-colors hover:bg-amber-500/30 disabled:opacity-50"
           >
@@ -411,6 +610,22 @@ export function ActionStudioCard({ finding }: { finding: Finding }) {
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             )}
             <span>Undo / Rollback</span>
+          </button>
+        )}
+
+        {isUncertain && (
+          <button
+            type="button"
+            onClick={() => void handleReconcile()}
+            disabled={busy !== null}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-sky-300/40 bg-sky-500/20 px-3 py-1.5 text-[12px] font-semibold text-sky-100 transition-colors hover:bg-sky-500/30 disabled:opacity-50"
+          >
+            {busy === "reconcile" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>Reconcile Live State</span>
           </button>
         )}
       </div>

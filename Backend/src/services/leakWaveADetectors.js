@@ -662,12 +662,15 @@ function detectDiscountDependence({ scope, evidence, observedAt }) {
   const revenue = formatMoney(e.revenueTotal, e.currency);
   const code = e.topCode ? ` The most used code is ${e.topCode} (${plural(e.topCodeOrders, 'order', 'orders')}).` : '';
   const automatic = e.automaticDiscountOrders ? ` ${plural(e.automaticDiscountOrders, 'order', 'orders')} had a discount without a code (automatic discounts).` : '';
+  const shieldNote = Array.isArray(e.shieldSignals) && e.shieldSignals.length
+    ? ` Discount Shield also flagged ${e.shieldSignals.slice(0, 3).map((s) => String(s).replace(/_/g, ' ')).join(', ')}.`
+    : '';
   const item = buildFinding(LEAK_TYPES.DISCOUNT_DEPENDENCE, scope, e.discountedOrdersCount / e.ordersCount >= 0.8 ? 'high' : 'medium',
     `${fmtPct(e.discountedOrdersCount / e.ordersCount)} of orders in the last ${e.windowDays} days used a discount`,
-    `${fmtInt(e.discountedOrdersCount)} of ${fmtInt(e.ordersCount)} live orders over the last ${e.windowDays} days carried a discount${given ? `, giving away ${given}${revenue ? ` on ${revenue} of recorded sales` : ''}` : ''}${Number.isFinite(e.averageDiscountDepthPct) ? `; the average discount was ${e.averageDiscountDepthPct}% of the order` : ''}.${code}${automatic} When most orders need a discount, full-price sales are rare. The discount figure is recorded, not an estimate of sales that would have happened at full price.`,
+    `${fmtInt(e.discountedOrdersCount)} of ${fmtInt(e.ordersCount)} live orders over the last ${e.windowDays} days carried a discount${given ? `, giving away ${given}${revenue ? ` on ${revenue} of recorded sales` : ''}` : ''}${Number.isFinite(e.averageDiscountDepthPct) ? `; the average discount was ${e.averageDiscountDepthPct}% of the order` : ''}.${code}${automatic}${shieldNote} When most orders need a discount, full-price sales are rare. The discount figure is recorded, not an estimate of sales that would have happened at full price.`,
     base(scope, 'orders', { ...e, observed_at: observedAt }),
-    { label: 'Review always-on discounts', route: '/dashboard/rev-intell',
-      guidance: 'Review automatic discounts and widely shared codes in Shopify Admin (Discounts) and test a period with fewer or smaller discounts on part of the catalogue.',
+    { label: 'Open Discount & Margin Shield', route: '/dashboard/watchdog',
+      guidance: 'Open the Discount & Margin Shield in Watchdog or Actions below to deactivate unexpired static codes or add stacking, end-date and usage-limit guardrails.',
       measurement: 'Compare the share of discounted orders and the discount given over the next 60 days.' });
   return withKey(item, LEAK_TYPES.DISCOUNT_DEPENDENCE, scope.storeId);
 }
@@ -678,12 +681,16 @@ function detectDiscountCodeSpike({ scope, evidence, observedAt }) {
   if (!scopeOk(scope) || !e || !text(e.spikeCode) || !int(e.spikeCodeUses, r.minUses)) return null;
   if (e.spikeCodeUses < r.minRatio * Math.max(e.spikeCodePriorWeeklyAverage, 1)) return null;
   const given = formatMoney(e.spikeCodeDiscount, e.currency);
+  const shieldMatch = Array.isArray(e.leakingCodes) ? e.leakingCodes.find((c) => c.code === e.spikeCode) : null;
+  const channelNote = shieldMatch && shieldMatch.distinctChannelsCount >= 2
+    ? ` Redeemed across ${shieldMatch.distinctChannelsCount} distinct acquisition channels (${shieldMatch.channels.slice(0, 3).join(', ')}).`
+    : '';
   const item = buildFinding(LEAK_TYPES.DISCOUNT_CODE_SPIKE, scope, 'medium',
     `Discount code ${e.spikeCode} was used ${fmtInt(e.spikeCodeUses)} times in the last 7 days`,
-    `The code ${e.spikeCode} was used on ${plural(e.spikeCodeUses, 'order', 'orders')} in the last 7 days${given ? ` (${given} of discount)` : ''}, against an average of ${e.spikeCodePriorWeeklyAverage} uses per week over the previous ${e.priorWeeks} weeks. A planned promotion also produces a spike; if this was not planned, the code may have been shared on coupon sites.`,
+    `The code ${e.spikeCode} was used on ${plural(e.spikeCodeUses, 'order', 'orders')} in the last 7 days${given ? ` (${given} of discount)` : ''}, against an average of ${e.spikeCodePriorWeeklyAverage} uses per week over the previous ${e.priorWeeks} weeks.${channelNote} A planned promotion also produces a spike; if this was not planned, browser extensions or coupon aggregators may have surfaced the code.`,
     base(scope, 'orders', { ...e, observed_at: observedAt }),
-    { label: 'Check the discount code', route: '/dashboard/rev-intell',
-      guidance: 'Check whether the code was planned for this week. If not, set a usage limit or end date, or replace it, in Shopify Admin (Discounts).',
+    { label: 'Harden or pause this code', route: '/dashboard/watchdog',
+      guidance: 'Use the reversible guardrail action in this drawer or Discount & Margin Shield to pause the code, disable combinesWith stacking, or enforce an expiry and usage limit.',
       measurement: 'Compare weekly uses of the code over the next weeks.' });
   return withKey(item, LEAK_TYPES.DISCOUNT_CODE_SPIKE, scope.storeId);
 }

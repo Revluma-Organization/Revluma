@@ -23,14 +23,41 @@ const REDIRECT_DELETE_MUTATION = `mutation RevlumaDeleteUrlRedirect($id: ID!) {
     userErrors { field message }
   }
 }`;
+const DISCOUNT_NODE_FIELDS = `
+  __typename
+  ... on DiscountCodeBasic {
+    title status startsAt endsAt usageLimit appliesOncePerCustomer asyncUsageCount
+    combinesWith { orderDiscounts productDiscounts shippingDiscounts }
+    customerGets {
+      value {
+        ... on DiscountPercentage { percentage }
+        ... on DiscountAmount { amount { amount currencyCode } }
+      }
+    }
+    codes(first: 10) { nodes { code } }
+  }
+  ... on DiscountCodeBxgy {
+    title status startsAt endsAt usageLimit asyncUsageCount
+    combinesWith { orderDiscounts productDiscounts shippingDiscounts }
+    codes(first: 10) { nodes { code } }
+  }
+  ... on DiscountCodeFreeShipping {
+    title status startsAt endsAt usageLimit appliesOncePerCustomer asyncUsageCount
+    combinesWith { orderDiscounts productDiscounts shippingDiscounts }
+    codes(first: 10) { nodes { code } }
+  }
+`;
 const DISCOUNT_NODE_QUERY = `query RevlumaActionDiscountNode($id: ID!) {
   discountNode(id: $id) {
     id
-    discount {
-      __typename
-      ... on DiscountCodeBasic { title status startsAt endsAt codes(first: 3) { nodes { code } } }
-      ... on DiscountCodeBxgy { title status startsAt endsAt codes(first: 3) { nodes { code } } }
-      ... on DiscountCodeFreeShipping { title status startsAt endsAt codes(first: 3) { nodes { code } } }
+    discount { ${DISCOUNT_NODE_FIELDS} }
+  }
+}`;
+const DISCOUNT_NODES_LIST_QUERY = `query RevlumaActionDiscountNodes($first: Int!) {
+  discountNodes(first: $first) {
+    nodes {
+      id
+      discount { ${DISCOUNT_NODE_FIELDS} }
     }
   }
 }`;
@@ -43,6 +70,24 @@ const DISCOUNT_DEACTIVATE_MUTATION = `mutation RevlumaDeactivateDiscountCode($id
 const DISCOUNT_ACTIVATE_MUTATION = `mutation RevlumaActivateDiscountCode($id: ID!) {
   discountCodeActivate(id: $id) {
     codeDiscountNode { id }
+    userErrors { field message }
+  }
+}`;
+const DISCOUNT_BASIC_UPDATE_MUTATION = `mutation RevlumaUpdateBasicDiscountCode($id: ID!, $basicCodeDiscount: DiscountCodeBasicInput!) {
+  discountCodeBasicUpdate(id: $id, basicCodeDiscount: $basicCodeDiscount) {
+    codeDiscountNode { id discount { ${DISCOUNT_NODE_FIELDS} } }
+    userErrors { field message }
+  }
+}`;
+const DISCOUNT_BXGY_UPDATE_MUTATION = `mutation RevlumaUpdateBxgyDiscountCode($id: ID!, $bxgyCodeDiscount: DiscountCodeBxgyInput!) {
+  discountCodeBxgyUpdate(id: $id, bxgyCodeDiscount: $bxgyCodeDiscount) {
+    codeDiscountNode { id discount { ${DISCOUNT_NODE_FIELDS} } }
+    userErrors { field message }
+  }
+}`;
+const DISCOUNT_FREE_SHIPPING_UPDATE_MUTATION = `mutation RevlumaUpdateFreeShippingDiscountCode($id: ID!, $freeShippingCodeDiscount: DiscountCodeFreeShippingInput!) {
+  discountCodeFreeShippingUpdate(id: $id, freeShippingCodeDiscount: $freeShippingCodeDiscount) {
+    codeDiscountNode { id discount { ${DISCOUNT_NODE_FIELDS} } }
     userErrors { field message }
   }
 }`;
@@ -148,13 +193,9 @@ async function deleteUrlRedirect(store, redirectId, graphql) {
   return { deletedUrlRedirectId: payload?.deletedUrlRedirectId || redirectId };
 }
 
-async function readDiscountNode(store, id, graphql) {
-  const data = await graph(store, DISCOUNT_NODE_QUERY, { id }, graphql);
-  const node = data?.discountNode;
+function normalizeDiscountNode(node) {
   const discount = node?.discount;
-  if (!node?.id || !discount || !discount.status) {
-    throw new CommerceActionError('DISCOUNT_NOT_READABLE', 'Shopify did not return a readable code discount matching this ID.', 404);
-  }
+  if (!node?.id || !discount || !discount.status) return null;
   return {
     id: node.id,
     typename: String(discount.__typename || 'DiscountCodeNode'),
@@ -162,8 +203,84 @@ async function readDiscountNode(store, id, graphql) {
     status: String(discount.status || ''),
     startsAt: discount.startsAt || null,
     endsAt: discount.endsAt || null,
+    usageLimit: Number.isInteger(discount.usageLimit) ? discount.usageLimit : null,
+    appliesOncePerCustomer: typeof discount.appliesOncePerCustomer === 'boolean' ? discount.appliesOncePerCustomer : null,
+    asyncUsageCount: Number.isFinite(Number(discount.asyncUsageCount)) ? Number(discount.asyncUsageCount) : null,
+    combinesWith: discount.combinesWith ? {
+      orderDiscounts: Boolean(discount.combinesWith.orderDiscounts),
+      productDiscounts: Boolean(discount.combinesWith.productDiscounts),
+      shippingDiscounts: Boolean(discount.combinesWith.shippingDiscounts),
+    } : null,
     codes: Array.isArray(discount.codes?.nodes) ? discount.codes.nodes.map(c => c.code).filter(Boolean) : [],
+    rawDiscount: discount,
   };
+}
+
+async function readDiscountNode(store, id, graphql) {
+  const data = await graph(store, DISCOUNT_NODE_QUERY, { id }, graphql);
+  const formatted = normalizeDiscountNode(data?.discountNode);
+  if (!formatted) {
+    throw new CommerceActionError('DISCOUNT_NOT_READABLE', 'Shopify did not return a readable code discount matching this ID.', 404);
+  }
+  return formatted;
+}
+
+async function listDiscountNodesLive(store, { first = 50 } = {}, graphql) {
+  const data = await graph(store, DISCOUNT_NODES_LIST_QUERY, { first }, graphql);
+  const nodes = data?.discountNodes?.nodes;
+  if (!Array.isArray(nodes)) {
+    throw new CommerceActionError('DISCOUNT_NODES_READ_INVALID', 'Shopify did not return readable discount nodes.', 502);
+  }
+  return nodes.map(normalizeDiscountNode).filter(Boolean);
+}
+
+async function updateDiscountCodeGuardrails(store, id, typename, patch, graphql) {
+  const kind = String(typename || 'DiscountCodeBasic');
+  const inputPayload = {};
+  if (Object.prototype.hasOwnProperty.call(patch, 'endsAt')) inputPayload.endsAt = patch.endsAt;
+  if (Object.prototype.hasOwnProperty.call(patch, 'usageLimit')) inputPayload.usageLimit = patch.usageLimit;
+  if (patch.combinesWith && typeof patch.combinesWith === 'object') {
+    inputPayload.combinesWith = {
+      orderDiscounts: Boolean(patch.combinesWith.orderDiscounts),
+      productDiscounts: Boolean(patch.combinesWith.productDiscounts),
+      shippingDiscounts: Boolean(patch.combinesWith.shippingDiscounts),
+    };
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'appliesOncePerCustomer') && kind !== 'DiscountCodeBxgy') {
+    inputPayload.appliesOncePerCustomer = Boolean(patch.appliesOncePerCustomer);
+  }
+
+  let mutation;
+  let rootKey;
+  let variables;
+  if (kind === 'DiscountCodeBxgy') {
+    mutation = DISCOUNT_BXGY_UPDATE_MUTATION;
+    rootKey = 'discountCodeBxgyUpdate';
+    variables = { id, bxgyCodeDiscount: inputPayload };
+  } else if (kind === 'DiscountCodeFreeShipping') {
+    mutation = DISCOUNT_FREE_SHIPPING_UPDATE_MUTATION;
+    rootKey = 'discountCodeFreeShippingUpdate';
+    variables = { id, freeShippingCodeDiscount: inputPayload };
+  } else {
+    mutation = DISCOUNT_BASIC_UPDATE_MUTATION;
+    rootKey = 'discountCodeBasicUpdate';
+    variables = { id, basicCodeDiscount: inputPayload };
+  }
+
+  let data;
+  try {
+    data = await graph(store, mutation, variables, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm discount guardrail update. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.[rootKey];
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_DISCOUNT_UPDATE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected discount guardrail update.', 422);
+  }
+  const updatedNode = normalizeDiscountNode(payload?.codeDiscountNode);
+  return updatedNode || { id };
 }
 
 async function deactivateDiscountCode(store, id, graphql) {
@@ -235,8 +352,12 @@ module.exports = {
   REDIRECT_CREATE_MUTATION,
   REDIRECT_DELETE_MUTATION,
   DISCOUNT_NODE_QUERY,
+  DISCOUNT_NODES_LIST_QUERY,
   DISCOUNT_DEACTIVATE_MUTATION,
   DISCOUNT_ACTIVATE_MUTATION,
+  DISCOUNT_BASIC_UPDATE_MUTATION,
+  DISCOUNT_BXGY_UPDATE_MUTATION,
+  DISCOUNT_FREE_SHIPPING_UPDATE_MUTATION,
   COLLECTIONS_QUERY,
   liveScopes,
   requireLiveScope,
@@ -245,9 +366,12 @@ module.exports = {
   findUrlRedirectByPath,
   createUrlRedirect,
   deleteUrlRedirect,
+  normalizeDiscountNode,
   readDiscountNode,
+  listDiscountNodesLive,
   deactivateDiscountCode,
   activateDiscountCode,
+  updateDiscountCodeGuardrails,
   listCollections,
   collectionNode,
 };

@@ -330,8 +330,8 @@ function detectDiscountCodeRejected({ scope, rejections, codeStatus = new Map(),
       topRejectedCodeStatus: topStatus ? clip(topStatus, 30) : null, unknownCodeCheckouts: rejections.unknownCodeCheckouts || 0,
       rejectedCodes: flagged.slice(0, rules.maxListed).map((item) => ({ code: clip(item.code, 64), checkouts: item.checkouts, completed: item.completed, status: statusOf(item.code) })),
     },
-    { label: 'Check the refused discount codes', route: '/dashboard/rev-intell',
-      guidance: 'In Shopify Admin > Discounts open each listed code and check its status, end date, usage limit, minimum purchase and eligible products or customers. Then update any banner, email or partner page that still promotes a code that should no longer work.',
+    { label: 'Guard checkout coupon codes', route: '/dashboard/watchdog',
+      guidance: 'Open Discount & Margin Shield in Watchdog or Actions below to pause leaked/expired promo codes, set end dates and usage limits, and update any campaign still advertising expired codes.',
       measurement: 'Count checkouts that refuse a store code over the next 28 days.' }),
   FUNNEL_TYPES.DISCOUNT_CODE_REJECTED, scope.storeId);
 }

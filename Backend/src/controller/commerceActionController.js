@@ -51,7 +51,8 @@ async function list(req, res, next) {
 async function suggestions(req, res, next) {
   noStore(res);
   try {
-    const findingId = typeof req.query.finding_id === 'string' && UUID_RE.test(req.query.finding_id) ? req.query.finding_id : null;
+    const rawFindingId = req.query.finding_id || req.query.findingId;
+    const findingId = typeof rawFindingId === 'string' && UUID_RE.test(rawFindingId) ? rawFindingId : null;
     return res.json({ success: true, ...(await actions.suggestActions(context(req), { findingId })) });
   } catch (error) { return handleError(error, req, res, next); }
 }

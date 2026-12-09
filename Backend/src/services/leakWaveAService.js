@@ -14,6 +14,7 @@
 const { compareProportions } = require('./funnelStats');
 const d = require('./leakWaveADetectors');
 const { LEAK_TYPES, RULES } = require('./leakDetectorContract');
+const { analyzeDiscountMarginLeaks } = require('./discountShieldDetectors');
 
 const DAY = 86400000;
 const FRESH_MS = 48 * 3600000;
@@ -155,16 +156,83 @@ async function evaluateWaveAFindings(prisma, { store, scope, now = new Date(), d
   await run('discounts', async () => {
     if (!orderHistoryCertified || !allowed('orders') || !modelReady(prisma, 'orders')) return;
     const lookback = Math.max(RULES.discount.windowDays, RULES.discountSpike.windowDays + RULES.discountSpike.priorWeeks * 7);
+    const since = new Date(now.getTime() - lookback * DAY);
     const orders = await prisma.orders.findMany({
-      where: { store_id: store.id, ordered_at: { gte: new Date(now.getTime() - lookback * DAY), lt: now } },
-      select: { total: true, discount_amount: true, coupon_code: true, currency: true, ordered_at: true, test_flag: true, cancel_reason: true, recovery_status: true },
+      where: { store_id: store.id, ordered_at: { gte: since, lt: now } },
+      select: {
+        id: true,
+        total: true,
+        subtotal: true,
+        shipping_amount: true,
+        discount_amount: true,
+        coupon_code: true,
+        currency: true,
+        attribution_channel: true,
+        source_name: true,
+        ordered_at: true,
+        test_flag: true,
+        cancel_reason: true,
+        recovery_status: true,
+      },
     });
+
+    // Optional Discount & Margin Leak Shield enrichment (non-fatal if optional tables absent)
+    let shieldOverlay = null;
+    try {
+      const [discountRows, orderItemRows, settingsRows] = await Promise.all([
+        modelReady(prisma, 'commerce_resource_records')
+          ? prisma.commerce_resource_records.findMany({
+              where: { store_id: store.id, resource_id: 'discount-nodes', active: true },
+              select: { source_id: true, payload: true },
+              take: 200,
+            }).catch(() => [])
+          : [],
+        modelReady(prisma, 'order_items')
+          ? prisma.order_items.findMany({
+              where: { store_id: store.id, ordered_at: { gte: since, lt: now } },
+              select: { order_id: true, external_variant_id: true, sku: true, quantity: true, line_total: true },
+              take: 8000,
+            }).catch(() => [])
+          : [],
+        modelReady(prisma, 'store_settings')
+          ? prisma.store_settings.findMany({
+              where: { store_id: store.id, settings_group: { in: ['margin_cogs_ledger', 'discount_shield_state'] } },
+              select: { settings_group: true, settings: true },
+            }).catch(() => [])
+          : [],
+      ]);
+      const settingsMap = new Map((settingsRows || []).map((r) => [r.settings_group, r.settings]));
+      const shield = analyzeDiscountMarginLeaks({
+        store,
+        discountNodes: discountRows,
+        liveNodes: settingsMap.get('discount_shield_state')?.live_nodes || null,
+        orders,
+        orderItems: orderItemRows,
+        cogsConfig: settingsMap.get('margin_cogs_ledger') || {},
+        now,
+      });
+      shieldOverlay = {
+        shieldSignals: (shield.signals || []).map((s) => s.id),
+        leakingCodes: (shield.leaking_codes || []).slice(0, 5),
+        cogsMode: shield.cogs_mode,
+        estimatedMarginHit: shield.summary ? {
+          discountTotal: shield.summary.gross_discount_given_30d,
+          netProfitTotal: shield.summary.net_profit_total,
+          negativeMarginOrdersCount: shield.summary.negative_margin_orders_count,
+        } : null,
+      };
+    } catch (_) {
+      shieldOverlay = null;
+    }
+
     const { dependence, spike } = d.analyzeDiscounts(orders, { now });
+    const enrichedDependence = shieldOverlay ? { ...dependence, ...shieldOverlay } : dependence;
+    const enrichedSpike = spike && shieldOverlay ? { ...spike, ...shieldOverlay } : spike;
     facts.discount_history_read = true;
     samples.orders_60d = dependence.ordersCount;
-    const dependent = emit(d.detectDiscountDependence({ scope, evidence: dependence, observedAt }));
+    const dependent = emit(d.detectDiscountDependence({ scope, evidence: enrichedDependence, observedAt }));
     settle(LEAK_TYPES.DISCOUNT_DEPENDENCE, dependent, ['orders']);
-    const spiking = spike ? emit(d.detectDiscountCodeSpike({ scope, evidence: spike, observedAt })) : false;
+    const spiking = enrichedSpike ? emit(d.detectDiscountCodeSpike({ scope, evidence: enrichedSpike, observedAt })) : false;
     settle(LEAK_TYPES.DISCOUNT_CODE_SPIKE, spiking, ['orders']);
   });
 
