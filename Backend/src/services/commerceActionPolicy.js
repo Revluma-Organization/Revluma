@@ -5,10 +5,12 @@ const crypto = require('crypto');
 const ACTION_PRODUCT_DESCRIPTION = 'product_update_description';
 const ACTION_URL_REDIRECT_CREATE = 'url_redirect_create';
 const ACTION_DISCOUNT_CODE_DEACTIVATE = 'discount_code_deactivate';
+const ACTION_DISCOUNT_CODE_HARDEN = 'discount_code_harden';
 const SUPPORTED_ACTIONS = Object.freeze([
   ACTION_PRODUCT_DESCRIPTION,
   ACTION_URL_REDIRECT_CREATE,
   ACTION_DISCOUNT_CODE_DEACTIVATE,
+  ACTION_DISCOUNT_CODE_HARDEN,
 ]);
 const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -70,10 +72,64 @@ function assertActionInput(body) {
   if (!DISCOUNT_GID_RE.test(String(body.discount_id || ''))) {
     throw new CommerceActionError('INVALID_DISCOUNT_ID', 'discount_id must be a Shopify DiscountCodeNode GID.', 400);
   }
+  if (body.action_type === ACTION_DISCOUNT_CODE_DEACTIVATE) {
+    return {
+      actionType: ACTION_DISCOUNT_CODE_DEACTIVATE,
+      storeId: body.store_id,
+      discountId: body.discount_id,
+      idempotencyKey: body.idempotency_key,
+    };
+  }
+
+  // ACTION_DISCOUNT_CODE_HARDEN: validates combines_with, ends_at, usage_limit, applies_once_per_customer
+  const guardrails = {};
+  if (body.combines_with !== undefined) {
+    if (!body.combines_with || typeof body.combines_with !== 'object' || Array.isArray(body.combines_with)) {
+      throw new CommerceActionError('INVALID_DISCOUNT_GUARDRAILS', 'combines_with must be an object with boolean stacking flags.', 400);
+    }
+    guardrails.combinesWith = {
+      orderDiscounts: Boolean(body.combines_with.orderDiscounts),
+      productDiscounts: Boolean(body.combines_with.productDiscounts),
+      shippingDiscounts: Boolean(body.combines_with.shippingDiscounts),
+    };
+  }
+  if (body.ends_at !== undefined) {
+    if (body.ends_at === null || body.ends_at === '') {
+      guardrails.endsAt = null;
+    } else {
+      const parsed = new Date(body.ends_at);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new CommerceActionError('INVALID_DISCOUNT_GUARDRAILS', 'ends_at must be a valid ISO-8601 timestamp or null.', 400);
+      }
+      guardrails.endsAt = parsed.toISOString();
+    }
+  }
+  if (body.usage_limit !== undefined) {
+    if (body.usage_limit === null || body.usage_limit === '') {
+      guardrails.usageLimit = null;
+    } else {
+      const limit = Number(body.usage_limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1_000_000) {
+        throw new CommerceActionError('INVALID_DISCOUNT_GUARDRAILS', 'usage_limit must be a positive integer up to 1,000,000 or null.', 400);
+      }
+      guardrails.usageLimit = limit;
+    }
+  }
+  if (body.applies_once_per_customer !== undefined) {
+    guardrails.appliesOncePerCustomer = Boolean(body.applies_once_per_customer);
+  }
+  if (Object.keys(guardrails).length === 0) {
+    throw new CommerceActionError(
+      'INVALID_DISCOUNT_GUARDRAILS',
+      'Provide at least one guardrail change (combines_with, ends_at, usage_limit, or applies_once_per_customer).',
+      400,
+    );
+  }
   return {
-    actionType: ACTION_DISCOUNT_CODE_DEACTIVATE,
+    actionType: ACTION_DISCOUNT_CODE_HARDEN,
     storeId: body.store_id,
     discountId: body.discount_id,
+    guardrails,
     idempotencyKey: body.idempotency_key,
   };
 }
@@ -94,6 +150,14 @@ function actionRequestHash(input) {
       store_id: input.storeId,
       path: input.path,
       target: input.target,
+    })).digest('hex');
+  }
+  if (actionType === ACTION_DISCOUNT_CODE_HARDEN) {
+    return crypto.createHash('sha256').update(JSON.stringify({
+      action_type: ACTION_DISCOUNT_CODE_HARDEN,
+      store_id: input.storeId,
+      discount_id: input.discountId,
+      guardrails: input.guardrails,
     })).digest('hex');
   }
   return crypto.createHash('sha256').update(JSON.stringify({
@@ -150,6 +214,7 @@ module.exports = {
   ACTION_PRODUCT_DESCRIPTION,
   ACTION_URL_REDIRECT_CREATE,
   ACTION_DISCOUNT_CODE_DEACTIVATE,
+  ACTION_DISCOUNT_CODE_HARDEN,
   SUPPORTED_ACTIONS,
   PREVIEW_TTL_MS,
   MAX_DESCRIPTION_LENGTH,

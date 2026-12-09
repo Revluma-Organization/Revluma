@@ -22,6 +22,9 @@ router.post('/watchdog/incidents/:incidentId/status', authenticateToken, attachO
 router.get('/watchdog/channels', authenticateToken, attachOrgMembership, dashboardController.getWatchdogChannels);
 router.put('/watchdog/channels', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateWatchdogChannels);
 router.post('/watchdog/test-alert', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.sendWatchdogTestAlert);
+router.get('/watchdog/discount-shield', authenticateToken, attachOrgMembership, dashboardController.getWatchdogDiscountShield);
+router.post('/watchdog/discount-shield/scan', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.scanWatchdogDiscountShield);
+router.put('/watchdog/discount-shield/cogs', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateWatchdogCogs);
 
 router.get('/operations', authenticateToken, require('../controller/operationalOverviewController').getOperationalOverview);
 

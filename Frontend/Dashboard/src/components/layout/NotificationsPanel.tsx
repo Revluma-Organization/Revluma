@@ -47,6 +47,7 @@ const TAG_COLOR_MAP: Record<string, string> = {
   paid_ad_burn_oos_404:       'red',
   payment_gateway_spike:      'red',
   shipping_step_spike:        'amber',
+  extension_coupon_bleed:     'red',
   watchdog_test_alert:        'blue',
   system:                     'gray',
 };
@@ -63,6 +64,7 @@ const TYPE_TAG_MAP: Record<string, string> = {
   paid_ad_burn_oos_404:     'Ad-Burn Guard',
   payment_gateway_spike:    'Payment Guard',
   shipping_step_spike:      'Shipping Guard',
+  extension_coupon_bleed:   'Discount Shield',
   watchdog_test_alert:      'Watchdog Test',
 };
 

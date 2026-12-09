@@ -21,6 +21,7 @@ import { api } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { WatchdogChannelsCard, type WatchdogChannelSummary } from "@/components/watchdog/WatchdogChannelsCard";
+import { DiscountMarginShieldCard, type DiscountShieldData } from "@/components/watchdog/DiscountMarginShieldCard";
 import { cn } from "@/lib/utils";
 
 interface WatchdogIncident {
@@ -86,6 +87,7 @@ interface WatchdogSummary {
     total_count: number;
     unexpired_count: number;
   };
+  discount_shield?: DiscountShieldData;
   findings: {
     open_count: number;
     critical_open_count: number;
@@ -133,6 +135,7 @@ const INCIDENT_TYPE_LABEL: Record<string, string> = {
   paid_ad_burn_oos_404: "Paid Ad-Burn Guard",
   payment_gateway_spike: "Payment Gateway Guard",
   shipping_step_spike: "Shipping & Checkout Guard",
+  extension_coupon_bleed: "Coupon & Margin Shield",
 };
 
 export default function Watchdog() {
@@ -526,13 +529,26 @@ export default function Watchdog() {
           <p className="mt-2 font-mono text-2xl font-extrabold text-t1">
             {data ? data.discounts.total_count : "--"}
           </p>
-          <p className="mt-1 text-xs text-t3">
-            {data
-              ? data.discounts.unexpired_count > 0
-                ? `${data.discounts.unexpired_count} code(s) without an expiry date`
-                : "All active discounts have bounded end dates"
-              : "Checking discount ledger..."}
-          </p>
+          {data && data.discount_shield && (
+            <div className="mt-1">
+              <p className="text-xs text-t3">
+                {data.discount_shield.actionable_summary || (
+                  data.discounts.unexpired_count > 0
+                    ? `${data.discounts.unexpired_count} code(s) without an expiry date`
+                    : "All active discounts have bounded end dates"
+                )}
+              </p>
+            </div>
+          )}
+          {!data?.discount_shield && (
+            <p className="mt-1 text-xs text-t3">
+              {data
+                ? data.discounts.unexpired_count > 0
+                  ? `${data.discounts.unexpired_count} code(s) without an expiry date`
+                  : "All active discounts have bounded end dates"
+                : "Checking discount ledger..."}
+            </p>
+          )}
         </div>
 
         <div className="glass-card p-5">
@@ -541,7 +557,7 @@ export default function Watchdog() {
             <ShoppingCart className="h-4 w-4 text-emerald-500" aria-hidden="true" />
           </div>
           <p className="mt-2 font-mono text-2xl font-extrabold text-t1">
-            {data ? formatCurrency(data.cart_recovery.recovered_revenue, "USD") ?? `$${data.cart_recovery.recovered_revenue}` : "--"}
+            {data ? formatCurrency(data.cart_recovery.recovered_revenue, data.discount_shield?.currency || "USD") ?? `$${data.cart_recovery.recovered_revenue}` : "--"}
           </p>
           <p className="mt-1 text-xs text-t3">
             {data
@@ -550,6 +566,13 @@ export default function Watchdog() {
           </p>
         </div>
       </section>
+
+      {/* Discount & Margin Leak Shield Interactive Card */}
+      <DiscountMarginShieldCard
+        storeId={data?.store?.id ?? null}
+        shield={data?.discount_shield}
+        onRefresh={load}
+      />
 
       {/* Split Panel: Verified Fix Ledger + Active Findings */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">

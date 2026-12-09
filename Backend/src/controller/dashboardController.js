@@ -683,3 +683,56 @@ exports.sendWatchdogTestAlert = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.getWatchdogDiscountShield = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { getOrganizationDiscountShield } = require('../services/discountShieldService');
+    const data = await getOrganizationDiscountShield(orgId, { liveShopifyScan: false }, { db: prisma });
+    return res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+exports.scanWatchdogDiscountShield = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { getOrganizationDiscountShield } = require('../services/discountShieldService');
+    const data = await getOrganizationDiscountShield(orgId, { liveShopifyScan: true }, { db: prisma });
+    return res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+exports.updateWatchdogCogs = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { updateOrganizationCogsConfig } = require('../services/discountShieldService');
+    const data = await updateOrganizationCogsConfig(orgId, req.body, { db: prisma });
+    if (data?.store?.id) {
+      await prisma.audit_logs.create({
+        data: {
+          organization_id: orgId,
+          user_id: req.user.id,
+          entity_type: 'discount_shield_cogs',
+          entity_id: data.store.id,
+          action: 'discount_shield_cogs_updated',
+          context: {
+            default_cogs_pct: data.cogs_config?.default_cogs_pct ?? null,
+            sku_count: Object.keys(data.cogs_config?.sku_costs || {}).length,
+          },
+        },
+      }).catch(() => {});
+    }
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    if (error?.status) {
+      return res.status(error.status).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
+};

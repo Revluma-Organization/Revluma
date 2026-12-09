@@ -6,6 +6,7 @@ const {
   ACTION_PRODUCT_DESCRIPTION,
   ACTION_URL_REDIRECT_CREATE,
   ACTION_DISCOUNT_CODE_DEACTIVATE,
+  ACTION_DISCOUNT_CODE_HARDEN,
   PREVIEW_TTL_MS,
   CommerceActionError,
   assertActionInput,
@@ -15,6 +16,47 @@ const {
   publicAction,
   safeEqual,
 } = require('./commerceActionPolicy');
+
+function extractDiscountGuardrailSnapshot(discount, guardrails) {
+  const snap = {};
+  if (Object.prototype.hasOwnProperty.call(guardrails, 'combinesWith')) {
+    snap.combinesWith = discount.combinesWith ? {
+      orderDiscounts: Boolean(discount.combinesWith.orderDiscounts),
+      productDiscounts: Boolean(discount.combinesWith.productDiscounts),
+      shippingDiscounts: Boolean(discount.combinesWith.shippingDiscounts),
+    } : null;
+  }
+  if (Object.prototype.hasOwnProperty.call(guardrails, 'endsAt')) snap.endsAt = discount.endsAt || null;
+  if (Object.prototype.hasOwnProperty.call(guardrails, 'usageLimit')) snap.usageLimit = discount.usageLimit ?? null;
+  if (Object.prototype.hasOwnProperty.call(guardrails, 'appliesOncePerCustomer')) {
+    snap.appliesOncePerCustomer = typeof discount.appliesOncePerCustomer === 'boolean' ? discount.appliesOncePerCustomer : null;
+  }
+  return snap;
+}
+
+function guardrailsEqual(a, b) {
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  for (const k of keys) {
+    if (k === 'combinesWith') {
+      const ca = a?.combinesWith;
+      const cb = b?.combinesWith;
+      if (!ca && !cb) continue;
+      if (!ca || !cb) return false;
+      if (
+        Boolean(ca.orderDiscounts) !== Boolean(cb.orderDiscounts) ||
+        Boolean(ca.productDiscounts) !== Boolean(cb.productDiscounts) ||
+        Boolean(ca.shippingDiscounts) !== Boolean(cb.shippingDiscounts)
+      ) return false;
+    } else if (k === 'endsAt') {
+      const ta = a?.endsAt ? new Date(a.endsAt).getTime() : null;
+      const tb = b?.endsAt ? new Date(b.endsAt).getTime() : null;
+      if (ta !== tb) return false;
+    } else if ((a?.[k] ?? null) !== (b?.[k] ?? null)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const STALE_EXECUTION_MS = 5 * 60 * 1000;
 function actionsEnabled(env = process.env) { return env.COMMERCE_ACTIONS_ENABLED === 'true'; }
@@ -102,7 +144,7 @@ async function createPreview(body, context, deps = {}) {
       created_at: now,
       updated_at: now,
     };
-  } else {
+  } else if (actionType === ACTION_DISCOUNT_CODE_DEACTIVATE) {
     await shopify.requireLiveScope(store, 'read_discounts', deps.graphql);
     const discount = await shopify.readDiscountNode(store, input.discountId, deps.graphql);
     if (discount.status !== 'ACTIVE') {
@@ -120,6 +162,32 @@ async function createPreview(body, context, deps = {}) {
         read_at: now.toISOString(),
       },
       rollback_json: { status: discount.status, discount_id: input.discountId },
+      status: 'awaiting_confirmation',
+      confirmation_expires_at: new Date(now.getTime() + PREVIEW_TTL_MS),
+      created_at: now,
+      updated_at: now,
+    };
+  } else {
+    await shopify.requireLiveScope(store, 'read_discounts', deps.graphql);
+    const discount = await shopify.readDiscountNode(store, input.discountId, deps.graphql);
+    const beforeSnapshot = extractDiscountGuardrailSnapshot(discount, input.guardrails);
+    const afterSnapshot = { ...input.guardrails };
+    if (discount.typename === 'DiscountCodeBxgy') delete afterSnapshot.appliesOncePerCustomer;
+    if (guardrailsEqual(beforeSnapshot, afterSnapshot)) {
+      throw new CommerceActionError('ACTION_ALREADY_APPLIED', `Discount "${discount.title}" already enforces these guardrails.`);
+    }
+    data = {
+      organization_id: context.organizationId, store_id: store.id, requested_by_user_id: context.userId,
+      action_type: ACTION_DISCOUNT_CODE_HARDEN, resource_id: input.discountId,
+      idempotency_key: input.idempotencyKey, request_hash: requestHash,
+      input_json: { discount_id: input.discountId, typename: discount.typename, guardrails: afterSnapshot },
+      preview_json: {
+        title: `Harden guardrails on "${discount.title}"${discount.codes.length ? ` (${discount.codes[0]})` : ''}`,
+        before: { title: discount.title, status: discount.status, ...beforeSnapshot },
+        after: { title: discount.title, status: discount.status, ...afterSnapshot },
+        read_at: now.toISOString(),
+      },
+      rollback_json: { discount_id: input.discountId, typename: discount.typename, guardrails: beforeSnapshot },
       status: 'awaiting_confirmation',
       confirmation_expires_at: new Date(now.getTime() + PREVIEW_TTL_MS),
       created_at: now,
@@ -208,6 +276,39 @@ async function confirmAction(id, body, context, deps = {}) {
     }
   }
 
+  if (row.action_type === ACTION_DISCOUNT_CODE_HARDEN) {
+    await shopify.requireLiveScope(store, 'write_discounts', deps.graphql);
+    const current = await shopify.readDiscountNode(store, row.resource_id, deps.graphql);
+    const desiredGuardrails = row.input_json?.guardrails || {};
+    const expectedBefore = row.rollback_json?.guardrails || {};
+    if (!guardrailsEqual(extractDiscountGuardrailSnapshot(current, desiredGuardrails), expectedBefore)) {
+      throw new CommerceActionError('DISCOUNT_CHANGED_SINCE_PREVIEW', 'The discount guardrails changed after the preview was created. Create a fresh preview.', 409);
+    }
+    const executing = await transition(db, row, 'awaiting_confirmation', 'executing', { confirmed_at: new Date() }, 'commerce_action_confirmed');
+    try {
+      const updated = await shopify.updateDiscountCodeGuardrails(
+        store,
+        row.resource_id,
+        row.input_json?.typename || current.typename,
+        desiredGuardrails,
+        deps.graphql,
+      );
+      return publicAction(await transition(db, executing, 'executing', 'executed', {
+        executed_at: new Date(),
+        provider_result: {
+          discount_id: updated.id || row.resource_id,
+          guardrails: desiredGuardrails,
+          provider: 'shopify',
+          verified_response: true,
+        },
+        error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_DISCOUNT_UPDATE_REJECTED';
+      return publicAction(await transition(db, executing, 'executing', rejected ? 'failed' : 'execution_uncertain', { error_code: safeErrorCode(error) }));
+    }
+  }
+
   throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'This action cannot be executed.', 400);
 }
 
@@ -270,6 +371,40 @@ async function rollbackAction(id, body, context, deps = {}) {
     }
   }
 
+  if (row.action_type === ACTION_DISCOUNT_CODE_HARDEN) {
+    await shopify.requireLiveScope(store, 'write_discounts', deps.graphql);
+    const current = await shopify.readDiscountNode(store, row.resource_id, deps.graphql);
+    const desiredGuardrails = row.input_json?.guardrails || {};
+    const rollbackGuardrails = row.rollback_json?.guardrails || {};
+    if (!guardrailsEqual(extractDiscountGuardrailSnapshot(current, desiredGuardrails), desiredGuardrails)) {
+      throw new CommerceActionError('DISCOUNT_CHANGED_SINCE_EXECUTION', 'The discount guardrails were edited after execution. Review manually before rolling back.', 409);
+    }
+    const rollingBack = await transition(db, row, row.status, 'rolling_back', {}, 'commerce_action_rollback_started');
+    try {
+      const restored = await shopify.updateDiscountCodeGuardrails(
+        store,
+        row.resource_id,
+        row.rollback_json?.typename || row.input_json?.typename || current.typename,
+        rollbackGuardrails,
+        deps.graphql,
+      );
+      return publicAction(await transition(db, rollingBack, 'rolling_back', 'rolled_back', {
+        rolled_back_at: new Date(),
+        provider_result: {
+          discount_id: restored.id || row.resource_id,
+          guardrails: rollbackGuardrails,
+          provider: 'shopify',
+          verified_response: true,
+          rolled_back: true,
+        },
+        error_code: null,
+      }));
+    } catch (error) {
+      const rejected = error instanceof CommerceActionError && error.code === 'SHOPIFY_DISCOUNT_UPDATE_REJECTED';
+      return publicAction(await transition(db, rollingBack, 'rolling_back', rejected ? 'rollback_failed' : 'rollback_uncertain', { error_code: safeErrorCode(error) }));
+    }
+  }
+
   throw new CommerceActionError('UNSUPPORTED_ACTION_TYPE', 'This action cannot be rolled back.', 400);
 }
 
@@ -297,6 +432,31 @@ async function reconcileAction(id, context, deps = {}) {
       ...(nextStatus === 'executed' ? { executed_at: new Date(), rollback_json: { ...(row.rollback_json || {}), redirect_id: found?.id || row.rollback_json?.redirect_id } } : {}),
       ...(nextStatus === 'rolled_back' ? { rolled_back_at: new Date() } : {}),
       provider_result: { redirect_id: found?.id || null, provider: 'shopify', verified_by_reconciliation: true },
+      error_code: null,
+    }, 'commerce_action_reconciled'));
+  }
+
+  if (row.action_type === ACTION_DISCOUNT_CODE_HARDEN) {
+    await shopify.requireLiveScope(store, 'read_discounts', deps.graphql);
+    const current = await shopify.readDiscountNode(store, row.resource_id, deps.graphql);
+    const desired = row.input_json?.guardrails || {};
+    const original = row.rollback_json?.guardrails || {};
+    const liveSnap = extractDiscountGuardrailSnapshot(current, desired);
+    let nextStatus = 'reconciliation_conflict';
+    if (['execution_uncertain', 'executing'].includes(row.status)) {
+      if (guardrailsEqual(liveSnap, desired)) nextStatus = 'executed';
+      else if (guardrailsEqual(liveSnap, original)) nextStatus = 'failed';
+    } else {
+      if (guardrailsEqual(liveSnap, original)) nextStatus = 'rolled_back';
+      else if (guardrailsEqual(liveSnap, desired)) nextStatus = 'executed';
+    }
+    if (nextStatus === 'reconciliation_conflict') {
+      throw new CommerceActionError('ACTION_RECONCILIATION_CONFLICT', 'The discount guardrails differ from both preview and prior state. Review manually.');
+    }
+    return publicAction(await transition(db, row, row.status, nextStatus, {
+      ...(nextStatus === 'executed' ? { executed_at: new Date() } : {}),
+      ...(nextStatus === 'rolled_back' ? { rolled_back_at: new Date() } : {}),
+      provider_result: { discount_id: current.id, guardrails: liveSnap, provider: 'shopify', verified_by_reconciliation: true },
       error_code: null,
     }, 'commerce_action_reconciled'));
   }
@@ -362,7 +522,12 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
     return {
       actions_enabled: actionsEnabled(deps.env),
       store_id: null,
-      write_capabilities: { product_update_description: false, url_redirect_create: false, discount_code_deactivate: false },
+      write_capabilities: {
+        product_update_description: false,
+        url_redirect_create: false,
+        discount_code_deactivate: false,
+        discount_code_harden: false,
+      },
       suggestions: [],
       verified_ledger: { executed: 0, rolled_back: 0, cleared_findings: 0, actions: [] },
     };
@@ -373,6 +538,7 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
     product_update_description: scopes.has('write_products'),
     url_redirect_create: scopes.has('write_online_store_navigation'),
     discount_code_deactivate: scopes.has('write_discounts'),
+    discount_code_harden: scopes.has('write_discounts'),
   };
 
   const [openFindings, clearedCount, products, discountRecords, actionRows] = await Promise.all([
@@ -384,7 +550,7 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
       },
       orderBy: { detected_at: 'desc' },
       take: 25,
-      select: { id: true, type: true, title: true, metadata: true, store_id: true },
+      select: { id: true, type: true, title: true, evidence: true, store_id: true },
     }).catch(() => []),
     db.intelligence_findings.count({
       where: { organization_id: context.organizationId, status: 'cleared' },
@@ -410,7 +576,8 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
   const suggestions = [];
   for (const finding of openFindings) {
     const fType = String(finding.type || '');
-    const meta = finding.metadata && typeof finding.metadata === 'object' ? finding.metadata : {};
+    const meta = (finding.evidence && typeof finding.evidence === 'object' ? finding.evidence : null)
+      || (finding.metadata && typeof finding.metadata === 'object' ? finding.metadata : {});
     const storeId = finding.store_id || primaryStore.id;
 
     if (fType === 'product_page_content_gap') {
@@ -446,7 +613,9 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
         ? meta.broken_path
         : typeof meta.handle === 'string' && meta.handle
           ? `/products/${meta.handle}`
-          : null;
+          : meta.topHandle
+            ? `/products/${String(meta.topHandle).replace(/^\/products\//, '')}`
+            : null;
       if (brokenPath) {
         suggestions.push({
           finding_id: finding.id,
@@ -466,11 +635,38 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
       }
     }
 
-    if (fType === 'discount_code_volume_spike' || fType === 'discount_dependence') {
-      const activeDiscount = discountRecords.find((rec) => rec.payload?.discount?.status === 'ACTIVE');
+    if (fType === 'discount_code_volume_spike' || fType === 'discount_dependence' || fType === 'discount_code_rejected') {
+      const targetCode = String(meta.spikeCode || meta.topCode || meta.discount_code || '').trim().toUpperCase();
+      const matchedRecord = targetCode
+        ? discountRecords.find((rec) => {
+            const codes = rec.payload?.discount?.codes?.nodes || [];
+            return String(rec.payload?.discount?.status || '').toUpperCase() === 'ACTIVE' &&
+              (codes.some((c) => String(c?.code || '').toUpperCase() === targetCode) ||
+               String(rec.payload?.discount?.title || '').toUpperCase() === targetCode);
+          })
+        : null;
+      const activeDiscount = matchedRecord || discountRecords.find((rec) => rec.payload?.discount?.status === 'ACTIVE');
       const discountGid = activeDiscount?.payload?.id || (activeDiscount?.source_id?.startsWith('gid://') ? activeDiscount.source_id : null);
       if (discountGid && /^gid:\/\/shopify\/DiscountCodeNode\/[1-9][0-9]*$/.test(discountGid)) {
         const discountTitle = activeDiscount?.payload?.discount?.title || 'Active discount code';
+        const hardenEndsAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+        const hardenAlternative = {
+          finding_id: finding.id,
+          finding_type: fType,
+          action_type: ACTION_DISCOUNT_CODE_HARDEN,
+          label: `Cap stacking, expiry & usage on "${discountTitle}"`,
+          rationale: 'Disables combinesWith stacking, sets a 24h expiry guardrail, and enforces one use per customer.',
+          scope_required: 'write_discounts',
+          has_write_scope: writeCapabilities.discount_code_harden,
+          preview_payload: {
+            action_type: ACTION_DISCOUNT_CODE_HARDEN,
+            store_id: storeId,
+            discount_id: discountGid,
+            combines_with: { orderDiscounts: false, productDiscounts: false, shippingDiscounts: false },
+            ends_at: hardenEndsAt,
+            applies_once_per_customer: true,
+          },
+        };
         suggestions.push({
           finding_id: finding.id,
           finding_type: fType,
@@ -484,6 +680,7 @@ async function suggestActions(context, { findingId = null } = {}, deps = {}) {
             store_id: storeId,
             discount_id: discountGid,
           },
+          alternatives: [hardenAlternative],
         });
       }
     }

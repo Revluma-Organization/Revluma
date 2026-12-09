@@ -20,6 +20,10 @@ const {
   detectCheckoutAndPaymentSpikes,
 } = require('./watchdogDetectors');
 const {
+  analyzeDiscountMarginLeaks,
+  detectDiscountExtensionBleedIncident,
+} = require('./discountShieldDetectors');
+const {
   SETTINGS_GROUP: CHANNELS_SETTINGS_GROUP,
   mergeStoredConfig,
   maskChannelsForResponse,
@@ -387,6 +391,75 @@ async function _evaluateStoreWatchdogWithDb({
     now,
   });
   detected.push(...checkoutIncidents);
+
+  // 4. Coupon Extension & Margin Bleed Guard (only when orders/discounts are available in DB)
+  if (db?.orders?.findMany && db?.commerce_resource_records?.findMany) {
+    try {
+      const since30d = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const [shieldDiscountRows, shieldOrders, shieldOrderItems, shieldSettingsRows] = await Promise.all([
+        db.commerce_resource_records.findMany({
+          where: { store_id: store.id, resource_id: 'discount-nodes', active: true },
+          select: { source_id: true, payload: true },
+          take: 200,
+        }).catch(() => []),
+        db.orders.findMany({
+          where: { store_id: store.id, ordered_at: { gte: since30d, lte: now } },
+          select: {
+            id: true,
+            external_order_id: true,
+            total: true,
+            subtotal: true,
+            discount_amount: true,
+            shipping_amount: true,
+            coupon_code: true,
+            currency: true,
+            attribution_channel: true,
+            source_name: true,
+            ordered_at: true,
+            test_flag: true,
+            cancel_reason: true,
+            recovery_status: true,
+          },
+          orderBy: { ordered_at: 'desc' },
+          take: 2500,
+        }).catch(() => []),
+        db.order_items?.findMany
+          ? db.order_items.findMany({
+              where: { store_id: store.id, ordered_at: { gte: since30d, lte: now } },
+              select: { order_id: true, external_variant_id: true, sku: true, quantity: true, line_total: true },
+              take: 6000,
+            }).catch(() => [])
+          : [],
+        db.store_settings?.findMany
+          ? db.store_settings.findMany({
+              where: {
+                store_id: store.id,
+                settings_group: { in: ['margin_cogs_ledger', 'discount_shield_state'] },
+              },
+              select: { settings_group: true, settings: true },
+            }).catch(() => [])
+          : [],
+      ]);
+
+      if (shieldOrders.length > 0 || shieldDiscountRows.length > 0) {
+        const sMap = new Map((shieldSettingsRows || []).map((r) => [r.settings_group, r.settings]));
+        const shieldAnalysis = analyzeDiscountMarginLeaks({
+          store,
+          discountNodes: shieldDiscountRows,
+          liveNodes: sMap.get('discount_shield_state')?.live_nodes || null,
+          orders: shieldOrders,
+          orderItems: shieldOrderItems,
+          pixelEvents: recentEvents,
+          cogsConfig: sMap.get('margin_cogs_ledger') || {},
+          now,
+        });
+        const shieldIncident = detectDiscountExtensionBleedIncident({ store, analysis: shieldAnalysis, now });
+        if (shieldIncident) detected.push(shieldIncident);
+      }
+    } catch (_) {
+      // Never block existing watchdog detectors if optional shield tables are mocked/unavailable
+    }
+  }
 
   // Reconcile incidents cleanly
   const existingByKey = new Map(state.incidents.map((inc) => [inc.dedupe_key, inc]));
