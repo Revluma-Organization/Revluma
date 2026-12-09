@@ -519,3 +519,165 @@ def test_storefront_reading_can_be_switched_off(monkeypatch):
     from src.agents import investigation
     monkeypatch.setenv("REV_STOREFRONT_READING", "off")
     assert investigation.storefront_reading_enabled() is False
+
+
+# ── Storefront Diagnostic Engine v2 & ScopedCookieJar ───────────────────────
+
+def test_scoped_cookie_jar_isolates_cookies_by_origin():
+    from src.intelligence.storefront.public_fetch import ScopedCookieJar
+
+    jar = ScopedCookieJar("shop-a.example.com")
+    jar.ingest_from_headers({"Set-Cookie": ["cart=tok_a; Path=/; HttpOnly", "cart_sig=sig_a; Path=/"]}, "shop-a.example.com")
+    header_same = jar.header_for_host("shop-a.example.com")
+    assert "cart=tok_a" in header_same and "cart_sig=sig_a" in header_same
+    assert jar.header_for_host("shop-b.example.com") == ""
+    assert "cart=tok_a" in jar.header_for_host("checkout.shop-a.example.com")
+
+
+def test_diagnostics_detects_cart_blockers_ghost_scripts_links_and_ai():
+    from src.intelligence.storefront import compose_review, review_payload, review_storefronts, run_storefront_diagnostics
+
+    broken_home = """<!doctype html><html><head><title>Broken Brand</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<script src="https://cdn.shopify.com/s/trekkie.js"></script>
+<script src="https://apps.heavy-widget.example.net/widget.js"></script>
+<script>function asyncLoad(){var urls=["https://dead-app.example.net/loader.js","https://cdn.shopify.com/ok.js"];}</script>
+</head><body class="shopify-section">
+<img src="https://cdn.shopify.com/s/files/hero-banner.jpg" loading="lazy" alt="Hero">
+<a href="/collections/dead-drop">Dead Drop</a>
+<a href="/pages/about-us">About</a>
+</body></html>"""
+
+    broken_pdp = """<!doctype html><html><body>
+<h1>Sunset Hoodie</h1><p>Soft hoodie</p>
+<script type="application/ld+json">{"@type":"Product","name":"Sunset Hoodie","offers":{"@type":"Offer","price":"99.00","priceCurrency":"USD","availability":"https://schema.org/OutOfStock"}}</script>
+</body></html>"""
+
+    products_with_ids = [
+        {**prod, "variants": [{**v, "id": 88000 + idx} for idx, v in enumerate(prod["variants"])]}
+        for prod in PRODUCTS
+    ]
+
+    def req(method, url, **kwargs):
+        if method == "HEAD" and "dead-app.example.net" in url:
+            return FetchResult(url=url, status=404, headers={}, body=b"")
+        if method == "HEAD" and "dead-drop" in url:
+            return FetchResult(url=url, status=404, headers={}, body=b"")
+        if method == "POST" and url.endswith("/cart/add.js"):
+            return FetchResult(url=url, status=422, headers={"content-type": "application/json"},
+                               body=json.dumps({"description": "Product is sold out"}).encode())
+        if url.endswith("/llms.txt"):
+            return FetchResult(url=url, status=404, headers={}, body=b"")
+        if url.endswith("/robots.txt"):
+            return FetchResult(url=url, status=200, headers={"content-type": "text/plain"},
+                               body=b"User-agent: OAI-SearchBot\nDisallow: /\n")
+        return fake_site({
+            f"{ORIGIN}/": (200, "text/html", broken_home.encode()),
+            f"{ORIGIN}/products.json?limit=250&page=1": (200, "application/json", json.dumps({"products": products_with_ids}).encode()),
+            f"{ORIGIN}/products/classic-tee": (200, "text/html", broken_pdp.encode()),
+            f"{ORIGIN}/collections/dead-drop": (404, "text/html", b"Not Found"),
+        })(url, **kwargs)
+
+    snap = read_storefront(ORIGIN, get=lambda u, **kw: req("GET", u, **kw))
+    report = run_storefront_diagnostics(snap, get=lambda u, **kw: req("GET", u, **kw), request=req)
+    assert report is not None and report["version"] == 2
+    assert report["score"] < 70 and report["score_band"] == "at_risk"
+    checks = {chk["id"]: chk for chk in report["checks"]}
+    assert checks["cart_ajax_probe"]["status"] == "critical"
+    assert checks["ghost_app_scripts"]["status"] == "critical"
+    assert any("dead-app.example.net" in ev for ev in checks["ghost_app_scripts"]["evidence_items"])
+    assert checks["hero_lcp_lazy_load"]["status"] == "warning"
+    assert any("user-scalable" in ev for ev in checks["hero_lcp_lazy_load"]["evidence_items"])
+    assert checks["broken_internal_links"]["status"] in {"critical", "warning"}
+    assert checks["ai_readability"]["status"] in {"critical", "warning"}
+    assert checks["pdp_buy_box"]["status"] == "warning"
+
+    output = review_storefronts([("theirs", ORIGIN)], kind="link", get=lambda u, **kw: req("GET", u, **kw), request=req)
+    text = compose_review(output)
+    assert "### Storefront Health Score & Live Diagnostics" in text
+    assert not narrative_guardrail_errors(text)
+    payload = review_payload(output)
+    assert payload["scan_v2"]["score"] == report["score"]
+    assert payload["stores"][0]["pillars"]["checkout_cart"] == report["pillars"]["checkout_cart"]
+
+
+def test_diagnostics_verifies_healthy_cart_ajax_wallets_and_llms_txt():
+    from src.intelligence.storefront import run_storefront_diagnostics
+
+    good_home = """<!doctype html><html><head><title>Glow Lab</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head><body class="shopify-section">
+<h1>Glow Lab</h1><img src="https://cdn.shopify.com/s/files/hero.jpg" alt="Hero">
+<a href="/pages/about-us">About</a><a href="/policies/shipping-policy">Shipping</a>
+</body></html>"""
+
+    good_pdp = """<!doctype html><html><body>
+<h1>Classic Tee</h1>
+<form action="/cart/add" method="post">
+  <fieldset><input type="radio" name="Size" value="S" checked> S</fieldset>
+  <input type="hidden" name="id" value="99123">
+  <button type="submit" name="add">Add to cart</button>
+</form>
+<div class="shopify-payment-button">Buy with Shop Pay</div>
+<p>Free shipping on orders over $50 and 30-day easy returns.</p>
+<script type="application/ld+json">{"@type":"Product","name":"Classic Tee","offers":{"@type":"Offer","price":"38.00","priceCurrency":"USD","availability":"https://schema.org/InStock"}}</script>
+</body></html>"""
+
+    healthy_products = [
+        _product("classic-tee", "Classic Tee", variants=[{**_variant("S", "38.00", available=True), "id": 99123}]),
+        _product("sunset-hoodie", "Sunset Hoodie", variants=[{**_variant("M", "68.00", available=True), "id": 99124}]),
+    ]
+
+    seen_cookies: list[str] = []
+
+    def req(method, url, **kwargs):
+        if method == "POST" and url.endswith("/cart/add.js"):
+            return FetchResult(url=url, status=200,
+                               headers={"content-type": "application/json", "set-cookie": ["cart=clean_tok; Path=/"]},
+                               body=json.dumps({"id": 99123, "quantity": 1}).encode())
+        if url.endswith("/cart.js"):
+            jar = kwargs.get("cookies")
+            if jar is not None:
+                seen_cookies.append(jar.header_for_host("glowlab.example.com"))
+            return FetchResult(url=url, status=200, headers={"content-type": "application/json"},
+                               body=json.dumps({"item_count": 1}).encode())
+        if method == "POST" and url.endswith("/cart/clear.js"):
+            return FetchResult(url=url, status=200, headers={"content-type": "application/json"}, body=b'{"item_count":0}')
+        if url.endswith("/checkout"):
+            return FetchResult(url=url, status=302, headers={"location": "https://checkout.shopify.com/c"}, body=b"")
+        if url.endswith("/llms.txt"):
+            return FetchResult(url=url, status=200, headers={"content-type": "text/plain"},
+                               body=b"# Glow Lab\nCotton basics made in Lagos.\nhttps://glowlab.example.com/products/classic-tee\n" * 4)
+        if url.endswith("/robots.txt"):
+            return FetchResult(url=url, status=200, headers={"content-type": "text/plain"},
+                               body=b"User-agent: *\nAllow: /\n")
+        if url.endswith("/policies/shipping-policy") or url.endswith("/policies/privacy-policy") or url.endswith("/policies/terms-of-service"):
+            return FetchResult(url=url, status=200, headers={"content-type": "text/html"}, body=b"<html><body>Policy</body></html>")
+        return fake_site({
+            f"{ORIGIN}/": (200, "text/html", good_home.encode()),
+            f"{ORIGIN}/products.json?limit=250&page=1": (200, "application/json", json.dumps({"products": healthy_products}).encode()),
+            f"{ORIGIN}/products/classic-tee": (200, "text/html", good_pdp.encode()),
+            f"{ORIGIN}/products/classic-tee.js": (200, "application/json", json.dumps({"variants": [{"id": 99123, "available": True, "price": 3800}]}).encode()),
+        })(url, **kwargs)
+
+    snap = read_storefront(ORIGIN, get=lambda u, **kw: req("GET", u, **kw))
+    report = run_storefront_diagnostics(snap, get=lambda u, **kw: req("GET", u, **kw), request=req)
+    assert report is not None
+    assert report["diagnostics"]["cart_probe"]["status"] == "verified"
+    assert any("cart=clean_tok" in cookie for cookie in seen_cookies)
+    checks = {chk["id"]: chk for chk in report["checks"]}
+    assert checks["cart_ajax_probe"]["status"] == "pass"
+    assert checks["pdp_buy_box"]["status"] == "pass"
+    assert checks["ai_readability"]["status"] == "pass"
+    assert report["score"] >= 85 and report["score_band"] == "healthy"
+
+
+@pytest.mark.parametrize("message,kind", [
+    ("Scan my storefront", "own"),
+    ("Run a storefront scan for ghost scripts and broken 404 links on my site", "own"),
+    ("Check my storefront cart AJAX and llms.txt", "own"),
+])
+def test_detects_explicit_diagnostic_scan_requests(message, kind):
+    req = detect_storefront_request(message)
+    assert req is not None and req["kind"] == kind
+

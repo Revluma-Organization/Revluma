@@ -290,6 +290,9 @@ export function legacyResponseToPayload(value: unknown): RevAnswerPayload {
   }
   const warnings = stringList(record.warnings);
   if (warnings.length) response.warnings = warnings;
+  const storefrontReview = record.storefront_review && typeof record.storefront_review === "object" && !Array.isArray(record.storefront_review)
+    ? record.storefront_review as RevAnswerPayload["storefront_review"]
+    : undefined;
   return {
     read_only: true,
     response_type: pick("response_type") || "analysis",
@@ -297,6 +300,7 @@ export function legacyResponseToPayload(value: unknown): RevAnswerPayload {
     response: Object.keys(response).length
       ? response as NonNullable<RevAnswerPayload["response"]>
       : undefined,
+    ...(storefrontReview ? { storefront_review: storefrontReview } : {}),
   };
 }
 

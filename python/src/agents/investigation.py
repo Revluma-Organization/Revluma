@@ -307,7 +307,7 @@ INTENT_TOOLS = {
                      "revenue_observations", "order_observations",
                      "cart_observations", "refund_observations"],
     INTENT_CHECKOUT: ["store_health", "integration_health", "data_coverage",
-                      "checkout_observations",
+                      "checkout_observations", "funnel_observations",
                       "revenue_observations", "traffic_observations"],
     INTENT_CUSTOMERS: ["store_health", "integration_health", "customer_observations",
                        "order_observations",
@@ -319,8 +319,8 @@ INTENT_TOOLS = {
     INTENT_PRODUCTS: ["store_health", "integration_health", "product_observations",
                       "inventory_observations", "revenue_observations",
                       "order_observations"],
-    INTENT_TRAFFIC: ["store_health", "integration_health", "traffic_observations",
-                     "checkout_observations",
+    INTENT_TRAFFIC: ["store_health", "integration_health", "funnel_observations",
+                     "traffic_observations", "checkout_observations",
                      "order_observations"],
     INTENT_COVERAGE: ["store_health", "integration_health", "data_coverage"],
 }
@@ -1859,8 +1859,11 @@ TOOL_STEP_LABELS = {
     "product_observations": "Reviewing product-level evidence",
     "inventory_observations": "Reviewing inventory observations",
     "traffic_observations": "Reviewing recorded traffic events",
+    "funnel_observations": "Analyzing Shopify storefront funnel & Web Pixel telemetry",
+    "commercial_leak_observations": "Checking discount drain & payment gateway declines",
     "refund_observations": "Checking refund provenance",
     "findings": "Loading verified open findings",
+    "scan_storefront": "Scanning live storefront diagnostics (cart, scripts, links, speed, AI)",
 }
 
 
@@ -2386,6 +2389,48 @@ def _facts_from_items(items: list[dict], intent: str) -> list[dict]:
         add("incomplete_checkout_count", lambda i: f"{i['value']} observed checkouts have incomplete evidence")
         add("observed_checkout_completion_rate", lambda i: f"Observed checkout completion rate: {Decimal(str(i['value'])) * 100:.2f}% of definitive completed-plus-abandoned records")
         add("observed_checkout_abandonment_rate", lambda i: f"Observed checkout abandonment rate: {Decimal(str(i['value'])) * 100:.2f}% of definitive completed-plus-abandoned records")
+    if intent in (INTENT_OVERVIEW, INTENT_CHECKOUT, INTENT_TRAFFIC):
+        add("funnel_sessions", lambda i: f"{i['value']} Shopify storefront sessions recorded")
+        add("funnel_add_to_cart_rate", lambda i: f"Funnel session add-to-cart rate: {Decimal(str(i['value'])) * 100:.2f}%")
+        add("funnel_checkout_start_rate", lambda i: f"Funnel checkout-start rate: {Decimal(str(i['value'])) * 100:.2f}% of sessions")
+        add("funnel_checkout_completion_rate", lambda i: f"Funnel checkout-completion rate: {Decimal(str(i['value'])) * 100:.2f}% of checkout starts")
+        add("funnel_session_conversion_rate", lambda i: f"Funnel session conversion rate: {Decimal(str(i['value'])) * 100:.2f}%")
+        for item in by_metric.get("funnel_device_breakdown", []):
+            raw_val = item.get("value")
+            devices = raw_val if isinstance(raw_val, list) else (raw_val.get("devices") if isinstance(raw_val, dict) else [])
+            if item.get("status") == STATUS_AVAILABLE and devices:
+                summary_parts = [
+                    f"{d.get('segment') or d.get('device')}: {d.get('sessions')} sessions, "
+                    f"{Decimal(str(d.get('session_conversion_rate') if d.get('session_conversion_rate') is not None else (d.get('conversion_rate') or 0))) * 100:.2f}% session conversion"
+                    for d in devices[:3] if isinstance(d, dict)
+                ]
+                if summary_parts:
+                    facts.append(_item_fact(item, "Device funnel breakdown recorded: " + "; ".join(summary_parts)))
+        for item in by_metric.get("funnel_landing_page_bottlenecks", []):
+            raw_val = item.get("value")
+            pages = raw_val if isinstance(raw_val, list) else (raw_val.get("landing_pages") if isinstance(raw_val, dict) else [])
+            if item.get("status") == STATUS_AVAILABLE and pages and isinstance(pages[0], dict):
+                top = pages[0]
+                conv_v = top.get("session_conversion_rate") if top.get("session_conversion_rate") is not None else (top.get("conversion_rate") or 0)
+                facts.append(_item_fact(
+                    item,
+                    f"Lowest-converting high-traffic landing page {top.get('segment') or top.get('landing_page')}: "
+                    f"{top.get('sessions')} sessions, {Decimal(str(conv_v)) * 100:.2f}% session conversion"
+                ))
+    if intent in (INTENT_OVERVIEW, INTENT_REVENUE, INTENT_REFUNDS, INTENT_CHECKOUT):
+        add("discounted_order_share", lambda i: f"Discounted order share: {Decimal(str(i['value'])) * 100:.2f}% of non-cancelled orders")
+        add("discount_drain_amount", lambda i: f"Total discounts applied on non-cancelled orders: {_money_text(i['value'], i.get('currency'))}")
+        add("payment_failure_rate", lambda i: f"Recorded payment attempt failure rate: {Decimal(str(i['value'])) * 100:.2f}%")
+        add("payment_failure_count", lambda i: f"{i['value']} failed payment transactions recorded")
+        for item in by_metric.get("top_payment_decline_reasons", []):
+            raw_val = item.get("value")
+            reasons = raw_val if isinstance(raw_val, list) else (raw_val.get("reasons") if isinstance(raw_val, dict) else [])
+            if item.get("status") == STATUS_AVAILABLE and reasons and isinstance(reasons[0], dict):
+                top = reasons[0]
+                facts.append(_item_fact(
+                    item,
+                    f"Top recorded payment failure reason: {top.get('gateway') or 'gateway'} / {top.get('error_code') or top.get('reason') or 'unspecified'} ({top.get('count')} failures)"
+                ))
     if intent in (INTENT_OVERVIEW, INTENT_CUSTOMERS):
         add("ordering_customer_count", lambda i: (
             f"{i['value']} ordering customers"
@@ -2568,6 +2613,17 @@ def _comparison_facts(comparison: dict | None,
             current = f"{Decimal(str(change['current'])) * 100:.2f}%" if metric.endswith("_rate") else str(change["current"])
             text = (f"{label.capitalize()} moved {change['direction']} {abs(float(change['percent'])):.1f}% "
                     f"({previous} to {current}) {qualifier}; this is a relative change with the metric's disclosed denominator")
+        elif change.get("metric") in {"funnel_sessions", "funnel_add_to_cart_rate", "funnel_checkout_start_rate",
+                                     "funnel_checkout_completion_rate", "funnel_session_conversion_rate"} and change.get("percent") is not None:
+            metric = change["metric"]
+            label = metric.removeprefix("funnel_").replace("_", " ")
+            previous = f"{Decimal(str(change['previous'])) * 100:.2f}%" if metric.endswith("_rate") else str(change["previous"])
+            current = f"{Decimal(str(change['current'])) * 100:.2f}%" if metric.endswith("_rate") else str(change["current"])
+            text = (f"{label.capitalize()} moved {change['direction']} {abs(float(change['percent'])):.1f}% "
+                    f"({previous} to {current}) {qualifier}")
+        elif change.get("metric") == "discount_drain_amount" and change.get("percent") is not None:
+            text = (f"Order discounts moved {change['direction']} {abs(float(change['percent'])):.1f}% "
+                    f"({_money_text(change['previous'], currency)} to {_money_text(change['current'], currency)}) {qualifier}")
         else:
             continue
         facts.append({
@@ -2596,7 +2652,11 @@ def _comparison_facts(comparison: dict | None,
 def _unknowns(items: list[dict], intent: str, segment: str | None,
               comparison: dict | None, store_context: dict) -> list[str]:
     unknowns: list[str] = []
-    if segment in ("mobile", "desktop"):
+    has_device_breakdown = any(
+        item.get("metric") == "funnel_device_breakdown" and item.get("status") == STATUS_AVAILABLE
+        for item in items
+    )
+    if segment in ("mobile", "desktop") and not has_device_breakdown:
         unknowns.append(
             "Device-level segmentation (for example mobile versus desktop) is not stored "
             "in the verified checkout evidence, so a device-specific conclusion cannot be made.")
@@ -2773,6 +2833,10 @@ def _follow_ups(intent: str, window: dict, segment: str | None,
             suggestions.append("Which historical products and variants appear in the observed abandoned checkouts?")
         if "checkout_activity_by_date" in metrics:
             suggestions.append("How did observed checkout activity change by day?")
+        if "funnel_device_breakdown" in metrics:
+            suggestions.append("Which landing pages have the lowest add-to-cart or checkout conversion?")
+        if "top_payment_decline_reasons" in metrics:
+            suggestions.append("Which gateway error codes account for failed checkout payments?")
         if "abandoned_checkout_count" in metrics:
             suggestions.append("Show the abandoned checkouts and their exact order relationships.")
         if "device" in unknown_text or "mobile" in unknown_text:
@@ -4581,15 +4645,139 @@ def _own_storefront_domain(organization_id: str, db) -> str | None:
 
 
 STOREFRONT_STEP_LABELS = {
-    "read": "Reading the storefront: pages, products and policies",
-    "look": "Looking at photos and video, finding social profiles",
-    "think": "Reviewing it against ecommerce principles",
+    "read": "Scanning storefront: cart probe, scripts, links, products & policies",
+    "look": "Inspecting product media and public brand presence",
+    "think": "Scoring 5-pillar diagnostics and ecommerce principles",
 }
 
 
 def storefront_reading_enabled() -> bool:
     import os
     return os.getenv("REV_STOREFRONT_READING", "on").strip().lower() not in {"0", "off", "false", "no"}
+
+
+def _previous_storefront_scan_delta(organization_id: str, domain: str | None,
+                                    current_scan: dict | None, db) -> dict | None:
+    """Compute score & check diff against the most recent org-scoped storefront scan."""
+    if not organization_id or not domain or not isinstance(current_scan, dict) or db is None:
+        return None
+    norm_domain = str(domain).strip().lower().removeprefix("www.")
+    rows, error = safe_query(db, """
+        SELECT content, created_at
+        FROM conversation_messages
+        WHERE organization_id = :org_id::uuid
+          AND role = 'assistant'
+          AND content::text LIKE '%%"storefront_review"%%'
+        ORDER BY created_at DESC
+        LIMIT 12
+    """, {"org_id": organization_id})
+    if error or not rows:
+        return None
+    prev_scan = None
+    prev_at = None
+    for row in rows:
+        content = _json(row, "content", {})
+        if not isinstance(content, dict):
+            continue
+        review_block = content.get("storefront_review")
+        if not isinstance(review_block, dict):
+            continue
+        cand = review_block.get("scan_v2")
+        if not isinstance(cand, dict):
+            continue
+        cand_domain = str(((cand.get("store") or {}).get("domain") or "")).strip().lower().removeprefix("www.")
+        if cand_domain == norm_domain and cand.get("scan_id") != current_scan.get("scan_id"):
+            prev_scan = cand
+            prev_at = cand.get("scanned_at") or iso(_get(row, "created_at"))
+            break
+    if not prev_scan or prev_scan.get("score") is None or current_scan.get("score") is None:
+        return None
+    prev_score = int(prev_scan["score"])
+    curr_score = int(current_scan["score"])
+    prev_flagged = {
+        c.get("id"): c.get("title")
+        for c in (prev_scan.get("checks") or [])
+        if isinstance(c, dict) and c.get("status") in ("critical", "warning") and c.get("id")
+    }
+    curr_flagged = {
+        c.get("id"): c.get("title")
+        for c in (current_scan.get("checks") or [])
+        if isinstance(c, dict) and c.get("status") in ("critical", "warning") and c.get("id")
+    }
+    return {
+        "previous_scan_id": prev_scan.get("scan_id"),
+        "previous_score": prev_score,
+        "score_delta": curr_score - prev_score,
+        "previous_scanned_at": prev_at,
+        "resolved_checks": [prev_flagged[k] for k in prev_flagged if k not in curr_flagged][:5],
+        "new_issues": [curr_flagged[k] for k in curr_flagged if k not in prev_flagged][:5],
+    }
+
+
+def _storefront_correlated_telemetry(organization_id: str, db, window: dict) -> dict | None:
+    """Safely cross-reference connected Shopify funnel/finding telemetry for own storefront scans."""
+    if not organization_id or db is None:
+        return None
+    try:
+        funnel_res = run_tool("funnel_observations", organization_id, db, {
+            "start": window.get("start"),
+            "end": window.get("end"),
+            "timezone": window.get("timezone") or "UTC",
+        })
+        findings_res = run_tool("findings", organization_id, db, {"limit": 5})
+    except Exception:
+        return None
+
+    sessions = None
+    atc_rate = None
+    checkout_rate = None
+    conversion_rate = None
+    devices = None
+    for item in (funnel_res.items if funnel_res else []):
+        if item.get("status") != STATUS_AVAILABLE:
+            continue
+        m = item.get("metric")
+        if m == "funnel_sessions":
+            sessions = item.get("value")
+        elif m == "funnel_add_to_cart_rate":
+            atc_rate = item.get("value")
+        elif m == "funnel_checkout_completion_rate":
+            checkout_rate = item.get("value")
+        elif m == "funnel_session_conversion_rate":
+            conversion_rate = item.get("value")
+        elif m == "funnel_device_breakdown":
+            raw_devs = item.get("value")
+            dev_list = raw_devs if isinstance(raw_devs, list) else (raw_devs.get("devices") if isinstance(raw_devs, dict) else [])
+            devices = [
+                {
+                    "device": d.get("segment") or d.get("device"),
+                    "sessions": d.get("sessions"),
+                    "add_to_cart_rate": d.get("add_to_cart_rate"),
+                    "conversion_rate": d.get("session_conversion_rate") if d.get("session_conversion_rate") is not None else d.get("conversion_rate"),
+                }
+                for d in dev_list[:3] if isinstance(d, dict)
+            ]
+
+    open_findings = [
+        {
+            "title": (item.get("value") or {}).get("title"),
+            "severity": (item.get("value") or {}).get("severity"),
+        }
+        for item in (findings_res.items if findings_res else [])
+        if item.get("metric") == "finding_evidence" and isinstance(item.get("value"), dict)
+    ][:3]
+
+    if sessions is None and not open_findings:
+        return None
+    return {
+        "period_label": window.get("label"),
+        "sessions": sessions,
+        "add_to_cart_rate": atc_rate,
+        "checkout_completion_rate": checkout_rate,
+        "session_conversion_rate": conversion_rate,
+        "devices": devices,
+        "open_findings": open_findings,
+    }
 
 
 def _storefront_result(message: str, request: dict, *, organization_id: str, db,
@@ -4637,7 +4825,19 @@ def _storefront_result(message: str, request: dict, *, organization_id: str, db,
 
     steps = _plan_steps(list(STOREFRONT_STEP_LABELS), STOREFRONT_STEP_LABELS)
     result["investigation"]["steps"] = steps
+    result["investigation"]["status"] = "running"
     by_stage = {step["tool"]: step for step in steps}
+    emit({
+        "event": "plan",
+        "data": {
+            "investigation_id": investigation_id,
+            "intent": INTENT_STOREFRONT,
+            "label": "Storefront Audit & Diagnostic",
+            "period": window,
+            "steps": steps,
+            "read_only": True,
+        },
+    })
 
     def progress(stage: str, status: str) -> None:
         step = by_stage.get(stage)
@@ -4666,10 +4866,60 @@ def _storefront_result(message: str, request: dict, *, organization_id: str, db,
         if step["status"] != "completed":
             step["status"] = "completed" if output["stores"][0]["review"] is not None else "skipped"
     payload = review_payload(output)
+    scan_v2 = payload.get("scan_v2")
+    if (kind == "own" or request.get("compare_with_own")) and isinstance(scan_v2, dict):
+        own_host_scanned = ((scan_v2.get("store") or {}).get("domain")) or own_domain
+        delta = _previous_storefront_scan_delta(organization_id, own_host_scanned, scan_v2, db)
+        if delta:
+            scan_v2["score_delta"] = delta
+            sign = "+" if delta["score_delta"] >= 0 else ""
+            text += (
+                f"\n\n### Score Change Since Last Scan\n"
+                f"- Overall storefront score moved from **{delta['previous_score']}/100** to "
+                f"**{scan_v2.get('score')}/100** ({sign}{delta['score_delta']} pts)."
+            )
+            if delta.get("resolved_checks"):
+                text += "\n- Resolved since last scan: " + "; ".join(delta["resolved_checks"][:3]) + "."
+            if delta.get("new_issues"):
+                text += "\n- New issues detected: " + "; ".join(delta["new_issues"][:3]) + "."
+        telemetry = _storefront_correlated_telemetry(organization_id, db, window)
+        if telemetry:
+            payload["correlated_telemetry"] = telemetry
+            tel_lines = ["", f"### Connected Store Telemetry Context ({telemetry.get('period_label') or 'recent period'})"]
+            if telemetry.get("sessions") is not None:
+                conv_pct = f"{float(telemetry['session_conversion_rate']) * 100:.2f}%" if telemetry.get("session_conversion_rate") is not None else "n/a"
+                atc_pct = f"{float(telemetry['add_to_cart_rate']) * 100:.2f}%" if telemetry.get("add_to_cart_rate") is not None else "n/a"
+                chk_pct = f"{float(telemetry['checkout_completion_rate']) * 100:.2f}%" if telemetry.get("checkout_completion_rate") is not None else "n/a"
+                tel_lines.append(
+                    f"- Recorded storefront telemetry: **{telemetry['sessions']}** sessions, "
+                    f"**{atc_pct}** add-to-cart, **{chk_pct}** checkout completion, **{conv_pct}** session conversion."
+                )
+            if telemetry.get("devices"):
+                dev_text = "; ".join(
+                    f"{d.get('device')}: {d.get('sessions')} sessions ({float(d.get('conversion_rate') or 0) * 100:.2f}% conversion)"
+                    for d in telemetry["devices"]
+                )
+                tel_lines.append(f"- Device split: {dev_text}.")
+            if telemetry.get("open_findings"):
+                f_text = "; ".join(f"{f['title']} ({f['severity']})" for f in telemetry["open_findings"] if f.get("title"))
+                if f_text:
+                    tel_lines.append(f"- Open operational findings: {f_text}.")
+            tel_lines.append("- Note: Public storefront checks and historical telemetry are presented together for context; neither establishes causation alone.")
+            text += "\n" + "\n".join(tel_lines)
     result["text"] = text
     result["storefront_review"] = payload
     result["investigation"]["status"] = "complete"
-    result["investigation"]["tools_used"] = ["read_storefront"]
+    result["investigation"]["tools_used"] = ["read_storefront", "storefront_diagnostics_v2"]
+    if kind == "own":
+        result["investigation"]["follow_ups"] = [
+            "Check my conversion rate and checkout completion over the last 30 days",
+            "Review open findings prioritized by commercial urgency",
+        ]
+    else:
+        result["investigation"]["follow_ups"] = [
+            "Run the diagnostic on my own storefront to compare",
+            "Check how my checkout rate compares over the last 30 days",
+        ]
     result["data_sources"] = [{"source": "public_storefront", "url": store["url"], "status": store["status"]}
                               for store in payload["stores"] if store.get("url")]
     result["meta"]["narrative_model"] = payload.get("model_status") == "ok"
@@ -5309,9 +5559,13 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
         # typed, allowlisted filters when the server has not already resolved
         # that field from the merchant's explicit request/context.
         params: dict[str, Any] = {"start": window["start"], "end": window["end"]}
-        if tool in ("revenue_observations", "order_observations", "customer_observations", "cart_observations", "checkout_observations"):
+        if tool in ("revenue_observations", "order_observations", "customer_observations",
+                    "cart_observations", "checkout_observations",
+                    "funnel_observations", "commercial_leak_observations"):
             params["compare"] = bool(window.get("compared_to"))
-        if tool in ("revenue_observations", "order_observations", "customer_observations", "cart_observations", "checkout_observations"):
+        if tool in ("revenue_observations", "order_observations", "customer_observations",
+                    "cart_observations", "checkout_observations",
+                    "funnel_observations", "commercial_leak_observations"):
             params["timezone"] = window.get("timezone") or "UTC"
             compared = window.get("compared_to")
             if compared:
@@ -5432,8 +5686,9 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
         if permit_web and merchant_hosts:
             agent_objective["merchant_storefront"] = {
                 "urls": [f"https://{host}/" for host in merchant_hosts],
-                "note": ("Public storefront you may open with browse_page to see what shoppers see "
-                         "(e.g. /products/<handle>.js for live prices and availability)."),
+                "note": ("Your merchant's live public storefront. Use scan_storefront(target='own') to run the "
+                         "5-pillar diagnostic (anonymous cart AJAX probe, script bloat, 404 crawl, hero LCP, "
+                         "PDP UX, /llms.txt & JSON-LD + remediation artifacts), or browse_page for a specific URL."),
             }
         agent_run = run_agent(
             objective=agent_objective, exposed_tools=exposed,
@@ -5630,6 +5885,15 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
             "items": list((comparison or {}).get("items") or checkout_comparison.get("items") or []),
             "changes": [*(comparison or {}).get("changes", []), *checkout_comparison.get("changes", [])],
         }
+    for extra_tool in ("funnel_observations", "commercial_leak_observations"):
+        extra_res = tool_results_by_name.get(extra_tool)
+        if extra_res is not None and getattr(extra_res, "comparison", None):
+            extra_comp = extra_res.comparison
+            comparison = {
+                "period": (comparison or {}).get("period") or extra_comp.get("period"),
+                "items": [*list((comparison or {}).get("items") or []), *list(extra_comp.get("items") or [])],
+                "changes": [*(comparison or {}).get("changes", []), *extra_comp.get("changes", [])],
+            }
 
     year_over_year_facts = []
     if year_over_year and year_over_year.get("changes"):
@@ -5997,6 +6261,21 @@ def _run_investigation_core(organization_id: str, user_id: str, message: str, *,
             "tool_statuses": {name: value.status for name, value in tool_results_by_name.items()},
         },
     })
+    agent_scans = (agent_run or {}).get("storefront_scans") or []
+    if agent_scans and "storefront_review" not in result:
+        primary_scan = agent_scans[0]
+        if isinstance(primary_scan, dict):
+            scan_domain = (primary_scan.get("store") or {}).get("domain")
+            delta = _previous_storefront_scan_delta(organization_id, scan_domain, primary_scan, db)
+            if delta:
+                primary_scan = {**primary_scan, "score_delta": delta}
+        if len(agent_scans) > 1:
+            primary_scan = {**primary_scan, "compare_report": agent_scans[1]}
+        result["storefront_review"] = {
+            "kind": "agent_scan",
+            "stores": [],
+            "scan_v2": primary_scan,
+        }
     result["investigation"].update({
         "status": overall,
         "steps": plan,
