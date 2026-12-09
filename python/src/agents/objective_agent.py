@@ -41,6 +41,8 @@ _ARGUMENTS: dict[str, dict[str, dict[str, Any]]] = {
     "customer_observations": {"compare": {"type": "boolean"}},
     "product_observations": {"compare": {"type": "boolean"}},
     "inventory_observations": {}, "traffic_observations": {},
+    "funnel_observations": {"compare": {"type": "boolean"}},
+    "commercial_leak_observations": {"compare": {"type": "boolean"}},
     "refund_observations": {}, "integration_health": {},
     "data_coverage": {}, "store_health": {},
     "findings": {"latest": {"type": "boolean"},

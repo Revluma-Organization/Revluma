@@ -291,8 +291,49 @@ export interface StorefrontCheckItem {
   title: string;
   detail?: string | null;
   evidence_items?: string[];
-  proof_receipt?: string | null;
+  proof_receipt?: string | Record<string, unknown> | null;
   fix_hint?: string | null;
+}
+
+export interface StorefrontRemediationItem {
+  rank?: number | null;
+  check_id?: string | null;
+  priority?: "high" | "medium" | string | null;
+  pillar?: string | null;
+  title?: string | null;
+  surface?: string | null;
+  fix?: string | null;
+  artifact_key?: string | null;
+}
+
+export interface StorefrontRemediationPlan {
+  summary?: string | null;
+  items?: StorefrontRemediationItem[];
+  artifacts?: Record<string, string>;
+}
+
+export interface StorefrontScoreDelta {
+  previous_scan_id?: string | null;
+  previous_score?: number | null;
+  score_delta?: number | null;
+  previous_scanned_at?: string | null;
+  resolved_checks?: string[];
+  new_issues?: string[];
+}
+
+export interface StorefrontCorrelatedTelemetry {
+  period_label?: string | null;
+  sessions?: number | null;
+  add_to_cart_rate?: number | null;
+  checkout_completion_rate?: number | null;
+  session_conversion_rate?: number | null;
+  devices?: Array<{
+    device?: string | null;
+    sessions?: number | null;
+    add_to_cart_rate?: number | null;
+    conversion_rate?: number | null;
+  }>;
+  open_findings?: Array<{ title?: string | null; severity?: string | null }>;
 }
 
 export interface StorefrontScanV2 {
@@ -335,10 +376,13 @@ export interface StorefrontScanV2 {
       external_hosts?: number;
       head_blocking_count?: number;
       async_load_count?: number;
+      async_load_urls?: number;
       dead_hosts?: number;
+      dead_script_endpoints?: number;
     } | null;
     crawler?: {
       checked_count?: number;
+      urls_sampled?: number;
       broken_count?: number;
     } | null;
     pdp_audit?: {
@@ -353,6 +397,8 @@ export interface StorefrontScanV2 {
     } | null;
   } | null;
   checks: StorefrontCheckItem[];
+  remediation_plan?: StorefrontRemediationPlan | null;
+  score_delta?: StorefrontScoreDelta | null;
   compare_report?: StorefrontScanV2 | null;
 }
 
@@ -373,6 +419,7 @@ export interface RevStorefrontReview {
   status?: string | null;
   stores?: RevStorefrontStoreSummary[];
   scan_v2?: StorefrontScanV2 | null;
+  correlated_telemetry?: StorefrontCorrelatedTelemetry | null;
   model_status?: string | null;
   duration_ms?: number | null;
 }

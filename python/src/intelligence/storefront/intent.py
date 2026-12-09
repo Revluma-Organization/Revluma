@@ -85,7 +85,8 @@ def detect_storefront_request(message: str) -> dict | None:
     competitor = bool(_COMPETITOR.search(text))
     own_site = bool(_OWN_SITE.search(text))
     own_store = bool(_OWN_STORE.search(text))
-    data_subject = bool(_DATA_SUBJECT.search(text))
+    data_text = re.sub(r"\bcart\s*(?:ajax|probe)s?\b", " ", text, flags=re.I)
+    data_subject = bool(_DATA_SUBJECT.search(data_text))
     scan_specific = bool(_SCAN_SPECIFIC.search(text))
     words = len(text.split())
     if urls:
@@ -102,7 +103,10 @@ def detect_storefront_request(message: str) -> dict | None:
     if competitor and re.search(r"\b(?:competitors?|rivals?)\b(?:['’]s)?\s*(?:store|site|website|shop)?", text, re.I) \
             and _REVIEW_VERB.search(text) and not data_subject:
         return {"kind": "competitor", "urls": [], "compare_with_own": False, "needs_link": True}
-    if data_subject and not (scan_specific and (own_site or own_store)):
+    # Hybrid own-store question combining store metrics ("conversion drop", "revenue",
+    # "checkout abandonment") AND storefront diagnostics stays on the full
+    # evidence + agent investigation path, which can combine both toolsets.
+    if data_subject:
         return None
     if scan_specific and (own_site or own_store or re.search(r"\bstorefront\b", text, re.I)):
         return {"kind": "own", "urls": [], "compare_with_own": False, "needs_link": False}

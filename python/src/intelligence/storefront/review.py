@@ -392,6 +392,24 @@ def _diagnostic_lines(scan_v2: dict | None) -> list[str]:
             f"- **Cart AJAX Verified:** `POST /cart/add.js` ({cart_probe.get('add_status')}), "
             f"`GET /cart.js` count {cart_probe.get('cart_item_count')}, `/checkout` status {cart_probe.get('checkout_handoff_status') or 'checked'}."
         )
+    remediation = scan_v2.get("remediation_plan") or {}
+    rem_items = [item for item in (remediation.get("items") or []) if isinstance(item, dict)]
+    if rem_items:
+        lines.extend(["", "**Priority remediation plan:**"])
+        for item in rem_items[:3]:
+            surface = f" _({item['surface']})_" if item.get("surface") else ""
+            lines.append(f"- **{item.get('title')}**{surface}: {item.get('fix')}")
+        artifacts = remediation.get("artifacts") or {}
+        if artifacts:
+            labels = {
+                "llms_txt_draft": "custom `/llms.txt`",
+                "redirects_csv": "Shopify 301 Redirects CSV",
+                "product_json_ld_snippet": "Liquid Product JSON-LD snippet",
+                "theme_cleanup_patch": "theme script & LCP checklist",
+            }
+            names = [labels.get(k, k) for k in artifacts if k in labels]
+            if names:
+                lines.append(f"- Ready-to-copy artifacts attached in the scan card: {', '.join(names)}.")
     lines.append("")
     return lines
 

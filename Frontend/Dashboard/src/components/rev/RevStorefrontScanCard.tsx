@@ -39,6 +39,30 @@ function pillarColor(score: number): string {
   return "#B42318";
 }
 
+const ARTIFACT_LABELS: Record<string, string> = {
+  llms_txt_draft: "Custom /llms.txt draft",
+  redirects_csv: "Shopify 301 Redirects CSV",
+  product_json_ld_snippet: "Liquid Product JSON-LD",
+  theme_cleanup_patch: "Theme Script & LCP Checklist",
+};
+
+function formatProofReceipt(receipt: string | Record<string, unknown> | null | undefined): string | null {
+  if (!receipt) return null;
+  if (typeof receipt === "string") return receipt;
+  if (typeof receipt === "object") {
+    try {
+      return Object.entries(receipt)
+        .filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && v.length === 0))
+        .slice(0, 4)
+        .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+        .join(" · ");
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function safeHttpsUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -53,7 +77,8 @@ function CheckRow({
   const [expanded, setExpanded] = useState(check.status === "critical");
   const badge = CHECK_STATUS_STYLE[check.status] ?? CHECK_STATUS_STYLE.warning;
   const evidence = Array.isArray(check.evidence_items) ? check.evidence_items.slice(0, 6) : [];
-  const hasDetails = Boolean(check.detail || check.fix_hint || evidence.length > 0 || check.proof_receipt);
+  const receiptText = formatProofReceipt(check.proof_receipt);
+  const hasDetails = Boolean(check.detail || check.fix_hint || evidence.length > 0 || receiptText);
 
   return (
     <div
@@ -138,9 +163,9 @@ function CheckRow({
               ))}
             </div>
           )}
-          {check.proof_receipt && (
+          {receiptText && (
             <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-              <strong style={{ color: strong }}>Proof:</strong> {check.proof_receipt}
+              <strong style={{ color: strong }}>Proof:</strong> {receiptText}
             </p>
           )}
           {check.fix_hint && (
@@ -158,7 +183,9 @@ export function RevStorefrontScanCard({
   storefrontReview, dark = false, compact = false, onFollowUp,
 }: Props) {
   const [showPassed, setShowPassed] = useState(false);
+  const [showRemediation, setShowRemediation] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedArtifactKey, setCopiedArtifactKey] = useState<string | null>(null);
 
   const scan = storefrontReview?.scan_v2;
   if (!scan || typeof scan !== "object") return null;
@@ -170,6 +197,15 @@ export function RevStorefrontScanCard({
 
   const band = BAND_META[scan.score_band] ?? BAND_META.needs_attention;
   const compare = scan.compare_report && typeof scan.compare_report === "object" ? scan.compare_report : null;
+  const scoreDelta = scan.score_delta && typeof scan.score_delta === "object" ? scan.score_delta : null;
+  const telemetry = storefrontReview?.correlated_telemetry && typeof storefrontReview.correlated_telemetry === "object"
+    ? storefrontReview.correlated_telemetry
+    : null;
+  const remediation = scan.remediation_plan && typeof scan.remediation_plan === "object" ? scan.remediation_plan : null;
+  const remediationItems = Array.isArray(remediation?.items) ? remediation.items : [];
+  const remediationArtifacts = remediation?.artifacts && typeof remediation.artifacts === "object"
+    ? Object.entries(remediation.artifacts).filter(([, value]) => typeof value === "string" && value.length > 0)
+    : [];
   const checks = Array.isArray(scan.checks) ? scan.checks : [];
   const flaggedChecks = checks.filter((c) => c.status === "critical" || c.status === "warning");
   const passedChecks = checks.filter((c) => c.status === "pass" || c.status === "skipped");
@@ -181,6 +217,21 @@ export function RevStorefrontScanCard({
   const pdpAudit = diag.pdp_audit;
   const aiRead = diag.ai_readability;
   const shareUrl = scan.persisted ? safeHttpsUrl(scan.share_url) : null;
+
+  const asyncLoadCount = ghostScripts?.async_load_count ?? ghostScripts?.async_load_urls ?? 0;
+  const deadHostCount = ghostScripts?.dead_hosts ?? ghostScripts?.dead_script_endpoints ?? 0;
+  const checkedRoutesCount = crawler?.checked_count ?? crawler?.urls_sampled ?? 0;
+
+  const handleCopyArtifact = async (key: string, text: string) => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedArtifactKey(key);
+      setTimeout(() => setCopiedArtifactKey((curr) => (curr === key ? null : curr)), 2000);
+    } catch {
+      // Clipboard blocked in non-HTTPS contexts
+    }
+  };
 
   const handleCopyShare = async () => {
     if (!shareUrl || typeof navigator === "undefined" || !navigator.clipboard?.writeText) return;
@@ -259,6 +310,21 @@ export function RevStorefrontScanCard({
                   }}
                 >
                   vs {compare.store?.domain}: {compare.score}/100 ({scan.score - compare.score >= 0 ? "+" : ""}{scan.score - compare.score})
+                </span>
+              )}
+              {scoreDelta && typeof scoreDelta.score_delta === "number" && (
+                <span
+                  style={{
+                    fontSize: "0.64rem",
+                    fontWeight: 700,
+                    color: scoreDelta.score_delta >= 0 ? "#067647" : "#B42318",
+                    background: scoreDelta.score_delta >= 0 ? "#ECFDF3" : "#FEF3F2",
+                    padding: "2px 8px",
+                    borderRadius: 999,
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {scoreDelta.score_delta >= 0 ? `+${scoreDelta.score_delta}` : scoreDelta.score_delta} vs last scan
                 </span>
               )}
             </div>
@@ -371,8 +437,8 @@ export function RevStorefrontScanCard({
               border: `1px solid ${border}`,
             }}
           >
-            <Zap size={12} color={(ghostScripts.dead_hosts ?? 0) > 0 ? "#B42318" : muted} aria-hidden="true" />
-            Scripts: <strong>{ghostScripts.async_load_count ?? 0}</strong> legacy · <strong>{ghostScripts.external_hosts ?? 0}</strong> app hosts
+            <Zap size={12} color={deadHostCount > 0 ? "#B42318" : muted} aria-hidden="true" />
+            Scripts: <strong>{asyncLoadCount}</strong> legacy · <strong>{ghostScripts.external_hosts ?? 0}</strong> app hosts
           </span>
         )}
         {crawler && (
@@ -386,7 +452,7 @@ export function RevStorefrontScanCard({
             }}
           >
             <Globe size={12} color={(crawler.broken_count ?? 0) > 0 ? "#B42318" : "#067647"} aria-hidden="true" />
-            Routes checked: <strong>{crawler.checked_count ?? 0}</strong> ({crawler.broken_count ?? 0} broken)
+            Routes checked: <strong>{checkedRoutesCount}</strong> ({crawler.broken_count ?? 0} broken)
           </span>
         )}
         {aiRead && (
@@ -405,6 +471,167 @@ export function RevStorefrontScanCard({
           </span>
         )}
       </div>
+
+      {/* Connected Store Telemetry Context (when authenticated workspace telemetry exists) */}
+      {telemetry && (
+        <div
+          aria-label="Connected store telemetry context"
+          style={{
+            border: `1px solid ${border}`,
+            borderRadius: 10,
+            padding: "9px 12px",
+            background: dark ? "rgba(31,6,172,0.09)" : "#FFFFFF",
+            display: "flex",
+            flexDirection: "column",
+            gap: 4,
+          }}
+        >
+          <span style={{ fontSize: "0.66rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            Connected store telemetry ({telemetry.period_label || "recent period"})
+          </span>
+          <p style={{ margin: 0, fontSize: "0.74rem", color: strong, lineHeight: 1.45, fontVariantNumeric: "tabular-nums" }}>
+            {typeof telemetry.sessions === "number" ? `${telemetry.sessions.toLocaleString()} sessions` : "Telemetry active"}
+            {typeof telemetry.add_to_cart_rate === "number" ? ` · ${(telemetry.add_to_cart_rate * 100).toFixed(2)}% add-to-cart` : ""}
+            {typeof telemetry.checkout_completion_rate === "number" ? ` · ${(telemetry.checkout_completion_rate * 100).toFixed(2)}% checkout completion` : ""}
+            {typeof telemetry.session_conversion_rate === "number" ? ` · ${(telemetry.session_conversion_rate * 100).toFixed(2)}% session conversion` : ""}
+          </p>
+          {Array.isArray(telemetry.devices) && telemetry.devices.length > 0 && (
+            <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
+              Devices:{" "}
+              {telemetry.devices
+                .map((d) => `${d.device || "unknown"} ${typeof d.conversion_rate === "number" ? `${(d.conversion_rate * 100).toFixed(2)}%` : ""}`)
+                .join(" · ")}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Priority Remediation Plan & Copy-Ready Fix Artifacts */}
+      {(remediationItems.length > 0 || remediationArtifacts.length > 0) && (
+        <div
+          style={{
+            border: `1px solid ${border}`,
+            borderRadius: 10,
+            background: dark ? "rgba(255,255,255,0.02)" : "#FFFFFF",
+            overflow: "hidden",
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setShowRemediation((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+            style={{ cursor: "pointer", background: "transparent", border: "none" }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Sparkles size={13} color={dark ? "#b4a8ff" : "#1F06AC"} aria-hidden="true" />
+              <span style={{ fontSize: "0.74rem", fontWeight: 700, color: strong }}>
+                Priority remediation blueprint
+              </span>
+              {remediationArtifacts.length > 0 && (
+                <span
+                  style={{
+                    fontSize: "0.62rem",
+                    fontWeight: 700,
+                    color: dark ? "#b4a8ff" : "#1F06AC",
+                    background: dark ? "rgba(31,6,172,0.18)" : "rgba(31,6,172,0.08)",
+                    padding: "2px 6px",
+                    borderRadius: 999,
+                  }}
+                >
+                  {remediationArtifacts.length} copy-ready {remediationArtifacts.length === 1 ? "fix" : "fixes"}
+                </span>
+              )}
+            </div>
+            {showRemediation
+              ? <ChevronDown size={14} color={muted} aria-hidden="true" />
+              : <ChevronRight size={14} color={muted} aria-hidden="true" />}
+          </button>
+
+          {showRemediation && (
+            <div
+              style={{
+                borderTop: `1px solid ${border}`,
+                padding: "10px 12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+              }}
+            >
+              {remediationItems.map((item, idx) => (
+                <div key={`${item.check_id || idx}`} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      style={{
+                        fontSize: "0.6rem",
+                        fontWeight: 700,
+                        color: item.priority === "high" ? "#B42318" : "#B54708",
+                        background: item.priority === "high" ? "#FEF3F2" : "#FFFAEB",
+                        padding: "1px 6px",
+                        borderRadius: 999,
+                        textTransform: "uppercase",
+                      }}
+                    >
+                      #{item.rank ?? idx + 1} {item.priority || "action"}
+                    </span>
+                    {item.surface && (
+                      <span style={{ fontSize: "0.66rem", fontWeight: 600, color: muted }}>{item.surface}</span>
+                    )}
+                  </div>
+                  <p style={{ margin: 0, fontSize: "0.74rem", fontWeight: 600, color: strong }}>{item.title}</p>
+                  {item.fix && <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>{item.fix}</p>}
+                </div>
+              ))}
+
+              {remediationArtifacts.map(([key, content]) => (
+                <div
+                  key={key}
+                  style={{
+                    border: `1px solid ${border}`,
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    background: dark ? "rgba(0,0,0,0.22)" : "#F9FAFB",
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-1.5" style={{ borderBottom: `1px solid ${border}` }}>
+                    <span style={{ fontSize: "0.68rem", fontWeight: 700, color: strong }}>
+                      {ARTIFACT_LABELS[key] || key}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyArtifact(key, content)}
+                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium"
+                      style={{
+                        border: `1px solid ${border}`,
+                        background: dark ? "rgba(255,255,255,0.05)" : "#FFFFFF",
+                        color: strong,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {copiedArtifactKey === key ? <Check size={11} color="#067647" aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+                      {copiedArtifactKey === key ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <pre
+                    style={{
+                      margin: 0,
+                      padding: "8px 10px",
+                      fontSize: "0.66rem",
+                      lineHeight: 1.45,
+                      color: strong,
+                      overflowX: "auto",
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      maxHeight: 180,
+                    }}
+                  >
+                    {content}
+                  </pre>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Flagged Check Rows */}
       {flaggedChecks.length > 0 && (

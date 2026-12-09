@@ -130,6 +130,40 @@ describe("RevStorefrontScanCard", () => {
     expect(onFollowUp).toHaveBeenCalledWith(expect.stringMatching(/checkout completion/i));
   });
 
+  it("renders score delta, connected store telemetry, and expandable remediation artifacts", () => {
+    render(
+      <RevStorefrontScanCard
+        storefrontReview={{
+          ...storefrontPayload.storefront_review,
+          correlated_telemetry: {
+            period_label: "Last 30 days",
+            sessions: 4200,
+            add_to_cart_rate: 0.095,
+            checkout_completion_rate: 0.48,
+            session_conversion_rate: 0.025,
+            devices: [{ device: "mobile", sessions: 3000, conversion_rate: 0.019 }],
+          },
+          scan_v2: {
+            ...scanV2,
+            score_delta: { previous_score: 68, score_delta: 6 },
+            remediation_plan: {
+              summary: "2 items prioritized",
+              items: [{ rank: 1, check_id: "broken_internal_links", priority: "high", title: "Fix broken 404 route", surface: "URL Redirects", fix: "Add 301 redirect." }],
+              artifacts: { redirects_csv: "Redirect from,Redirect to\n/collections/dead-drop,/collections/all" },
+            },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText("+6 vs last scan")).toBeTruthy();
+    expect(screen.getByText(/4,200 sessions/i)).toBeTruthy();
+    expect(screen.getByText(/Devices: mobile 1\.90%/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Priority remediation blueprint/i }));
+    expect(screen.getByText("Fix broken 404 route")).toBeTruthy();
+    expect(screen.getByText(/Redirect from,Redirect to/)).toBeTruthy();
+  });
+
   it("drops unsafe non-https share links", () => {
     render(
       <RevStorefrontScanCard

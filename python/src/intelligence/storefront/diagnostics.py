@@ -472,6 +472,10 @@ def analyze_structured_and_ai(*, home_html: str, pdp_audits: list[dict[str, Any]
     }
 
 
+def _extract_currency_from_snapshot(snapshot: StorefrontSnapshot) -> str | None:
+    return (snapshot.meta or {}).get("currency")
+
+
 def pick_cart_probe_candidate(products: list[dict[str, Any]]) -> dict[str, Any] | None:
     candidates: list[dict[str, Any]] = []
     for prod in products or []:
@@ -653,6 +657,202 @@ def extract_xml_locs(xml_text: str, limit: int = 12) -> list[str]:
     return [m.group(1).strip() for m in re.finditer(r"<loc>\s*([^<\s]+)\s*</loc>", str(xml_text or ""), re.I)][:limit]
 
 
+def detect_duplicate_ad_pixels(html: str) -> list[dict[str, Any]]:
+    """Detect multiple distinct tracking pixel IDs firing on the same page."""
+    source = str(html or "")
+    findings: list[dict[str, Any]] = []
+
+    meta_ids = list(dict.fromkeys(
+        m.group(1) for m in re.finditer(r"fbq\(\s*['\"]init['\"]\s*,\s*['\"](\d{8,20})['\"]", source, re.I)
+    ))
+    if len(meta_ids) >= 2:
+        findings.append({"vendor": "Meta Pixel", "ids": meta_ids[:4], "count": len(meta_ids)})
+
+    ga_ids = list(dict.fromkeys(
+        m.group(1).upper() for m in re.finditer(r"gtag\(\s*['\"]config['\"]\s*,\s*['\"](G-[A-Z0-9]{6,14})['\"]", source, re.I)
+    ))
+    if len(ga_ids) >= 2:
+        findings.append({"vendor": "Google Analytics 4", "ids": ga_ids[:4], "count": len(ga_ids)})
+
+    tt_ids = list(dict.fromkeys(
+        m.group(1).upper() for m in re.finditer(r"ttq\.load\(\s*['\"]([A-Z0-9]{8,24})['\"]", source, re.I)
+    ))
+    if len(tt_ids) >= 2:
+        findings.append({"vendor": "TikTok Pixel", "ids": tt_ids[:4], "count": len(tt_ids)})
+
+    return findings
+
+
+def _safe_host_list(scripts: list[dict[str, Any]]) -> list[str]:
+    return [str(s.get("sample_url") or s.get("host") or "")[:180] for s in scripts if s.get("sample_url") or s.get("host")]
+
+
+def build_remediation_plan(
+    *,
+    origin: str,
+    title: str,
+    currency: str | None,
+    products: list[dict[str, Any]],
+    checks: list[dict[str, Any]],
+    dead_scripts: list[dict[str, Any]],
+    async_urls: list[str],
+    broken_links: list[dict[str, Any]],
+    head_media: dict[str, Any],
+    ai_audit: dict[str, Any],
+    refund_ok: bool,
+    shipping_ok: bool,
+    privacy_ok: bool,
+) -> dict[str, Any]:
+    """Build store-verified, copy-ready remediation steps and Shopify artifacts."""
+    flagged = [c for c in checks if c.get("status") in ("critical", "warning")]
+    items: list[dict[str, Any]] = []
+    artifacts: dict[str, str] = {}
+
+    owner_map = {
+        "cart_ajax_probe": "Shopify Theme / Cart Drawer & Inventory",
+        "pdp_buy_box": "Shopify Theme -> Product Template (sections/main-product.liquid)",
+        "pdp_conversion_ux": "Shopify Theme & Payments -> Shop Pay / Express Wallets",
+        "ghost_app_scripts": "Shopify Theme -> layout/theme.liquid & ScriptTags",
+        "third_party_script_load": "Shopify Theme -> layout/theme.liquid & App Embeds",
+        "mobile_viewport": "Shopify Theme -> layout/theme.liquid (<head>)",
+        "hero_lcp_lazy_load": "Shopify Theme -> Hero Banner Section Liquid",
+        "cls_render_hygiene": "Shopify Theme -> Asset & Media Attributes",
+        "ttfb_speed": "Shopify Theme -> Liquid Sections Optimization",
+        "broken_internal_links": "Shopify Admin -> Content -> Menus & URL Redirects",
+        "duplicate_ad_pixels": "Shopify Admin -> Customer Events & Sales Channels",
+        "zero_price_variants": "Shopify Admin -> Products -> Variant Pricing",
+        "thin_descriptions": "Shopify Admin -> Products -> Descriptions",
+        "sold_out_catalog": "Shopify Admin -> Collections Sort Order",
+        "broken_compare_at_price": "Shopify Admin -> Products -> Compare-at Price",
+        "missing_images": "Shopify Admin -> Products -> Media",
+        "stale_promo_banner": "Shopify Theme -> Announcement Bar Section",
+        "missing_policies": "Shopify Admin -> Settings -> Policies",
+        "ai_readability": "Shopify Theme & Custom /llms.txt + Product JSON-LD",
+        "structured_social_metadata": "Shopify Theme -> snippets/meta-tags.liquid",
+    }
+
+    for idx, chk in enumerate(flagged[:6], start=1):
+        cid = str(chk.get("id") or f"check_{idx}")
+        artifact_key = None
+        if cid == "broken_internal_links" and broken_links:
+            artifact_key = "redirects_csv"
+        elif cid == "ai_readability":
+            if not ai_audit.get("llms_txt_customized"):
+                artifact_key = "llms_txt_draft"
+            elif not ai_audit.get("has_valid_product_schema") or ai_audit.get("has_price_mismatch_schema"):
+                artifact_key = "product_json_ld_snippet"
+        elif cid in ("ghost_app_scripts", "third_party_script_load", "hero_lcp_lazy_load", "cls_render_hygiene"):
+            artifact_key = "theme_cleanup_patch"
+
+        items.append({
+            "rank": idx,
+            "check_id": cid,
+            "priority": "high" if chk.get("status") == "critical" else "medium",
+            "pillar": chk.get("pillar"),
+            "title": chk.get("title"),
+            "surface": owner_map.get(cid, "Shopify Admin / Online Store Theme"),
+            "fix": chk.get("fix_hint") or chk.get("detail"),
+            "artifact_key": artifact_key,
+        })
+
+    if broken_links:
+        csv_lines = ["Redirect from,Redirect to"]
+        for b in broken_links[:25]:
+            p = str(b.get("path") or "").strip()
+            if p.startswith("/"):
+                csv_lines.append(f"{p},/collections/all")
+        if len(csv_lines) > 1:
+            artifacts["redirects_csv"] = "\n".join(csv_lines)
+
+    if not ai_audit.get("llms_txt_customized"):
+        clean_title = clean_text(title, 80) or origin.removeprefix("https://")
+        llms_lines = [
+            f"# {clean_title}",
+            "",
+            f"> Storefront catalog and shopping policies at {origin}",
+            "",
+            "## Key Storefront Pages",
+            f"- Storefront Home: {origin}/",
+            f"- All Products: {origin}/collections/all",
+        ]
+        if refund_ok:
+            llms_lines.append(f"- Returns & Refunds: {origin}/policies/refund-policy")
+        if shipping_ok:
+            llms_lines.append(f"- Shipping Information: {origin}/policies/shipping-policy")
+        if privacy_ok:
+            llms_lines.append(f"- Privacy Policy: {origin}/policies/privacy-policy")
+
+        in_stock = [
+            p for p in products
+            if isinstance(p, dict) and p.get("handle")
+            and any(v.get("available") is True for v in (p.get("variants") or []) if isinstance(v, dict))
+        ][:8]
+        if in_stock:
+            llms_lines.extend(["", "## Featured Available Products"])
+            cur = f"{currency} " if currency else ""
+            for p in in_stock:
+                avail_prices = [float(v["price"]) for v in (p.get("variants") or []) if v.get("available") is True and _num(v.get("price")) > 0]
+                price_note = f" ({cur}{min(avail_prices):.2f})" if avail_prices else ""
+                llms_lines.append(f"- [{clean_text(p.get('title') or p.get('handle'), 70)}]({origin}/products/{p['handle']}){price_note}")
+        artifacts["llms_txt_draft"] = "\n".join(llms_lines)
+
+    if not ai_audit.get("has_valid_product_schema") or ai_audit.get("has_price_mismatch_schema") or ai_audit.get("has_invalid_json_ld"):
+        artifacts["product_json_ld_snippet"] = (
+            '<script type="application/ld+json">\n'
+            '{\n'
+            '  "@context": "https://schema.org/",\n'
+            '  "@type": "Product",\n'
+            '  "name": {{ product.title | json }},\n'
+            '  "image": {{ product.featured_image | image_url: width: 1200 | prepend: "https:" | json }},\n'
+            '  "description": {{ product.description | strip_html | truncate: 300 | json }},\n'
+            '  "sku": {{ product.selected_or_first_available_variant.sku | json }},\n'
+            '  "offers": {\n'
+            '    "@type": "Offer",\n'
+            '    "url": {{ shop.url | append: product.selected_or_first_available_variant.url | json }},\n'
+            '    "priceCurrency": {{ cart.currency.iso_code | json }},\n'
+            '    "price": {{ product.selected_or_first_available_variant.price | money_without_currency | json }},\n'
+            '    "availability": "https://schema.org/{% if product.selected_or_first_available_variant.available %}InStock{% else %}OutOfStock{% endif %}"\n'
+            '  }\n'
+            '}\n'
+            '</script>'
+        )
+
+    patch_notes: list[str] = []
+    if dead_scripts:
+        patch_notes.append("Remove dead third-party script snippets in layout/theme.liquid:")
+        for d in dead_scripts[:6]:
+            patch_notes.append(f"  - {d.get('vendor') or d.get('host')} ({d.get('sample_url') or d.get('host')}) -> HTTP {d.get('status')}")
+    if head_media.get("head_blocking_scripts"):
+        patch_notes.append("Add defer to synchronous <head> scripts where safe:")
+        for hs in head_media["head_blocking_scripts"][:5]:
+            patch_notes.append(f"  - <script src=\"{hs.get('src')}\" defer></script>")
+    if head_media.get("hero_lazy_loaded") or head_media.get("hero_missing_fetchpriority"):
+        patch_notes.append(
+            "Above-the-fold hero <img> optimization: replace loading=\"lazy\" with loading=\"eager\" fetchpriority=\"high\"."
+        )
+    if head_media.get("images_missing_dimensions", 0) >= 4:
+        patch_notes.append(
+            f"Add explicit width and height attributes on {head_media['images_missing_dimensions']} homepage <img> tags to prevent layout shift (CLS)."
+        )
+    if head_media.get("missing_fonts_preconnect"):
+        patch_notes.append(
+            'Add preconnect before Google Fonts: <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+        )
+    if async_urls and len(async_urls) >= 3:
+        patch_notes.append(
+            f"Audit {len(async_urls)} legacy window.asyncLoad ScriptTag URLs in Shopify Admin -> Apps & Settings (Theme App Embeds replacement)."
+        )
+    if patch_notes:
+        artifacts["theme_cleanup_patch"] = "\n".join(patch_notes)
+
+    summary = (
+        f"{len(flagged)} actionable diagnostic item{'s' if len(flagged) != 1 else ''} prioritized; "
+        f"{len(artifacts)} copy-ready Shopify fix artifact{'s' if len(artifacts) != 1 else ''} generated."
+        if flagged else "No critical or warning technical issues detected on the public storefront."
+    )
+    return {"summary": summary, "items": items, "artifacts": artifacts}
+
+
 def detect_announcement_stale_year(home_html: str, current_year: int | None = None) -> list[str]:
     year = current_year or _dt.datetime.now(tz=_dt.timezone.utc).year
     region = str(home_html or "")[:32000]
@@ -753,6 +953,7 @@ def run_storefront_diagnostics(
     script_info = extract_script_records(home_html, own_host)
     async_urls = script_info["async_load_urls"]
     classified_scripts = script_info["scripts"]
+    duplicate_pixels = detect_duplicate_ad_pixels(home_html)
     head_media = analyze_head_and_media(home_html, own_host, ttfb_ms=snapshot.homepage.ttfb_ms)
 
     # Probe delta routes: /llms.txt, /robots.txt, /sitemap.xml, privacy policy, plus secondary PDP if available
@@ -1102,6 +1303,39 @@ def run_storefront_diagnostics(
         })
 
     ttfb_ms = head_media["ttfb_ms"]
+    if (
+        head_media["images_missing_dimensions"] >= 4
+        or head_media["missing_fonts_preconnect"]
+        or head_media["head_stylesheets"] >= 6
+        or head_media["html_kb"] >= 350
+    ):
+        cls_evidence = [
+            f"{head_media['images_missing_dimensions']} homepage <img> missing width/height"
+            if head_media["images_missing_dimensions"] >= 4 else None,
+            "fonts.googleapis.com without fonts.gstatic.com preconnect"
+            if head_media["missing_fonts_preconnect"] else None,
+            f"{head_media['head_stylesheets']} <head> stylesheets"
+            if head_media["head_stylesheets"] >= 6 else None,
+            f"HTML document size {head_media['html_kb']} KB"
+            if head_media["html_kb"] >= 350 else None,
+        ]
+        checks.append({
+            "id": "cls_render_hygiene",
+            "pillar": "speed_scripts",
+            "category": "Mobile Layout & Render Weight",
+            "status": "warning",
+            "title": "Mobile layout shift (CLS) or render-weight risks detected in homepage markup",
+            "detail": "Images without explicit width/height attributes, excessive stylesheets, missing font preconnect hints, or heavy HTML markup can delay mobile paint and shift tap targets.",
+            "evidence_items": [x for x in cls_evidence if x],
+            "proof_receipt": {
+                "images_missing_dimensions": head_media["images_missing_dimensions"],
+                "missing_fonts_preconnect": head_media["missing_fonts_preconnect"],
+                "head_stylesheets": head_media["head_stylesheets"],
+                "html_kb": head_media["html_kb"],
+            },
+            "fix_hint": "Add explicit width/height attributes on hero/collection images and preconnect font origins.",
+        })
+
     if ttfb_ms > 1200:
         checks.append({
             "id": "ttfb_speed",
@@ -1151,6 +1385,19 @@ def run_storefront_diagnostics(
             "evidence_items": [f"{len(crawl_targets)} routes verified (0 broken)"],
             "proof_receipt": {"urls_sampled": len(crawl_targets), "broken": []},
             "fix_hint": None,
+        })
+
+    if duplicate_pixels:
+        checks.append({
+            "id": "duplicate_ad_pixels",
+            "pillar": "links_traffic",
+            "category": "Attribution & Pixel Hygiene",
+            "status": "warning",
+            "title": f"Multiple ad pixel IDs detected on homepage ({', '.join(p['vendor'] for p in duplicate_pixels)})",
+            "detail": "Multiple client-side pixel initializations on the same vendor can double-fire events or skew campaign reporting.",
+            "evidence_items": [f"{p['vendor']}: {', '.join(p['ids'])}" for p in duplicate_pixels[:4]],
+            "proof_receipt": {"duplicate_pixels": duplicate_pixels},
+            "fix_hint": "Consolidate tracking into Shopify Customer Events (Web Pixels) and remove redundant theme.liquid pixel snippets.",
         })
 
     # ── Pillar 4: Catalog, Pricing & Hygiene ────────────────────────────────
@@ -1347,6 +1594,35 @@ def run_storefront_diagnostics(
             "fix_hint": None,
         })
 
+    if ai_audit["has_invalid_json_ld"] or (
+        head_media["html_kb"] >= 5 and (not ai_audit["has_canonical"] or not ai_audit["has_og_image"])
+    ):
+        meta_gaps = [
+            "Malformed JSON-LD script syntax" if ai_audit["has_invalid_json_ld"] else None,
+            "Missing <link rel=\"canonical\">" if not ai_audit["has_canonical"] else None,
+            "Missing OpenGraph og:image preview" if not ai_audit["has_og_image"] else None,
+        ]
+        checks.append({
+            "id": "structured_social_metadata",
+            "pillar": "trust_ai",
+            "category": "Schema & Social Share Metadata",
+            "status": "warning",
+            "title": (
+                "Malformed JSON-LD structured data detected"
+                if ai_audit["has_invalid_json_ld"]
+                else "Missing canonical link or OpenGraph social preview image"
+            ),
+            "detail": "Invalid JSON-LD prevents crawlers from parsing rich attributes, while missing OpenGraph image tags leave blank cards when links are shared.",
+            "evidence_items": [x for x in meta_gaps if x],
+            "proof_receipt": {
+                "has_invalid_json_ld": ai_audit["has_invalid_json_ld"],
+                "has_canonical": ai_audit["has_canonical"],
+                "has_og_title": ai_audit["has_og_title"],
+                "has_og_image": ai_audit["has_og_image"],
+            },
+            "fix_hint": "Fix JSON-LD syntax errors and ensure snippets/meta-tags.liquid outputs canonical + og:image.",
+        })
+
     rank = {"critical": 0, "warning": 1, "pass": 2}
     checks.sort(key=lambda c: rank.get(c["status"], 9))
     overall, pillars = compute_pillar_scores(checks)
@@ -1356,6 +1632,21 @@ def run_storefront_diagnostics(
         "pass": sum(1 for c in checks if c["status"] == "pass"),
     }
     scan_id = build_scan_id(own_host)
+    remediation_plan = build_remediation_plan(
+        origin=origin,
+        title=snapshot.name or own_host,
+        currency=_extract_currency_from_snapshot(snapshot),
+        products=products,
+        checks=checks,
+        dead_scripts=dead_scripts,
+        async_urls=async_urls,
+        broken_links=broken_links,
+        head_media=head_media,
+        ai_audit=ai_audit,
+        refund_ok=refund_ok,
+        shipping_ok=shipping_ok,
+        privacy_ok=privacy_ok,
+    )
 
     return {
         "version": 2,
@@ -1381,10 +1672,13 @@ def run_storefront_diagnostics(
             "cart_probe": cart_probe,
             "ghost_scripts": {
                 "external_hosts": len(non_pixel_apps),
+                "async_load_count": len(async_urls),
                 "async_load_urls": len(async_urls),
+                "dead_hosts": len(dead_scripts),
                 "dead_script_endpoints": len(dead_scripts),
                 "vendors": list(dict.fromkeys(s["vendor"] for s in non_pixel_apps if s.get("vendor")))[:10],
                 "ad_pixels": [s.get("vendor") or s["host"] for s in classified_scripts if s["is_ad_pixel"]][:8],
+                "duplicate_pixels": duplicate_pixels,
             },
             "performance": {
                 "ttfb_ms": ttfb_ms,
@@ -1394,15 +1688,19 @@ def run_storefront_diagnostics(
                 "hero_lazy_loaded": head_media["hero_lazy_loaded"],
                 "viewport_locks_zoom": head_media["viewport_locks_zoom"],
                 "images_missing_dimensions": head_media["images_missing_dimensions"],
+                "missing_fonts_preconnect": head_media["missing_fonts_preconnect"],
             },
             "crawler": {
+                "checked_count": len(crawl_targets),
                 "urls_sampled": len(crawl_targets),
                 "broken_count": len(broken_links),
+                "broken_urls": [b["path"] for b in broken_links[:12]],
             },
             "pdp_audit": pdp_audits[0] if pdp_audits else None,
             "ai_readability": ai_audit,
         },
         "checks": checks,
+        "remediation_plan": remediation_plan,
         "limitations": [
             "Public diagnostic checks live HTML, catalog JSON, scripts, sitemap links, and an ephemeral anonymous cart probe. Revenue at risk and order conversion require connected Shopify store analytics.",
         ],

@@ -27,7 +27,10 @@ TOOL_DOMAINS = {
     "order_observations": ["orders"], "cart_observations": ["checkouts"],
     "checkout_observations": ["checkouts"], "customer_observations": ["customers"],
     "product_observations": ["products"], "inventory_observations": ["inventory"],
-    "traffic_observations": ["storefront_events"], "refund_observations": ["refunds"],
+    "traffic_observations": ["storefront_events"],
+    "funnel_observations": ["storefront_events"],
+    "commercial_leak_observations": ["orders", "refunds"],
+    "refund_observations": ["refunds"],
     "findings": ["findings"],
 }
 

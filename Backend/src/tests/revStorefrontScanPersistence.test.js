@@ -72,11 +72,39 @@ function sampleScanV2(domain = 'alpha-store.com') {
   };
 }
 
-test('_boundedStorefrontReview caps arrays and strips nested compare recursion', () => {
+test('_boundedStorefrontReview caps arrays, strips compare recursion, and preserves remediation/delta/telemetry', () => {
+  const oversized = 'x'.repeat(8000);
+  const scan = {
+    ...sampleScanV2(),
+    score_delta: {
+      previous_scan_id: 'glowlab-old1',
+      previous_score: 68,
+      score_delta: 11,
+      previous_scanned_at: '2026-11-28T10:00:00Z',
+      resolved_checks: ['2 broken routes fixed'],
+      new_issues: [],
+    },
+    remediation_plan: {
+      summary: '2 items prioritized',
+      items: Array.from({ length: 12 }, (_, idx) => ({
+        rank: idx + 1, check_id: `chk_${idx}`, priority: 'high', title: `Fix ${idx}`, surface: 'theme.liquid', fix: 'Update tag',
+      })),
+      artifacts: { redirects_csv: oversized },
+    },
+  };
   const bounded = _boundedStorefrontReview({
     kind: 'competitor',
     stores: Array.from({ length: 8 }, (_, idx) => ({ label: `s${idx}`, name: `Store ${idx}`, url: `https://s${idx}.com` })),
-    scan_v2: sampleScanV2(),
+    scan_v2: scan,
+    correlated_telemetry: {
+      period_label: 'Last 30 days',
+      sessions: 12500,
+      add_to_cart_rate: 0.084,
+      checkout_completion_rate: 0.51,
+      session_conversion_rate: 0.024,
+      devices: [{ device: 'mobile', sessions: 9000, add_to_cart_rate: 0.07, conversion_rate: 0.018 }],
+      open_findings: [{ title: 'Checkout funnel drop', severity: 'high' }],
+    },
     media: Array.from({ length: 20 }, (_, i) => ({ kind: 'image', label: `img${i}` })),
     model_status: 'ok',
     duration_ms: 1450,
@@ -88,6 +116,11 @@ test('_boundedStorefrontReview caps arrays and strips nested compare recursion',
   assert.equal(bounded.scan_v2.score, 79);
   assert.equal(bounded.scan_v2.compare_report.score, 91);
   assert.equal(bounded.scan_v2.compare_report.compare_report, undefined);
+  assert.equal(bounded.scan_v2.score_delta.score_delta, 11);
+  assert.equal(bounded.scan_v2.remediation_plan.items.length, 8);
+  assert.equal(bounded.scan_v2.remediation_plan.artifacts.redirects_csv.length, 6000);
+  assert.equal(bounded.correlated_telemetry.sessions, 12500);
+  assert.equal(bounded.correlated_telemetry.devices.length, 1);
 });
 
 test('_boundedResultForPersistence preserves storefront_review for SSE final & history', () => {
