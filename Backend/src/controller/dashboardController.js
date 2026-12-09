@@ -520,10 +520,166 @@ exports.triggerCartRecoveryAction = async (req, res, next) => {
 
 exports.getWatchdog = async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const org = await getUserOrganization(req.user.id, req.user.tenantId);
     if (!org) return res.status(200).json({ success: true, data: { has_store: false } });
     const { getOrganizationWatchdog } = require('../services/watchdogService');
     const data = await getOrganizationWatchdog(org.id);
     return res.status(200).json({ success: true, data });
   } catch (error) { next(error); }
+};
+
+async function getPrimaryOrgStore(orgId) {
+  return prisma.stores.findFirst({
+    where: { organization_id: orgId },
+    select: { id: true, organization_id: true, shop_domain: true, status: true },
+    orderBy: { created_at: 'desc' },
+  });
+}
+
+exports.probeWatchdogAtc = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    const store = orgId ? await getPrimaryOrgStore(orgId) : null;
+    if (!store) return res.status(404).json({ success: false, error: 'No connected Shopify store found.' });
+
+    const {
+      runSyntheticStorefrontAtcProbe,
+      evaluateStoreWatchdog,
+      STATE_SETTINGS_GROUP,
+    } = require('../services/watchdogRealtimeService');
+
+    const probe = await runSyntheticStorefrontAtcProbe({ store, db: prisma });
+    const existingRow = await prisma.store_settings.findUnique({
+      where: { store_id_settings_group: { store_id: store.id, settings_group: STATE_SETTINGS_GROUP } },
+    }).catch(() => null);
+    const prevState = (existingRow?.settings && typeof existingRow.settings === 'object') ? existingRow.settings : {};
+    await prisma.store_settings.upsert({
+      where: { store_id_settings_group: { store_id: store.id, settings_group: STATE_SETTINGS_GROUP } },
+      create: { store_id: store.id, settings_group: STATE_SETTINGS_GROUP, settings: { ...prevState, last_synthetic_probe: probe } },
+      update: { settings: { ...prevState, last_synthetic_probe: probe }, updated_at: new Date() },
+    });
+
+    const evaluation = await evaluateStoreWatchdog({ store, db: prisma });
+    return res.status(200).json({ success: true, data: { probe, evaluation } });
+  } catch (error) { next(error); }
+};
+
+exports.evaluateWatchdogNow = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    const store = orgId ? await getPrimaryOrgStore(orgId) : null;
+    if (!store) return res.status(404).json({ success: false, error: 'No connected Shopify store found.' });
+
+    const { evaluateStoreWatchdog } = require('../services/watchdogRealtimeService');
+    const evaluation = await evaluateStoreWatchdog({ store, db: prisma });
+    return res.status(200).json({ success: true, data: evaluation });
+  } catch (error) { next(error); }
+};
+
+exports.updateWatchdogIncidentStatus = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    const store = orgId ? await getPrimaryOrgStore(orgId) : null;
+    if (!store) return res.status(404).json({ success: false, error: 'No connected Shopify store found.' });
+
+    const incidentId = String(req.params.incidentId || '').trim();
+    if (!incidentId || incidentId.length > 140) {
+      return res.status(400).json({ success: false, error: 'Invalid incident identifier.' });
+    }
+    const status = String(req.body?.status || '').trim();
+    const { updateWatchdogIncidentStatus } = require('../services/watchdogRealtimeService');
+    const updated = await updateWatchdogIncidentStatus(store.id, incidentId, status, { db: prisma });
+
+    await prisma.audit_logs.create({
+      data: {
+        organization_id: orgId,
+        user_id: req.user.id,
+        entity_type: 'watchdog_incident',
+        entity_id: incidentId,
+        action: `watchdog_incident_${status}`,
+        context: { store_id: store.id, incident_type: updated.type },
+      },
+    }).catch(() => {});
+
+    return res.status(200).json({ success: true, data: updated });
+  } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
+};
+
+exports.getWatchdogChannels = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    const store = orgId ? await getPrimaryOrgStore(orgId) : null;
+    if (!store) {
+      const { maskChannelsForResponse } = require('../services/watchdogAlertDelivery');
+      return res.status(200).json({ success: true, data: maskChannelsForResponse(null) });
+    }
+    const { getStoreWatchdogChannels } = require('../services/watchdogRealtimeService');
+    const data = await getStoreWatchdogChannels(store.id, { db: prisma });
+    return res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+exports.updateWatchdogChannels = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    const store = orgId ? await getPrimaryOrgStore(orgId) : null;
+    if (!store) return res.status(404).json({ success: false, error: 'No connected Shopify store found.' });
+
+    const { updateStoreWatchdogChannels } = require('../services/watchdogRealtimeService');
+    const updated = await updateStoreWatchdogChannels(store.id, req.body, { db: prisma });
+
+    await prisma.audit_logs.create({
+      data: {
+        organization_id: orgId,
+        user_id: req.user.id,
+        entity_type: 'watchdog_channels',
+        entity_id: store.id,
+        action: 'watchdog_channels_updated',
+        context: {
+          slack_enabled: updated.slack?.enabled,
+          email_enabled: updated.email?.enabled,
+          webhook_enabled: updated.webhook?.enabled,
+          whatsapp_enabled: updated.whatsapp?.enabled,
+          severity_threshold: updated.severity_threshold,
+        },
+      },
+    }).catch(() => {});
+
+    return res.status(200).json({ success: true, data: updated });
+  } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
+};
+
+exports.sendWatchdogTestAlert = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    const store = orgId ? await getPrimaryOrgStore(orgId) : null;
+    if (!store) return res.status(404).json({ success: false, error: 'No connected Shopify store found.' });
+
+    const channels = Array.isArray(req.body?.channels) ? req.body.channels.map(String) : null;
+    const { sendTestWatchdogAlert } = require('../services/watchdogRealtimeService');
+    const result = await sendTestWatchdogAlert({ store, organizationId: orgId, channels, db: prisma });
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    if (error?.statusCode) {
+      return res.status(error.statusCode).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
 };

@@ -992,6 +992,14 @@ async function processCommerceWebhook({ provider, store, topic, payload, occurre
       eventId: eventReference || null,
     });
   }
+  if (normalizedTopic === 'themes/publish' || normalizedTopic === 'theme.publish') {
+    const { handleThemePublishedWebhook } = require('./watchdogRealtimeService');
+    return handleThemePublishedWebhook({
+      store,
+      payload,
+      occurredAt: occurredAt || new Date(),
+    });
+  }
   if (normalizedTopic.startsWith('products/')) {
     return handleProductWebhook(store, normalizedTopic, payload);
   }

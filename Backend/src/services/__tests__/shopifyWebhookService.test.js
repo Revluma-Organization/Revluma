@@ -309,6 +309,28 @@ async function verifyDomainLedgerRecordsWebhookSuccessAndFailure() {
   assert.strictEqual(failRow.error_code, 'SHOPIFY_WEBHOOK_RECONCILIATION_INCOMPLETE');
 }
 
+async function verifyReadThemesSubscribesThemesPublish() {
+  const { service, attempts, rows } = installMocks();
+  await service.reconcileShopifyWebhooks({
+    ...store,
+    granted_scopes: 'read_products,read_themes,write_pixels',
+  });
+  assert.ok(attempts.includes('THEMES_PUBLISH'), 'THEMES_PUBLISH must be registered when read_themes is granted');
+  const regRow = rows.get('gid://shopify/WebhookSubscription/THEMES_PUBLISH');
+  assert.ok(regRow);
+  assert.strictEqual(regRow.required, false);
+  assert.match(regRow.delivery_url, /\/api\/v1\/webhooks\/shopify\/themes\/publish$/);
+
+  // If Shopify rejects THEMES_PUBLISH, core reconciliation must NOT fail.
+  const rejected = installMocks({ failTopic: 'THEMES_PUBLISH' });
+  const okRes = await rejected.service.reconcileShopifyWebhooks({
+    ...store,
+    granted_scopes: 'read_products,read_themes',
+  });
+  assert.strictEqual(okRes.required, REQUIRED.length);
+  assert.strictEqual(okRes.failures.length, 0);
+}
+
 (async () => {
   await verifyTopicRejectionDoesNotStopOtherTopics();
   await verifyInitialSubscriptionListFailureIsLoggedAndPreserved();
@@ -320,6 +342,7 @@ async function verifyDomainLedgerRecordsWebhookSuccessAndFailure() {
   await verifyLegacyMigrationRejectionSurfacesTopicFailure();
   await verifyMissingTopicIsCreatedAtCurrentUri();
   await verifyDomainLedgerRecordsWebhookSuccessAndFailure();
+  await verifyReadThemesSubscribesThemesPublish();
   console.log('shopifyWebhookService.test.js: all assertions passed');
 })().catch((error) => {
   console.error(error);

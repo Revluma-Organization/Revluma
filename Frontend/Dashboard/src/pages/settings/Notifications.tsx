@@ -1,4 +1,5 @@
 import { FC, useState, useEffect, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { api } from "@/lib/api";
 import {
@@ -277,6 +278,32 @@ export const Notifications: FC = () => {
             <Volume2 className="mr-1.5 h-3.5 w-3.5 text-[#007FFF] dark:text-sky-400" />
             <span>Enable All</span>
           </Button>
+        </div>
+      </div>
+
+      {/* Quick route to Real-Time Watchdog External Alert Channels */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/25 bg-sky-500/5 px-5 py-3.5">
+        <div>
+          <p className="text-xs font-bold text-slate-900 dark:text-white">
+            Storefront &amp; Checkout Watchdog Routing
+          </p>
+          <p className="text-xs text-slate-500 dark:text-neutral-400">
+            Configure instant Slack, WhatsApp, Email, and HMAC-signed webhook alerts for theme publishes, ad-burn 404s, and checkout failures.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/dashboard/settings/whatsapp"
+            className="rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-neutral-200 hover:bg-slate-50 dark:hover:bg-neutral-800"
+          >
+            WhatsApp Settings
+          </Link>
+          <Link
+            to="/dashboard/settings/webhooks"
+            className="rounded-lg bg-[#007FFF] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+          >
+            Slack &amp; Webhooks
+          </Link>
         </div>
       </div>
 

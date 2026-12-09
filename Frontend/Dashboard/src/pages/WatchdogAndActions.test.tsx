@@ -194,6 +194,157 @@ describe("Breakout Dashboard Actions, Watchdog, and Cart Recovery", () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/commerce/actions/act-1/rollback", {}));
   });
 
+  it("renders real-time Watchdog incidents, 30m theme-publish guard, and multi-channel Slack/WhatsApp configuration", async () => {
+    const watchUntil = new Date(Date.now() + 20 * 60_000).toISOString();
+    vi.spyOn(api, "get").mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          checked_at: "2026-12-08T12:00:00.000Z",
+          store: {
+            id: "s-1",
+            domain: "casa-carlini.myshopify.com",
+            name: "Casa Carlini",
+            status: "active",
+            sync_status: "completed",
+          },
+          status: "needs_attention",
+          pixel: {
+            connected: true,
+            total_events: 800,
+            error_events: 6,
+            events_24h: 800,
+            errors_24h: 6,
+            last_event_at: "2026-12-08T11:59:00.000Z",
+          },
+          themes: { active_theme_name: "Holiday Live v2", published_at: "2026-12-08T11:50:00.000Z" },
+          discounts: { total_count: 3, unexpired_count: 0 },
+          findings: { open_count: 1, critical_open_count: 1, recent: [] },
+          cart_recovery: {
+            abandoned_count: 2,
+            queued_count: 1,
+            sent_count: 1,
+            recovered_count: 0,
+            recovered_revenue: 0,
+          },
+          actions: { executed_count: 0, rolled_back_count: 0, recent: [] },
+          live_watchdog: {
+            active_incidents: [
+              {
+                id: "inc-adburn-1",
+                type: "paid_ad_burn_oos_404",
+                severity: "critical",
+                status: "open",
+                title: "Paid Meta ads hitting 404 / dead URL: /products/flash-drop",
+                summary: "4 paid visitors landed on /products/flash-drop in the last 60m — HTTP 404 Not Found.",
+                detected_at: "2026-12-08T11:58:00.000Z",
+              },
+            ],
+            resolved_incidents: [],
+            theme_publish_guard: {
+              theme_id: "999",
+              theme_name: "Holiday Live v2",
+              previous_theme_name: "Stable Autumn",
+              published_at: new Date().toISOString(),
+              watch_until: watchUntil,
+            },
+            last_synthetic_probe: {
+              status: "rejected_422",
+              reason: "HTTP 422",
+              checked_at: new Date().toISOString(),
+            },
+            last_evaluated_at: new Date().toISOString(),
+            channels: {
+              severity_threshold: "all",
+              cooldown_minutes: 120,
+              slack: { enabled: true, configured: true, webhook_preview: "https://hooks.slack.com/services/T1•••1", channel_label: "#ops" },
+              email: { enabled: true, configured: true, recipients: ["founder@brand.com"], provider_configured: true },
+              webhook: { enabled: false, configured: false, url_preview: null, url: null, has_secret: false },
+              whatsapp: {
+                enabled: true,
+                configured: true,
+                provider: "meta",
+                to_masked: "+14••••234",
+                to_number: "+14155551234",
+                from_masked: null,
+                has_custom_credentials: false,
+                uses_platform_credentials: true,
+              },
+            },
+          },
+        },
+      },
+    } as never);
+
+    const putSpy = vi.spyOn(api, "put").mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          severity_threshold: "all",
+          cooldown_minutes: 120,
+          slack: { enabled: true, configured: true, webhook_preview: "https://hooks.slack.com/services/T1•••1", channel_label: "#ops" },
+          email: { enabled: true, configured: true, recipients: ["founder@brand.com"], provider_configured: true },
+          webhook: { enabled: false, configured: false, url_preview: null, url: null, has_secret: false },
+          whatsapp: {
+            enabled: true,
+            configured: true,
+            provider: "meta",
+            to_masked: "+14••••234",
+            to_number: "+14155551234",
+            from_masked: null,
+            has_custom_credentials: false,
+            uses_platform_credentials: true,
+          },
+        },
+      },
+    } as never);
+
+    const postSpy = vi.spyOn(api, "post").mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          selected_channels: ["slack", "email", "whatsapp"],
+          receipts: { slack: { status: "delivered" }, whatsapp: { status: "delivered" } },
+        },
+      },
+    } as never);
+
+    render(
+      <MemoryRouter>
+        <Watchdog />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText(/30-Minute Post-Theme-Publish Guard Active/i)).toBeInTheDocument(),
+    );
+    expect(screen.getByText(/Paid Meta ads hitting 404 \/ dead URL: \/products\/flash-drop/i)).toBeInTheDocument();
+
+    // Open Alert Channels panel & verify Slack + WhatsApp + Save + Test Alert work cleanly
+    fireEvent.click(screen.getByRole("button", { name: /alert channels/i }));
+    await waitFor(() => expect(screen.getByText(/real-time alert channels/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /save alert channels/i }));
+    await waitFor(() => expect(putSpy).toHaveBeenCalledWith("/dashboard/watchdog/channels", expect.any(Object)));
+
+    fireEvent.click(screen.getByRole("button", { name: /send test alert/i }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/dashboard/watchdog/test-alert", {}));
+    await waitFor(() => expect(screen.getByText(/whatsapp:/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /acknowledge/i }));
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith("/dashboard/watchdog/incidents/inc-adburn-1/status", {
+        status: "acknowledged",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /test add-to-cart/i }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/dashboard/watchdog/probe-atc", {}));
+
+    fireEvent.click(screen.getByRole("button", { name: /run watchdog scan/i }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith("/dashboard/watchdog/evaluate", {}));
+  });
+
   it("renders interactive Send recovery and Copy link buttons instead of a blank placeholder", async () => {
     vi.spyOn(api, "get").mockResolvedValueOnce({
       data: {

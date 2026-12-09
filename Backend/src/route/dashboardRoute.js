@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { authenticateToken } = require('../middlewares/authMiddleware');
+const { attachOrgMembership, requireRole } = require('../middlewares/orgAuth');
 const dashboardController = require('../controller/dashboardController');
 
 // GET /api/v1/dashboard/kpis
@@ -15,6 +16,12 @@ router.get('/activity', authenticateToken, dashboardController.getActivity);
 router.get('/cart-recovery', authenticateToken, dashboardController.getCartRecovery);
 router.post('/cart-recovery/:id/action', authenticateToken, dashboardController.triggerCartRecoveryAction);
 router.get('/watchdog', authenticateToken, dashboardController.getWatchdog);
+router.post('/watchdog/probe-atc', authenticateToken, attachOrgMembership, dashboardController.probeWatchdogAtc);
+router.post('/watchdog/evaluate', authenticateToken, attachOrgMembership, dashboardController.evaluateWatchdogNow);
+router.post('/watchdog/incidents/:incidentId/status', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateWatchdogIncidentStatus);
+router.get('/watchdog/channels', authenticateToken, attachOrgMembership, dashboardController.getWatchdogChannels);
+router.put('/watchdog/channels', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateWatchdogChannels);
+router.post('/watchdog/test-alert', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.sendWatchdogTestAlert);
 
 router.get('/operations', authenticateToken, require('../controller/operationalOverviewController').getOperationalOverview);
 

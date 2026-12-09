@@ -1,7 +1,7 @@
 const { prisma } = require('../configs/database');
 const { shopifyGraphql } = require('./shopifyGraphql');
 const logger = require('../utils/logger');
-const { REQUIRED_SUBSCRIPTIONS } = require('./shopifyWebhookTopics');
+const { REQUIRED_SUBSCRIPTIONS, OPTIONAL_WATCHDOG_SUBSCRIPTIONS } = require('./shopifyWebhookTopics');
 const { beginAttempt, recordSuccess, recordFailure } = require('./syncDomainState');
 
 async function listSubscriptions(store) {
@@ -340,7 +340,55 @@ async function reconcileShopifyWebhooks(store) {
       paginationComplete: true,
     }, prisma);
   }
+
+  // Best-effort reconciliation of optional real-time Watchdog webhooks (e.g. THEMES_PUBLISH)
+  // when the store explicitly holds the required scope. Never blocks or fails core webhook sync.
+  const grantedSet = new Set(String(store?.granted_scopes || '').split(',').map((s) => s.trim()).filter(Boolean));
+  for (const [topic, path, requiredScope] of OPTIONAL_WATCHDOG_SUBSCRIPTIONS || []) {
+    if (requiredScope && !grantedSet.has(requiredScope) && !grantedSet.has(`write_${requiredScope.slice(5)}`)) continue;
+    const uri = `${baseUrl}/api/v1/webhooks/shopify/${path}`;
+    try {
+      let subscription = existing.find((item) => item.topic === topic && item.uri === uri);
+      if (!subscription) {
+        const legacy = existing.find((item) => item.topic === topic);
+        subscription = legacy
+          ? await updateSubscription(store, legacy.id, uri)
+          : await createSubscription(store, topic, uri);
+      }
+      await prisma.webhook_registrations.upsert({
+        where: { store_id_external_id: { store_id: store.id, external_id: subscription.id } },
+        create: {
+          store_id: store.id,
+          external_id: subscription.id,
+          topic,
+          delivery_url: subscription.uri || uri,
+          status: 'active',
+          required: false,
+          last_verified_at: new Date(),
+          last_registration_attempt_at: new Date(),
+          completed_at: new Date(),
+        },
+        update: {
+          topic,
+          delivery_url: subscription.uri || uri,
+          status: 'active',
+          required: false,
+          last_verified_at: new Date(),
+          last_registration_attempt_at: new Date(),
+          completed_at: new Date(),
+          updated_at: new Date(),
+        },
+      });
+    } catch (optErr) {
+      logger.warn('shopify_optional_watchdog_webhook_skipped', {
+        store_id: store.id,
+        topic,
+        error_code: optErr?.code || optErr?.name || 'optional_webhook_error',
+      });
+    }
+  }
+
   return { required: REQUIRED_SUBSCRIPTIONS.length, created, updated, failures: [] };
 }
 
-module.exports = { REQUIRED_SUBSCRIPTIONS, reconcileShopifyWebhooks };
+module.exports = { REQUIRED_SUBSCRIPTIONS, OPTIONAL_WATCHDOG_SUBSCRIPTIONS, reconcileShopifyWebhooks };

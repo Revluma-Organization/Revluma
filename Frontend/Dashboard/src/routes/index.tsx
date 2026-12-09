@@ -29,6 +29,7 @@ import InvoiceHistory from "../pages/settings/InvoiceHistory";
 import BillingOverview from "../pages/settings/BillingOverview";
 import SettingsPlaceholder from "../pages/settings/SettingsPlaceholder";
 import Automation from "../pages/settings/Automation";
+import WatchdogChannelsPage from "../pages/settings/WatchdogChannelsPage";
 
 export function DashboardRoutes() {
   return (
@@ -90,14 +91,14 @@ export function DashboardRoutes() {
           <Route path="analytics" element={<SettingsPlaceholder title="Analytics Settings" />} />
           
           {/* Communication */}
-          <Route path="communication" element={<SettingsPlaceholder title="Communication Channels" />} />
-          <Route path="email" element={<SettingsPlaceholder title="Email Settings" />} />
+          <Route path="communication" element={<WatchdogChannelsPage />} />
+          <Route path="email" element={<WatchdogChannelsPage title="Email Alert Routing" subtitle="Send real-time Watchdog incidents straight to your ops & founder inbox." focusChannel="email" />} />
           <Route path="sms" element={<SettingsPlaceholder title="SMS Settings" />} />
-          <Route path="whatsapp" element={<SettingsPlaceholder title="WhatsApp Settings" />} />
+          <Route path="whatsapp" element={<WatchdogChannelsPage title="WhatsApp Watchdog Alerts" subtitle="Receive immediate WhatsApp alerts when checkout, theme publishes, or paid ads break." focusChannel="whatsapp" />} />
           
           {/* Developers */}
           <Route path="api-keys" element={<SettingsPlaceholder title="API Keys" />} />
-          <Route path="webhooks" element={<SettingsPlaceholder title="Webhooks" />} />
+          <Route path="webhooks" element={<WatchdogChannelsPage title="Slack & Signed Webhooks" subtitle="Deliver signed Watchdog webhook JSON & Slack incident blocks in real time." focusChannel="all" />} />
           <Route path="feature-flags" element={<SettingsPlaceholder title="Feature Flags" />} />
           
           {/* Security & System */}
