@@ -249,13 +249,13 @@ def compose_capability(has_store: bool) -> str:
             "customers, checkouts, and refunds where those sources are accessible and current. "
             "I will call out gaps or stale data rather than treating them as zero.\n\n"
             "I can also explain ecommerce concepts and help you decide what to investigate next. "
-            "I provide evidence-backed analysis and recommendations; approve store changes from Watchdog or Cart Recovery."
+            "I provide evidence-backed analysis and recommendations; approve store changes from your dashboard."
         )
     return (
         "I can explain ecommerce concepts and help reason through operational and commercial "
         "questions. For store-specific analysis, an authorized Shopify connection and sufficiently "
         "complete data are needed. I will be clear about what is and is not available. "
-        "I provide evidence-backed analysis and recommendations; approve store changes from Watchdog or Cart Recovery."
+        "I provide evidence-backed analysis and recommendations; approve store changes from your dashboard."
     )
 
 

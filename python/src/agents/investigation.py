@@ -4981,7 +4981,7 @@ def _read_only_result(message: str, classification: dict, *, investigation_id: s
         "I won't claim a change happened when it didn't.\n\n"
         "## What I can do\n"
         "- Explain the trade-offs using your verified store evidence.\n"
-        "- Recommend a specific, measurable next step or point you to Watchdog and Cart Recovery.\n"
+        "- Recommend a specific, measurable next step you can review and approve in your dashboard.\n"
         "- Investigate what changed after an approved change runs.\n\n"
         "Tell me the outcome you want and I'll help you prepare it."
     )

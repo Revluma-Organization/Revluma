@@ -73,7 +73,7 @@ _READ_ONLY_POLICY = (
     "Rev reads authorised Shopify evidence that Revluma has synchronised for the "
     "authenticated organization. It investigates performance, explains evidence, and recommends "
     "next steps without running store changes directly from chat. Store actions are approved "
-    "from Watchdog or Cart Recovery. It does not invent numbers or causes: missing data is reported "
+    "from your dashboard. It does not invent numbers or causes: missing data is reported "
     "as unknown, never as zero, and abandoned-checkout value is not presented as lost or recoverable revenue."
 )
 
