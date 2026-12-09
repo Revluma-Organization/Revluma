@@ -143,7 +143,8 @@ describe("20-second Storefront Leak Scanner", () => {
       "href",
       "/scan/casa-carlini-ab12cd34",
     );
-    expect(screen.getByRole("link", { name: /connect store free/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /copy share url/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /connect shopify app/i })).toHaveAttribute(
       "href",
       "/auth/signup?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34",
     );

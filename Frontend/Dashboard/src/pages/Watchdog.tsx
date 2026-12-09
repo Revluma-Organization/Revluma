@@ -608,6 +608,7 @@ export default function Watchdog() {
                     <p className="text-[11px] text-t3">
                       Status: <span className="font-semibold text-t2">{act.status}</span>
                       {act.target_id ? ` · ${act.target_id}` : ""}
+                      {act.executed_at ? ` · ${new Date(act.executed_at).toLocaleDateString()}` : ""}
                     </p>
                   </div>
                   {act.status === "executed" && !act.rolled_back_at && (

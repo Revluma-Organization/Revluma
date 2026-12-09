@@ -290,4 +290,38 @@ describe("PriorityFindingCard: minimal card with full-details drawer", () => {
       unmount();
     }
   });
+
+  it("renders COGS-adjusted true margin impact on the row and full Margin Lens inside the drawer", () => {
+    const withMargin = primaryFinding({
+      margin_impact: {
+        status: "verified",
+        source: "shopify_unit_costs",
+        truth_status: "verified_shopify_unit_costs",
+        currency: "USD",
+        gross_sales_low: 650,
+        gross_sales_likely: 750,
+        gross_sales_high: 850,
+        margin_low: 260,
+        margin_likely: 300,
+        margin_high: 340,
+        headline_amount: 260,
+        contribution_margin_low: 210,
+        gross_margin_pct: 40,
+        contribution_margin_pct: 32.3,
+        cogs_coverage_pct: 95,
+        note: "Adjusted from gross sales using 40% store gross margin (95% COGS coverage).",
+      },
+    });
+    render(<PriorityFindingCard finding={withMargin} rank={1} isPrimary onInvestigate={() => {}} />);
+
+    expect(screen.getByText(/True margin impact: \$260\.00 \(40% margin\)/)).toBeInTheDocument();
+
+    const dialog = openDrawer();
+    const drawer = within(dialog);
+    const lens = drawer.getByLabelText("COGS Margin Lens");
+    expect(within(lens).getByText("Gross Sales Exposure")).toBeInTheDocument();
+    expect(within(lens).getByText("True Margin Impact")).toBeInTheDocument();
+    expect(within(lens).getByText("$260.00")).toBeInTheDocument();
+    expect(within(lens).getByText(/40% gross margin · 95% COGS coverage/)).toBeInTheDocument();
+  });
 });

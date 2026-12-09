@@ -249,6 +249,19 @@ export function PriorityFindingCard({
                   </span>
                 </span>
                 <ImpactMeter level={severity.impactBars} severity={severity} />
+                {finding.margin_impact &&
+                  finding.margin_impact.margin_low !== null &&
+                  finding.margin_impact.currency && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-300"
+                      title={finding.margin_impact.note}
+                    >
+                      True margin impact: {money(finding.margin_impact.margin_low, finding.margin_impact.currency)}
+                      {finding.margin_impact.gross_margin_pct !== null
+                        ? ` (${finding.margin_impact.gross_margin_pct}% margin)`
+                        : ""}
+                    </span>
+                  )}
                 {supportsTieBreak && (
                   <span
                     className="inline-flex items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-brand-deeper"

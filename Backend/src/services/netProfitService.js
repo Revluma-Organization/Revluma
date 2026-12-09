@@ -482,6 +482,252 @@ async function updateOrganizationNetProfitCosts(organizationId, body, deps = {})
   return getOrganizationNetProfit(organizationId, { periodDays: body.period_days }, { ...deps, db, store });
 }
 
+function resolveMarginProfile(netProfitData) {
+  if (!netProfitData || typeof netProfitData !== 'object') {
+    return {
+      status: 'awaiting_cogs',
+      truth_status: 'awaiting_cogs',
+      currency: null,
+      gross_margin_pct: null,
+      gross_margin_ratio: null,
+      contribution_margin_pct: null,
+      contribution_margin_ratio: null,
+      cogs_coverage_pct: 0,
+      sku_margin_by_sku: new Map(),
+    };
+  }
+  const summary = netProfitData.summary || {};
+  const netRevenue = Number(summary.net_revenue);
+  const cogsTotal = summary.cogs_total === null || summary.cogs_total === undefined ? null : Number(summary.cogs_total);
+  const cogsCoveragePct = Number(summary.cogs_coverage_pct || 0);
+  const contributionMargin = summary.contribution_margin_before_ads === null || summary.contribution_margin_before_ads === undefined
+    ? null
+    : Number(summary.contribution_margin_before_ads);
+  const truthStatus = netProfitData.truth_status || 'awaiting_cogs';
+  const currency = netProfitData.currency || null;
+
+  const skuMarginBySku = new Map();
+  if (Array.isArray(netProfitData.sku_leaderboard)) {
+    for (const row of netProfitData.sku_leaderboard) {
+      if (row?.sku && row.margin_pct !== null && row.margin_pct !== undefined && Number.isFinite(Number(row.margin_pct))) {
+        const clampedPct = Math.max(0, Math.min(100, Number(row.margin_pct)));
+        skuMarginBySku.set(String(row.sku).trim().toUpperCase(), {
+          gross_margin_pct: Math.round(Number(row.margin_pct) * 10) / 10,
+          ratio: clampedPct / 100,
+        });
+      }
+    }
+  }
+
+  if (cogsTotal === null || !Number.isFinite(cogsTotal) || !Number.isFinite(netRevenue) || netRevenue <= 0 || netProfitData.mixed_currency) {
+    return {
+      status: 'awaiting_cogs',
+      truth_status: 'awaiting_cogs',
+      currency,
+      gross_margin_pct: null,
+      gross_margin_ratio: null,
+      contribution_margin_pct: null,
+      contribution_margin_ratio: null,
+      cogs_coverage_pct: cogsCoveragePct,
+      sku_margin_by_sku: skuMarginBySku,
+    };
+  }
+
+  const grossProfit = roundMoney(netRevenue - cogsTotal);
+  const rawGrossRatio = grossProfit / netRevenue;
+  const grossMarginRatio = Math.max(0, Math.min(1, rawGrossRatio));
+  const grossMarginPct = Math.round(rawGrossRatio * 1000) / 10;
+
+  let contributionMarginPct = null;
+  let contributionMarginRatio = null;
+  if (contributionMargin !== null && Number.isFinite(contributionMargin)) {
+    const rawContribRatio = contributionMargin / netRevenue;
+    contributionMarginPct = Math.round(rawContribRatio * 1000) / 10;
+    contributionMarginRatio = Math.max(0, Math.min(1, rawContribRatio));
+  }
+
+  return {
+    status: truthStatus === 'verified_shopify_unit_costs' ? 'verified' : 'partial_cogs',
+    truth_status: truthStatus,
+    currency,
+    gross_margin_pct: grossMarginPct,
+    gross_margin_ratio: grossMarginRatio,
+    contribution_margin_pct: contributionMarginPct,
+    contribution_margin_ratio: contributionMarginRatio,
+    cogs_coverage_pct: cogsCoveragePct,
+    sku_margin_by_sku: skuMarginBySku,
+  };
+}
+
+function findFindingSkuOverride(finding, profile) {
+  if (!finding || !profile?.sku_margin_by_sku?.size) return null;
+  const refs = Array.isArray(finding.evidence?.references) ? finding.evidence.references : [];
+  const observations = Array.isArray(finding.evidence?.observations) ? finding.evidence.observations : [];
+  const candidates = [];
+  for (const r of refs) {
+    if (r?.source_record_id) candidates.push(String(r.source_record_id));
+  }
+  for (const obs of observations) {
+    if (obs && typeof obs.value === 'string' && obs.label && /sku/i.test(obs.label)) {
+      candidates.push(obs.value);
+    }
+  }
+  for (const raw of candidates) {
+    const match = profile.sku_margin_by_sku.get(String(raw).trim().toUpperCase());
+    if (match) return match;
+  }
+  return null;
+}
+
+function applyMarginImpactToFinding(finding, netProfitData) {
+  if (!finding || typeof finding !== 'object') return finding;
+  const contract = finding.finding_contract;
+  const money = contract?.kind === 'money' ? contract.money : null;
+  if (!money || !Number.isFinite(Number(money.low)) || !money.currency) {
+    return finding;
+  }
+
+  const profile = resolveMarginProfile(netProfitData);
+  const grossLow = roundMoney(money.low);
+  const grossLikely = roundMoney(money.likely ?? money.low);
+  const grossHigh = roundMoney(money.high ?? money.likely ?? money.low);
+
+  if (profile.currency && money.currency !== profile.currency) {
+    return {
+      ...finding,
+      margin_impact: {
+        status: 'currency_mismatch',
+        source: 'none',
+        truth_status: profile.truth_status,
+        currency: money.currency,
+        gross_sales_low: grossLow,
+        gross_sales_likely: grossLikely,
+        gross_sales_high: grossHigh,
+        margin_low: null,
+        margin_likely: null,
+        margin_high: null,
+        headline_amount: null,
+        contribution_margin_low: null,
+        gross_margin_pct: null,
+        contribution_margin_pct: null,
+        cogs_coverage_pct: profile.cogs_coverage_pct || 0,
+        note: `Store margin ledger currency (${profile.currency}) differs from finding currency (${money.currency}).`,
+      },
+    };
+  }
+
+  const skuOverride = findFindingSkuOverride(finding, profile);
+  const activeRatio = skuOverride ? skuOverride.ratio : profile.gross_margin_ratio;
+  const activeMarginPct = skuOverride ? skuOverride.gross_margin_pct : profile.gross_margin_pct;
+  const source = skuOverride
+    ? 'sku_unit_cost'
+    : profile.status === 'verified'
+      ? 'shopify_unit_costs'
+      : profile.status === 'partial_cogs'
+        ? 'configured_cogs'
+        : 'awaiting_cogs';
+
+  if (activeRatio === null || !Number.isFinite(activeRatio)) {
+    return {
+      ...finding,
+      margin_impact: {
+        status: 'awaiting_cogs',
+        source: 'awaiting_cogs',
+        truth_status: 'awaiting_cogs',
+        currency: money.currency,
+        gross_sales_low: grossLow,
+        gross_sales_likely: grossLikely,
+        gross_sales_high: grossHigh,
+        margin_low: null,
+        margin_likely: null,
+        margin_high: null,
+        headline_amount: null,
+        contribution_margin_low: null,
+        gross_margin_pct: null,
+        contribution_margin_pct: null,
+        cogs_coverage_pct: profile.cogs_coverage_pct || 0,
+        note: 'Add COGS or sync Shopify unitCost in Net Profit Lens to convert gross exposure into true margin impact.',
+      },
+    };
+  }
+
+  const marginLow = roundMoney(grossLow * activeRatio);
+  const marginLikely = roundMoney(grossLikely * activeRatio);
+  const marginHigh = roundMoney(grossHigh * activeRatio);
+  const contribLow = profile.contribution_margin_ratio !== null
+    ? roundMoney(grossLow * profile.contribution_margin_ratio)
+    : null;
+
+  return {
+    ...finding,
+    margin_impact: {
+      status: profile.status,
+      source,
+      truth_status: profile.truth_status,
+      currency: money.currency,
+      gross_sales_low: grossLow,
+      gross_sales_likely: grossLikely,
+      gross_sales_high: grossHigh,
+      margin_low: marginLow,
+      margin_likely: marginLikely,
+      margin_high: marginHigh,
+      headline_amount: marginLow,
+      contribution_margin_low: contribLow,
+      gross_margin_pct: activeMarginPct,
+      contribution_margin_pct: profile.contribution_margin_pct,
+      cogs_coverage_pct: profile.cogs_coverage_pct,
+      note: skuOverride
+        ? `SKU-level COGS margin impact (${activeMarginPct}% gross margin) applied instead of gross sales.`
+        : `Adjusted from gross sales using ${activeMarginPct}% store gross margin (${profile.cogs_coverage_pct}% COGS coverage).`,
+    },
+  };
+}
+
+function summarizeStoreMarginAtRisk(storeMoneyAtRisk, netProfitData) {
+  const profile = resolveMarginProfile(netProfitData);
+  const baseCurrencies = Array.isArray(storeMoneyAtRisk?.currencies) ? storeMoneyAtRisk.currencies : [];
+  if (profile.gross_margin_ratio === null || !baseCurrencies.length) {
+    return {
+      status: baseCurrencies.length === 0 ? 'no_money_findings' : profile.status,
+      truth_status: profile.truth_status,
+      gross_margin_pct: profile.gross_margin_pct,
+      contribution_margin_pct: profile.contribution_margin_pct,
+      cogs_coverage_pct: profile.cogs_coverage_pct || 0,
+      currencies: [],
+      note: baseCurrencies.length === 0
+        ? 'No monetized findings require COGS margin translation.'
+        : 'Add COGS or sync Shopify unitCost to translate store-wide gross exposure into true margin impact.',
+    };
+  }
+
+  const currencies = baseCurrencies
+    .filter((entry) => entry?.currency && (!profile.currency || entry.currency === profile.currency))
+    .map((entry) => ({
+      currency: entry.currency,
+      gross_low: roundMoney(entry.low),
+      gross_likely: roundMoney(entry.likely ?? entry.low),
+      gross_high: roundMoney(entry.high ?? entry.likely ?? entry.low),
+      margin_low: roundMoney(Number(entry.low || 0) * profile.gross_margin_ratio),
+      margin_likely: roundMoney(Number(entry.likely ?? entry.low ?? 0) * profile.gross_margin_ratio),
+      margin_high: roundMoney(Number(entry.high ?? entry.likely ?? entry.low ?? 0) * profile.gross_margin_ratio),
+      contribution_margin_low: profile.contribution_margin_ratio !== null
+        ? roundMoney(Number(entry.low || 0) * profile.contribution_margin_ratio)
+        : null,
+    }));
+
+  return {
+    status: currencies.length ? profile.status : 'currency_mismatch',
+    truth_status: profile.truth_status,
+    gross_margin_pct: profile.gross_margin_pct,
+    contribution_margin_pct: profile.contribution_margin_pct,
+    cogs_coverage_pct: profile.cogs_coverage_pct,
+    currencies,
+    note: currencies.length
+      ? `Store-wide conservative exposure adjusted by ${profile.gross_margin_pct}% gross margin (${profile.cogs_coverage_pct}% COGS coverage).`
+      : 'Store COGS currency differs from active finding currency.',
+  };
+}
+
 module.exports = {
   NET_PROFIT_COSTS_GROUP,
   SHOPIFY_UNIT_COSTS_GROUP,
@@ -491,4 +737,7 @@ module.exports = {
   computeNetProfitFromData,
   getOrganizationNetProfit,
   updateOrganizationNetProfitCosts,
+  resolveMarginProfile,
+  applyMarginImpactToFinding,
+  summarizeStoreMarginAtRisk,
 };

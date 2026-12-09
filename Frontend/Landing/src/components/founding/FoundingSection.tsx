@@ -62,7 +62,7 @@ function Pass() {
 }
 
 export function FoundingSection({ id }: { id?: string }) {
-  const { joinHref, onJoin } = useLandingConfig();
+  const { joinHref, signUpHref, onJoin } = useLandingConfig();
   const copy = useRef<HTMLDivElement>(null);
   const card = useRef<HTMLDivElement>(null);
   useReveal(copy);
@@ -91,13 +91,18 @@ export function FoundingSection({ id }: { id?: string }) {
           </p>
 
           <div className="fx-up mt-7" style={vars({ "--i": 3 })}>
-            <a href={joinHref} onClick={onJoin} className="fm-cta group" data-magnetic>
-              {FOUNDING.cta}
-              <span className="fm-cta__arrow" aria-hidden="true">
-                <ArrowUpRight size={15} className="fm-cta__a1" />
-                <ArrowUpRight size={15} className="fm-cta__a2" />
-              </span>
-            </a>
+            <div className="flex flex-wrap items-center gap-3">
+              <a href={joinHref} onClick={onJoin} className="fm-cta group" data-magnetic>
+                {FOUNDING.cta}
+                <span className="fm-cta__arrow" aria-hidden="true">
+                  <ArrowUpRight size={15} className="fm-cta__a1" />
+                  <ArrowUpRight size={15} className="fm-cta__a2" />
+                </span>
+              </a>
+              <a href={signUpHref} className="fc-secondary">
+                {FOUNDING.installCta}
+              </a>
+            </div>
             <p className="mt-3 text-[0.8rem] leading-relaxed text-ink-muted">{FOUNDING.ctaNote}</p>
           </div>
 

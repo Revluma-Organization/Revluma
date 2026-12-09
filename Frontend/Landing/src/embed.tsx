@@ -31,7 +31,6 @@ import { PricingSection } from "./components/pricing/PricingSection";
 import { FinalCtaSection } from "./components/final-cta/FinalCtaSection";
 import { FooterSection } from "./components/footer/FooterSection";
 import { startSmoothScroll } from "./motion/smoothScroll";
-import { waitlistHref } from "./waitlist/referral";
 import { enhanceInteractions } from "./motion/interactions";
 
 // Only sections that exist on the current homepage. "Platform" leads to the
@@ -44,9 +43,8 @@ export const EMBED_CONFIG: LandingConfig = {
     { label: "FAQ", href: "#faq" },
   ],
   signInHref: "/auth/login",
-  // Every "Founding Merchants" CTA opens the application page,
-  // carrying a referral code from the homepage URL (?ref=) when there is one.
-  joinHref: waitlistHref(),
+  // Every Store Scan CTA launches the zero-login 20-second Store Leak Scan.
+  joinHref: "/scan",
   signUpHref: "/auth/signup",
 };
 
