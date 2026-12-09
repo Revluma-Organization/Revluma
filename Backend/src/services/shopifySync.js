@@ -298,13 +298,9 @@ async function verifyOrderReadScope(store, graphql = shopifyGraphql) {
 // `selection` is one of orderMoney.ORDER_FIELD_TIERS (money, tax, duties,
 // shipping lines, ship-to country).
 function ordersQuery(selection, { withFilter = false } = {}) {
-  const vars = withFilter ? '($first: Int!, $after: String, $query: String)' : '($first: Int!, $after: String)';
-  const args = withFilter
-    ? '(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true)'
-    : '(first: $first, after: $after, sortKey: CREATED_AT, reverse: true)';
-  return `
-    query Orders${vars} {
-      orders${args} {
+  const baseQuery = `
+    query Orders($first: Int!, $after: String) {
+      orders(first: $first, after: $after, sortKey: CREATED_AT, reverse: true) {
         nodes {
           id name checkoutToken cartToken createdAt updatedAt processedAt closedAt cancelledAt cancelReason
           displayFinancialStatus displayFulfillmentStatus discountCodes
@@ -331,6 +327,13 @@ function ordersQuery(selection, { withFilter = false } = {}) {
       }
     }
   `;
+  if (!withFilter) return baseQuery;
+  return baseQuery
+    .replace('query Orders($first: Int!, $after: String)', 'query Orders($first: Int!, $after: String, $query: String)')
+    .replace(
+      'orders(first: $first, after: $after, sortKey: CREATED_AT, reverse: true)',
+      'orders(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true)',
+    );
 }
 
 async function syncOrders(store, { createdAfterIso = null, createdBeforeIso = null } = {}) {
