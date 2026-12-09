@@ -147,7 +147,7 @@ describe("Move 5 Distribution & Trust Architecture UI", () => {
   });
 
   it("renders True Net Profit Lens with Shopify unitCost SKUs, losing-money flags & ad spend update", async () => {
-    vi.spyOn(api, "get").mockResolvedValue({
+    const getSpy = vi.spyOn(api, "get").mockResolvedValue({
       ok: true,
       status: 200,
       correlationId: "np-1",
@@ -239,6 +239,7 @@ describe("Move 5 Distribution & Trust Architecture UI", () => {
     );
 
     await screen.findByRole("heading", { name: "True Net Profit Lens", level: 1 });
+    expect(getSpy).toHaveBeenCalledWith("/dashboard/net-profit", { period_days: 30 });
     expect(screen.getByText(/100% unit coverage · 10 Shopify SKUs synced/i)).toBeInTheDocument();
     expect(screen.getByText("Over-Discounted Bundle")).toBeInTheDocument();
     expect(screen.getByText("Losing Money")).toBeInTheDocument();
@@ -246,6 +247,99 @@ describe("Move 5 Distribution & Trust Architecture UI", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save Cost Profile/i }));
     await waitFor(() => {
       expect(putSpy).toHaveBeenCalledWith("/dashboard/net-profit/costs", expect.objectContaining({ period_days: 30 }));
+    });
+  });
+
+  it("passes flat period_days query params on period switch and ignores stale responses", async () => {
+    const buildPayload = (days: number, netRevenue: number) => ({
+      ok: true,
+      status: 200,
+      correlationId: `np-${days}`,
+      data: {
+        success: true,
+        data: {
+          has_store: true,
+          store: { id: "store-1", shop_domain: "demo.myshopify.com" },
+          period_days: days,
+          currency: "USD",
+          truth_status: "verified_shopify_unit_costs",
+          summary: {
+            orders_count: days,
+            gross_collected: netRevenue,
+            refunds_total: 0,
+            discounts_given: 0,
+            net_revenue: netRevenue,
+            cogs_total: 100,
+            cogs_coverage_pct: 100,
+            verified_unit_cogs_pct: 100,
+            shopify_unit_cost_units: 10,
+            uncovered_units: 0,
+            shipping_cost_total: 20,
+            payment_fees_total: 10,
+            contribution_margin_before_ads: netRevenue - 130,
+            ad_spend_configured: false,
+            ad_spend_total: 0,
+            true_net_profit: netRevenue - 130,
+            net_margin_pct: 50,
+          },
+          sku_leaderboard: [],
+          losing_money_skus: [],
+          costs_config: {
+            shipping_per_order: null,
+            payment_fee_pct: null,
+            meta_ad_spend: null,
+            google_ad_spend: null,
+            other_ad_spend: null,
+            ad_spend_period_days: days,
+          },
+          cogs_metadata: {
+            default_cogs_pct: null,
+            manual_sku_count: 0,
+            shopify_unit_cost_items: 1,
+            shopify_unit_cost_skus: 1,
+            shopify_unit_costs_synced_at: null,
+          },
+        },
+      },
+    });
+
+    let resolveSlow7d: ((value: unknown) => void) | undefined;
+    const getSpy = vi.spyOn(api, "get").mockImplementation((_path, params) => {
+      const days = Number((params as { period_days?: number } | undefined)?.period_days ?? 30);
+      if (days === 7) {
+        return new Promise((resolve) => {
+          resolveSlow7d = resolve;
+        }) as ReturnType<typeof api.get>;
+      }
+      if (days === 60) {
+        return Promise.resolve(buildPayload(60, 6000)) as ReturnType<typeof api.get>;
+      }
+      return Promise.resolve(buildPayload(30, 3000)) as ReturnType<typeof api.get>;
+    });
+
+    render(
+      <MemoryRouter>
+        <NetProfit />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("$3,000.00");
+    expect(getSpy).toHaveBeenCalledWith("/dashboard/net-profit", { period_days: 30 });
+
+    // Switch rapidly from 7d (slow) to 60d (fast) and verify 60d wins even after 7d resolves.
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    fireEvent.click(screen.getByRole("button", { name: "60d" }));
+
+    await waitFor(() => {
+      expect(getSpy).toHaveBeenCalledWith("/dashboard/net-profit", { period_days: 7 });
+      expect(getSpy).toHaveBeenCalledWith("/dashboard/net-profit", { period_days: 60 });
+    });
+    expect(await screen.findByText("$6,000.00")).toBeInTheDocument();
+
+    resolveSlow7d?.(buildPayload(7, 777));
+    await waitFor(() => {
+      expect(screen.getByText("$6,000.00")).toBeInTheDocument();
+      expect(screen.queryByText("$777.00")).not.toBeInTheDocument();
     });
   });
 });
