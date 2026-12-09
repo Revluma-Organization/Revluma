@@ -1661,63 +1661,6 @@ exports.updateIntelligenceFinding = async (req, res, next) => {
 
 const MAX_PERSISTED_EVIDENCE_ITEMS = 60;
 
-function _boundedScanReport(scan, { includeCompare = true } = {}) {
-  if (!scan || typeof scan !== 'object' || Array.isArray(scan)) return null;
-  const bounded = {
-    version: scan.version ?? 2,
-    scan_id: typeof scan.scan_id === 'string' ? scan.scan_id.slice(0, 80) : null,
-    share_url: typeof scan.share_url === 'string' ? scan.share_url.slice(0, 300) : null,
-    og_image_url: typeof scan.og_image_url === 'string' ? scan.og_image_url.slice(0, 300) : null,
-    scanned_at: typeof scan.scanned_at === 'string' ? scan.scanned_at.slice(0, 64) : null,
-    is_sample: Boolean(scan.is_sample),
-    persisted: Boolean(scan.persisted),
-    store: scan.store && typeof scan.store === 'object' ? scan.store : null,
-    score: typeof scan.score === 'number' ? scan.score : null,
-    score_band: typeof scan.score_band === 'string' ? scan.score_band.slice(0, 40) : null,
-    pillars: scan.pillars && typeof scan.pillars === 'object' ? scan.pillars : null,
-    summary: scan.summary && typeof scan.summary === 'object' ? scan.summary : null,
-    diagnostics: scan.diagnostics && typeof scan.diagnostics === 'object' ? scan.diagnostics : null,
-    checks: Array.isArray(scan.checks) ? scan.checks.slice(0, 30) : [],
-  };
-  if (includeCompare && scan.compare_report && typeof scan.compare_report === 'object') {
-    bounded.compare_report = _boundedScanReport(scan.compare_report, { includeCompare: false });
-  }
-  return bounded;
-}
-
-function _boundedStorefrontReview(review) {
-  if (!review || typeof review !== 'object' || Array.isArray(review)) return null;
-  const stores = Array.isArray(review.stores)
-    ? review.stores.slice(0, 4).map((store) => (store && typeof store === 'object' ? {
-      label: store.label || null,
-      name: store.name || null,
-      url: store.url || null,
-      status: store.status || null,
-      error: store.error || null,
-      is_shopify: store.is_shopify ?? null,
-      score: typeof store.score === 'number' ? store.score : null,
-      score_band: store.score_band || null,
-      pillars: store.pillars || null,
-      facts: store.facts || null,
-      issues: Array.isArray(store.issues) ? store.issues.slice(0, 12) : [],
-      strengths: Array.isArray(store.strengths) ? store.strengths.slice(0, 12) : [],
-      social_links: store.social_links || null,
-      apps: Array.isArray(store.apps) ? store.apps.slice(0, 20) : [],
-    } : null)).filter(Boolean)
-    : [];
-  const scanV2 = _boundedScanReport(review.scan_v2);
-  return {
-    kind: typeof review.kind === 'string' ? review.kind.slice(0, 40) : null,
-    ...(review.status ? { status: String(review.status).slice(0, 40) } : {}),
-    stores,
-    ...(scanV2 ? { scan_v2: scanV2 } : {}),
-    media: Array.isArray(review.media) ? review.media.slice(0, 12) : [],
-    social: review.social && typeof review.social === 'object' ? review.social : null,
-    model_status: review.model_status || null,
-    duration_ms: typeof review.duration_ms === 'number' ? review.duration_ms : null,
-  };
-}
-
 async function _persistStorefrontScanBestEffort(data) {
   const scanV2 = data?.storefront_review?.scan_v2;
   if (!scanV2 || typeof scanV2 !== 'object' || scanV2.is_sample || !scanV2.scan_id || scanV2.persisted) {
@@ -1807,6 +1750,63 @@ function _boundedResultForPersistence(data) {
     execution_trace: _sanitizeExecutionTrace(data?.execution_trace),
     agent_answer: _sanitizeAgentAnswer(data?.agent_answer),
     storefront_review: _boundedStorefrontReview(data?.storefront_review),
+  };
+}
+
+function _boundedScanReport(scan, { includeCompare = true } = {}) {
+  if (!scan || typeof scan !== 'object' || Array.isArray(scan)) return null;
+  const bounded = {
+    version: scan.version ?? 2,
+    scan_id: typeof scan.scan_id === 'string' ? scan.scan_id.slice(0, 80) : null,
+    share_url: typeof scan.share_url === 'string' ? scan.share_url.slice(0, 300) : null,
+    og_image_url: typeof scan.og_image_url === 'string' ? scan.og_image_url.slice(0, 300) : null,
+    scanned_at: typeof scan.scanned_at === 'string' ? scan.scanned_at.slice(0, 64) : null,
+    is_sample: Boolean(scan.is_sample),
+    persisted: Boolean(scan.persisted),
+    store: scan.store && typeof scan.store === 'object' ? scan.store : null,
+    score: typeof scan.score === 'number' ? scan.score : null,
+    score_band: typeof scan.score_band === 'string' ? scan.score_band.slice(0, 40) : null,
+    pillars: scan.pillars && typeof scan.pillars === 'object' ? scan.pillars : null,
+    summary: scan.summary && typeof scan.summary === 'object' ? scan.summary : null,
+    diagnostics: scan.diagnostics && typeof scan.diagnostics === 'object' ? scan.diagnostics : null,
+    checks: Array.isArray(scan.checks) ? scan.checks.slice(0, 30) : [],
+  };
+  if (includeCompare && scan.compare_report && typeof scan.compare_report === 'object') {
+    bounded.compare_report = _boundedScanReport(scan.compare_report, { includeCompare: false });
+  }
+  return bounded;
+}
+
+function _boundedStorefrontReview(review) {
+  if (!review || typeof review !== 'object' || Array.isArray(review)) return null;
+  const stores = Array.isArray(review.stores)
+    ? review.stores.slice(0, 4).map((store) => (store && typeof store === 'object' ? {
+      label: store.label || null,
+      name: store.name || null,
+      url: store.url || null,
+      status: store.status || null,
+      error: store.error || null,
+      is_shopify: store.is_shopify ?? null,
+      score: typeof store.score === 'number' ? store.score : null,
+      score_band: store.score_band || null,
+      pillars: store.pillars || null,
+      facts: store.facts || null,
+      issues: Array.isArray(store.issues) ? store.issues.slice(0, 12) : [],
+      strengths: Array.isArray(store.strengths) ? store.strengths.slice(0, 12) : [],
+      social_links: store.social_links || null,
+      apps: Array.isArray(store.apps) ? store.apps.slice(0, 20) : [],
+    } : null)).filter(Boolean)
+    : [];
+  const scanV2 = _boundedScanReport(review.scan_v2);
+  return {
+    kind: typeof review.kind === 'string' ? review.kind.slice(0, 40) : null,
+    ...(review.status ? { status: String(review.status).slice(0, 40) } : {}),
+    stores,
+    ...(scanV2 ? { scan_v2: scanV2 } : {}),
+    media: Array.isArray(review.media) ? review.media.slice(0, 12) : [],
+    social: review.social && typeof review.social === 'object' ? review.social : null,
+    model_status: review.model_status || null,
+    duration_ms: typeof review.duration_ms === 'number' ? review.duration_ms : null,
   };
 }
 
