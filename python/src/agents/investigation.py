@@ -383,13 +383,20 @@ PREFERRED_NAME_PATTERN = re.compile(r"\bcall me ([A-Za-z][\w'-]{1,24})\b", re.I)
 # noun anywhere in the message ("how are you doing on my sales?") wins over
 # the social reading, so business questions still investigate.
 SOCIAL_WELLBEING_PATTERN = re.compile(
-    r"\bhow(?:'s| is| are) you\b|\bhow (?:are|is) you doing\b|\bhow you doing\b"
-    r"|\bhow(?:'s| is) it going\b|\bhow are things\b|\bhow(?:'s| was) your day\b"
+    r"\bhow(?:['’]s| is| are) you\b|\bhow (?:are|is) you doing\b|\bhow you doing\b"
+    r"|\bhow(?:['’]s| is) it going\b|\bhow are things\b|\bhow(?:['’]s| was) your day\b"
     r"|\bhow do you feel\b|\bhow have you been\b|\bare you (?:okay|ok|awake|there|up)\b"
-    r"|\bwhat(?:'s| is) up\b|\bwhat(?:'s| is) new with you\b|\bwhat are you up to\b"
-    r"|\bhow(?:'s| is) life\b|\bhow(?:'s| is) everything (?:with you )?(?:going )?on your (?:side|end)\b"
+    r"|\bwhat(?:['’]s| is) up\b|\bwhat(?:['’]s| is) new with you\b|\bwhat are you up to\b"
+    r"|\bhow(?:['’]s| is) life\b|\bhow(?:['’]s| is) everything (?:with you )?(?:going )?on your (?:side|end)\b"
     r"|\bhow are things on your (?:side|end)\b|\blong time no see\b"
-    r"|\bhope you'?re (?:doing|well)\b|\bhope all is well\b|\bjust checking in\b", re.I)
+    r"|\bhope you['’]?re (?:doing|well)\b|\bhope all is well\b|\bjust checking in\b"
+    # Casual openers that are the whole message: "What's good", "whats up",
+    # "yo what's happening?", "sup", "wassup". Anchored so "what's good for
+    # conversion?" or "what's happening with my orders" never become chat.
+    r"|^\s*(?:(?:yo|hey|hi|hello|so|ok|okay)[\s,]+)?(?:what['’]?s|what\s+is|wats|wat['’]?s)\s+"
+    r"(?:good|up|happening|going\s+on|cracking|crackin['’]?|popping|poppin['’]?|new|the\s+word|the\s+vibe)"
+    r"(?:[\s,]+(?:with\s+you|chat|rev|man|bro|boss|friend|my\s+friend|today|guys))?\s*[?!.]*\s*$"
+    r"|^\s*(?:sup|wassup|wasup|wazzup|whaddup|whatsup|wsup)\b[\s\w,]{0,12}[?!.]*\s*$", re.I)
 SOCIAL_THANKS_PATTERN = re.compile(
     r"\bthanks\b|\bthank you\b|\bappreciate (?:it|you)\b|\bcheers\b"
     r"|\bwell done\b|\bgood (?:bot|job|work)\b|\bnice one\b|\bgreat work\b", re.I)
@@ -484,19 +491,21 @@ def _dynamic_conversational(message: str, classification: dict, intent: str,
     kind = classification.get("social_kind")
     if goal is None:
         if intent == INTENT_GREETING:
-            goal = ("greet the merchant back briefly and naturally; do not force a check-in, "
-                    "capability list, or follow-up question. " + address_hint)
+            goal = ("greet the merchant back warmly in their register and keep the conversation "
+                    "open, for example by asking how they are or how things are going; no "
+                    "capability list or pitch. " + address_hint)
         elif kind == "ack":
             goal = "acknowledge briefly and naturally. " + address_hint
         elif kind == "farewell":
             goal = "say a brief, natural goodbye without introducing anything new. " + address_hint
         elif kind == "wellbeing":
-            goal = ("Answer honestly without claiming human feelings or experiences; keep it brief "
-                    "and do not force a return question. " + address_hint)
+            goal = ("answer honestly as an AI without claiming human feelings or experiences, keep "
+                    "it warm and brief, and turn the question back to the merchant. " + address_hint)
         elif intent == INTENT_IDENTITY:
             goal = "explain plainly what Rev is and invite the merchant to share what they are working on"
         else:
-            goal = "reply naturally and briefly, matching the merchant's energy. " + address_hint
+            goal = ("reply naturally and briefly, matching the merchant's energy, and keep the "
+                    "conversation going. " + address_hint)
     understanding = routed.get("understanding_obj") or _synthetic_understanding(
         "greeting" if intent == INTENT_GREETING else "casual", goal)
     try:
@@ -1589,7 +1598,7 @@ def load_conversation_context(organization_id: str, user_id: str,
     rows, error = safe_query(db, """
         SELECT summary, context_window
         FROM conversations
-        WHERE id = :conversation_id::uuid AND organization_id = :org_id::uuid
+        WHERE id = CAST(:conversation_id AS uuid) AND organization_id = CAST(:org_id AS uuid)
         LIMIT 1
     """, {"conversation_id": conversation_id, "org_id": organization_id})
     if error:
@@ -1636,8 +1645,8 @@ def load_conversation_context(organization_id: str, user_id: str,
     history, history_error = safe_query(db, """
         SELECT role, content, created_at
         FROM conversation_messages
-        WHERE conversation_id = :conversation_id::uuid
-          AND organization_id = :org_id::uuid
+        WHERE conversation_id = CAST(:conversation_id AS uuid)
+          AND organization_id = CAST(:org_id AS uuid)
         ORDER BY sequence_number DESC
         LIMIT 6
     """, {"conversation_id": conversation_id, "org_id": organization_id})
@@ -1764,7 +1773,7 @@ def resolve_store_context(organization_id: str, db) -> dict:
         FROM stores s
         LEFT JOIN store_settings ss ON ss.store_id = s.id
         LEFT JOIN store_profiles sp ON sp.store_id = s.id
-        WHERE s.organization_id = :org_id::uuid
+        WHERE s.organization_id = CAST(:org_id AS uuid)
           AND s.status IN ('active', 'connected', 'syncing')
         ORDER BY s.id
     """, {"org_id": organization_id})
@@ -3529,9 +3538,9 @@ def _persist_conversation_state(organization_id: str, conversation_id: str | Non
             _text("""
                 UPDATE conversations
                 SET context_window = COALESCE(context_window, '{}'::jsonb)
-                    || jsonb_build_object('conversation_state', :state::jsonb),
+                    || jsonb_build_object('conversation_state', CAST(:state AS jsonb)),
                     updated_at = NOW()
-                WHERE id = :conversation_id::uuid AND organization_id = :org_id::uuid
+                WHERE id = CAST(:conversation_id AS uuid) AND organization_id = CAST(:org_id AS uuid)
             """),
             {"state": json.dumps(state), "conversation_id": conversation_id,
              "org_id": organization_id},
@@ -3672,10 +3681,10 @@ def persist_investigation_context(organization_id: str, user_id: str,
         db.execute(
             _text("""
                 UPDATE conversations
-                SET context_window = :context::jsonb,
+                SET context_window = CAST(:context AS jsonb),
                     summary = :summary,
                     updated_at = NOW()
-                WHERE id = :conversation_id::uuid AND organization_id = :org_id::uuid
+                WHERE id = CAST(:conversation_id AS uuid) AND organization_id = CAST(:org_id AS uuid)
             """),
             {"context": json.dumps(context_window), "summary": summary[:500],
              "conversation_id": conversation_id, "org_id": organization_id},
@@ -3713,9 +3722,9 @@ def persist_investigation_context(organization_id: str, user_id: str,
                     memory_source, authority_level, importance, is_active, expires_at,
                     source_conv_id
                 ) VALUES (
-                    :org_id::uuid, :user_id::uuid, 'context', 'rev.last_verified_investigation',
-                    :value::jsonb, 'inferred', 2, 3, true, NOW() + INTERVAL '30 days',
-                    :conversation_id::uuid
+                    CAST(:org_id AS uuid), CAST(:user_id AS uuid), 'context', 'rev.last_verified_investigation',
+                    CAST(:value AS jsonb), 'inferred', 2, 3, true, NOW() + INTERVAL '30 days',
+                    CAST(:conversation_id AS uuid)
                 )
                 ON CONFLICT (organization_id, memory_key)
                 DO UPDATE SET
@@ -3757,7 +3766,7 @@ def invalidate_investigation_memory(organization_id: str, db) -> bool:
             _text("""
                 UPDATE merchant_memories
                 SET is_active = false, updated_at = NOW()
-                WHERE organization_id = :org_id::uuid
+                WHERE organization_id = CAST(:org_id AS uuid)
                   AND memory_key = 'rev.last_verified_investigation'
             """),
             {"org_id": organization_id},
@@ -4608,7 +4617,7 @@ def _merchant_public_hosts(organization_id: str, db) -> list[str]:
         SELECT s.shop_domain, sp.primary_domain_host
         FROM stores s
         LEFT JOIN store_profiles sp ON sp.store_id = s.id
-        WHERE s.organization_id = :org_id::uuid
+        WHERE s.organization_id = CAST(:org_id AS uuid)
           AND s.status IN ('active', 'connected', 'syncing')
         ORDER BY s.id
         LIMIT 3
@@ -4630,7 +4639,7 @@ def _own_storefront_domain(organization_id: str, db) -> str | None:
         SELECT s.shop_domain, sp.primary_domain_host
         FROM stores s
         LEFT JOIN store_profiles sp ON sp.store_id = s.id
-        WHERE s.organization_id = :org_id::uuid
+        WHERE s.organization_id = CAST(:org_id AS uuid)
           AND s.status IN ('active', 'connected', 'syncing')
         ORDER BY s.id
         LIMIT 3
@@ -4665,7 +4674,7 @@ def _previous_storefront_scan_delta(organization_id: str, domain: str | None,
     rows, error = safe_query(db, """
         SELECT content, created_at
         FROM conversation_messages
-        WHERE organization_id = :org_id::uuid
+        WHERE organization_id = CAST(:org_id AS uuid)
           AND role = 'assistant'
           AND content::text LIKE '%%"storefront_review"%%'
         ORDER BY created_at DESC

@@ -93,6 +93,18 @@ _SUPPORTED_INVESTIGATION_INTENTS = frozenset({
     "finding_investigation", "traffic_investigation", "data_coverage",
 })
 
+# Turns the router already settled as conversation with Rev itself: small
+# talk ("What's good?", "What's up?"), who-are-you and what-can-you-do
+# questions, a clarification, or an open general message. They are answered
+# conversationally, never with a store investigation, so the "general
+# knowledge" heuristic has nothing to protect and only made Rev refuse to chat
+# ("What's good" was answered with an out-of-scope notice). Real off-domain
+# questions still meet _OUT_OF_DOMAIN, and trivia the router sends to the
+# knowledge path (e.g. "Who won the 1998 World Cup?") keeps the heuristic.
+_CONVERSATIONAL_INTENTS = frozenset({
+    "greeting", "social", "identity", "capability", "clarify", "general",
+})
+
 
 def capability_decision(message: str, *, has_conversation_context: bool = False,
                         intent: str | None = None) -> dict | None:
@@ -127,6 +139,7 @@ def capability_decision(message: str, *, has_conversation_context: bool = False,
         r"conversion|retention|churn|ltv|traffic|campaign|marketing|margin|profit|sku|merchant)\b", re.I)
     if not has_conversation_context \
             and intent not in _SUPPORTED_INVESTIGATION_INTENTS \
+            and intent not in _CONVERSATIONAL_INTENTS \
             and re.match(r"^(?:what|who|where|when)\b", text, re.I) \
             and not re.match(r"^(?:what\s+(?:can\s+you|are\s+you|is\s+rev|about)\b|where\s+did\b)", text, re.I) \
             and not commerce_terms.search(text):

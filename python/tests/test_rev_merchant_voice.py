@@ -43,8 +43,11 @@ def test_greeting_prompt_is_brief_and_preserves_history(monkeypatch):
     )
     assert result == "Hi, good to see you."
     assert "Yesterday we discussed retention" in captured[0]
-    assert "greet them back briefly" in captured[0].lower()
-    assert "do not force" in captured[0].lower()
+    assert "greet them back warmly" in captured[0].lower()
+    assert "do not force a business" in captured[0].lower()
+    # Two-way conversation: a light question back is allowed, the history is used.
+    assert "keep the conversation open" in captured[0].lower()
+    assert "build on it" in captured[0].lower()
 
 
 def test_preferred_title_instruction_present(monkeypatch):
