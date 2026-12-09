@@ -28,6 +28,7 @@ import {
   Zap, RefreshCw, Mic, AudioLines, Pencil,
   Trash2, ImageIcon, AlertCircle, RefreshCcw, Square, Search,
   ThumbsUp, ThumbsDown, Volume2, CheckCircle2, History, ShieldCheck,
+  Keyboard, CornerDownRight,
 } from "lucide-react";
 import { revConversationRoute } from "@/lib/workspaceNavigation";
 import { historyGroupLabel } from "@/lib/revHistory";
@@ -58,6 +59,13 @@ import { capabilityLabel, startCapabilityAuthorization } from "@/lib/shopifyAuth
 import { RevInvestigationView } from "@/components/rev/RevInvestigationView";
 import { InvestigationTimeline } from "@/components/rev/InvestigationTimeline";
 import { JumpToLatest } from "@/components/rev/JumpToLatest";
+import { RevAskAboutSelection, RevComposerQuote } from "@/components/rev/RevAskAboutSelection";
+import { RevFeedbackPanel, type RevFeedbackReason } from "@/components/rev/RevFeedbackPanel";
+import { RevMessageEditor } from "@/components/rev/RevMessageEditor";
+import { RevShortcutsDialog } from "@/components/rev/RevShortcutsDialog";
+import { RevTurnOutline } from "@/components/rev/RevTurnOutline";
+import { cleanQuote, composeQuotedQuestion, outlineLabel, parseQuotedQuestion } from "@/lib/revQuote";
+import { matchRevShortcut } from "@/lib/revShortcuts";
 import EvidencePanel from "@/components/rev/EvidencePanel";
 import { normaliseRevAnswer, coveredBy, legacyResponseToPayload, recordList, stringList, textValue } from "@/lib/revPresentation";
 import RevMarkdown from "@/components/rev/RevMarkdown";
@@ -443,9 +451,9 @@ function DockButton({ label, onClick, disabled, active, pressed, children }: {
   );
 }
 
-function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSend, onOpenEvidence, evidenceOpen, actionsDisabled, onFeedback, speechSupported, speaking, onReadAloud, isDark, t1, t2 }: {
+function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSend, onOpenEvidence, evidenceOpen, actionsDisabled, onFeedback, onFeedbackDetails, speechSupported, speaking, onReadAloud, isDark, t1, t2 }: {
   msg: Message; onCopy: (t: string) => void;
-  /** Put a sent question back in the composer to edit and resend it. */
+  /** Send an inline-edited question (ChatGPT edit-in-place) as a new turn. */
   onEdit?: (text: string) => void;
   /** The newest Rev turn keeps its dock visible; older ones reveal on hover/focus (fine pointers only). */
   latest?: boolean;
@@ -454,12 +462,16 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
   actionsDisabled?: boolean;
   onOpenEvidence?: (messageId: string) => void; evidenceOpen?: boolean;
   onFeedback: (msg: Message, rating: "up" | "down") => void;
+  /** Reason and comment after a thumbs down; resolves true when saved. */
+  onFeedbackDetails?: (msg: Message, reason: RevFeedbackReason, comment: string) => Promise<boolean>;
   speechSupported: boolean; speaking: boolean;
   onReadAloud: (msg: Message) => void;
   isDark: boolean; t1: string; t2: string;
 }) {
   const isRev = msg.role === "rev";
   const [copiedHere, setCopiedHere] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const copyTimer = useRef<number | null>(null);
   useEffect(() => () => { if (copyTimer.current !== null) window.clearTimeout(copyTimer.current); }, []);
 
@@ -484,20 +496,36 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
   // (alpha-05 light / alpha-08 dark), 18px radius, 16/24 text, max 70%;
   // Copy and Edit reveal under it on hover.
   if (!isRev) {
-    const question = typeof msg.content === "string" ? msg.content : "";
+    const raw = typeof msg.content === "string" ? msg.content : "";
+    // A quoted follow-up ("Ask Rev" on a passage) carries the passage as a
+    // leading Markdown blockquote; show it above the bubble like ChatGPT.
+    const { quote, question } = parseQuotedQuestion(raw);
     return (
       <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18, ease: "easeOut" }}
-        className="rev-turn rev-turn-user flex flex-col items-end gap-1 mb-5">
+        data-rev-turn-id={msg.id} data-rev-role="user"
+        className="rev-turn rev-turn-user flex flex-col items-end gap-1 mb-5 scroll-mt-4">
         {msg.imagePreview && <RevSentImage src={msg.imagePreview} isDark={isDark} />}
-        <div data-rev-user-message className="max-w-[85%] sm:max-w-[70%] rounded-[18px] px-4 py-2.5 text-[1rem] leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
-          style={{ background: "var(--cg-user-bubble)", color: "var(--cg-text)" }}>
-          {question}
-        </div>
-        {question && (
+        {quote && (
+          <div className="rev-sent-quote" data-rev-sent-quote="">
+            <CornerDownRight size={15} aria-hidden="true" className="mt-[3px] shrink-0" />
+            <p><span className="sr-only">Quoting: </span>{quote}</p>
+          </div>
+        )}
+        {editing && onEdit ? (
+          <RevMessageEditor initial={question} maxLength={MAX_QUESTION_LENGTH}
+            onCancel={() => setEditing(false)}
+            onSend={text => { setEditing(false); onEdit(quote ? composeQuotedQuestion(quote, text, MAX_QUESTION_LENGTH) : text); }} />
+        ) : (
+          <div data-rev-user-message className="max-w-[85%] sm:max-w-[70%] rounded-[18px] px-4 py-2.5 text-[1rem] leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+            style={{ background: "var(--cg-user-bubble)", color: "var(--cg-text)" }}>
+            {question}
+          </div>
+        )}
+        {question && !editing && (
           <div className="rev-dock flex items-center gap-0.5 -mr-1.5" role="group" aria-label="Message actions">
             <DockButton label="Copy message" onClick={() => onCopy(question)}><Copy size={16} /></DockButton>
-            {onEdit && <DockButton label="Edit message" onClick={() => onEdit(question)} disabled={actionsDisabled}><Pencil size={15} /></DockButton>}
+            {onEdit && <DockButton label="Edit message" onClick={() => setEditing(true)} disabled={actionsDisabled}><Pencil size={15} /></DockButton>}
           </div>
         )}
       </motion.div>
@@ -516,8 +544,9 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: "easeOut" }}
       data-latest={latest ? "true" : "false"}
+      data-rev-turn-id={msg.id} data-rev-role="rev"
       className="rev-turn rev-turn-rev flex gap-3 mb-10 group">
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0" data-rev-answer="">
         {/* "Thought for Ns", honestly: measured on this device from send to
             final answer, shown only for live turns that ran checks. */}
         {!msg.isStreaming && !msg.hasError && !msg.cancelled && typeof msg.durationMs === "number" && stepCount > 0 && (
@@ -570,6 +599,7 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
           <RevInvestigationView
             payload={msg.payload}
             streaming={false}
+            dark={isDark}
             evidenceOpen={evidenceOpen}
             onOpenEvidence={() => onOpenEvidence?.(msg.id)}
           />
@@ -615,7 +645,12 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
             ].map(({ rating, icon: Icon, label }) => {
               const active = msg.feedback === rating;
               return (
-                <DockButton key={rating} label={label} onClick={() => onFeedback(msg, rating)}
+                <DockButton key={rating} label={label} onClick={() => {
+                  // ChatGPT: a thumbs down opens "Tell us more"; any other
+                  // change (up, or clearing the down) closes it.
+                  setFeedbackOpen(rating === "down" && msg.feedback !== "down" && Boolean(onFeedbackDetails));
+                  onFeedback(msg, rating);
+                }}
                   disabled={actionsDisabled} active={active} pressed={active} isDark={isDark} t1={t1} t2={t2}>
                   <Icon size={16} fill={active ? "currentColor" : "none"} />
                 </DockButton>
@@ -625,6 +660,14 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
               <RotateCcw size={16} />
             </DockButton>
           </div>
+        )}
+        {feedbackOpen && msg.feedback === "down" && onFeedbackDetails && (
+          <RevFeedbackPanel onClose={() => setFeedbackOpen(false)}
+            onSubmit={async (reason, comment) => {
+              const saved = await onFeedbackDetails(msg, reason, comment);
+              if (saved) setFeedbackOpen(false);
+              return saved;
+            }} />
         )}
       </div>
     </motion.div>
@@ -661,14 +704,14 @@ function RevCallNotice({ call, isDark, t2 }: { call: RevLiveCall; isDark: boolea
   return (
     <div role={isError ? "alert" : "status"} data-rev-call-notice=""
       className="mb-2 flex items-start gap-2 rounded-2xl px-3.5 py-2.5 text-[0.8rem] leading-snug"
-      style={{ background: isError ? "rgba(220,38,38,0.06)" : (isDark ? "rgba(255,255,255,0.04)" : "#F4F2FD"),
-        border: `1px solid ${isError ? "rgba(220,38,38,0.2)" : (isDark ? "#262626" : "#E4E1F7")}`,
-        color: isError ? (isDark ? "#fca5a5" : "#b91c1c") : t2 }}>
+      style={{ background: isError ? (isDark ? "rgba(255,103,100,0.08)" : "rgba(224,46,42,0.05)") : "var(--cg-a04)",
+        border: `1px solid ${isError ? (isDark ? "rgba(255,103,100,0.25)" : "rgba(224,46,42,0.20)") : "var(--cg-border)"}`,
+        color: isError ? "var(--cg-danger)" : "var(--cg-text-2)" }}>
       {isError ? <AlertCircle size={14} className="mt-[1px] shrink-0" aria-hidden="true" />
         : <AudioLines size={14} className="mt-[1px] shrink-0" aria-hidden="true" />}
       <span className="min-w-0 flex-1">{text}</span>
       <button type="button" onClick={call.dismiss} aria-label="Dismiss call message"
-        className="-my-1 -mr-1.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6F66FF] dark:hover:bg-white/10">
+        className="rev-cg-icon-btn -my-1 -mr-1.5 shrink-0" style={{ minWidth: 28, height: 28, borderRadius: 9999 }}>
         <X size={13} />
       </button>
     </div>
@@ -676,7 +719,8 @@ function RevCallNotice({ call, isDark, t2 }: { call: RevLiveCall; isDark: boolea
 }
 
 function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate, placeholder, disabled, sendDisabled,
-  onSend, onFile, onStop, thinking, attachment, onRemoveAttachment, onCall, callSupported = true, card, border, t1, t2, isDark, maxLength = MAX_QUESTION_LENGTH }: {
+  onSend, onFile, onStop, thinking, attachment, onRemoveAttachment, onCall, callSupported = true, card, border, t1, t2, isDark, maxLength = MAX_QUESTION_LENGTH,
+  quote, onRemoveQuote, suggestion, onAcceptSuggestion }: {
   inputRef: React.RefObject<HTMLTextAreaElement>;
   value: string; onChange: React.ChangeEventHandler<HTMLTextAreaElement>;
   onKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement>;
@@ -690,6 +734,10 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
   onStop?: () => void; thinking: boolean;
   /** Start a live voice call with Rev. */
   onCall?: () => void; callSupported?: boolean;
+  /** A highlighted passage the next question is about ("Ask Rev"). */
+  quote?: string | null; onRemoveQuote?: () => void;
+  /** Composer prediction: a suggested next message, accepted with Tab. */
+  suggestion?: string | null; onAcceptSuggestion?: (text: string) => void;
   card: string; border: string; t1: string; t2: string; isDark: boolean;
 }) {
   // `over` is strictly beyond the bound (the textarea maxLength normally makes
@@ -734,7 +782,21 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
     focusFieldEnd();
   };
   const dictationErrorId = useId();
+  const suggestionHintId = useId();
+  const offerSuggestion = Boolean(suggestion && onAcceptSuggestion && !value && !dictating && !disabled);
+  const acceptSuggestion = () => {
+    if (!suggestion || !onAcceptSuggestion) return;
+    onAcceptSuggestion(suggestion);
+    focusFieldEnd();
+  };
   const handleFieldKeyDown: React.KeyboardEventHandler<HTMLTextAreaElement> = event => {
+    // ChatGPT composer predictions: Tab puts the suggestion in the box to
+    // edit; it is never sent on its own. Shift+Tab keeps normal focus order.
+    if (event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && offerSuggestion) {
+      event.preventDefault();
+      acceptSuggestion();
+      return;
+    }
     // Sending mid-dictation keeps what was transcribed, then sends it.
     // No polish pass: the question is sent as shown.
     if (dictating && event.key === "Enter" && !event.shiftKey) stopDictation({ polish: false });
@@ -763,9 +825,11 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
           </motion.div>
         )}
       </AnimatePresence>
+      {quote && <RevComposerQuote text={quote} onRemove={() => { onRemoveQuote?.(); inputRef.current?.focus(); }} />}
       <textarea ref={inputRef} value={value} onChange={handleFieldChange} onKeyDown={handleFieldKeyDown} onPaste={onPaste}
-        placeholder={dictating ? "Listening…" : placeholder} aria-label="Message Rev" rows={1} disabled={disabled}
-        readOnly={dictating} aria-describedby={dictation.error ? dictationErrorId : undefined}
+        placeholder={dictating ? "Listening…" : offerSuggestion ? suggestion ?? placeholder : quote ? "Ask about this passage" : placeholder}
+        aria-label="Message Rev" rows={1} disabled={disabled}
+        readOnly={dictating} aria-describedby={[dictation.error ? dictationErrorId : "", offerSuggestion ? suggestionHintId : ""].filter(Boolean).join(" ") || undefined}
         maxLength={maxLength}
         className="rev-composer-field block w-full bg-transparent text-[1rem] leading-6 outline-none focus-visible:!outline-none resize-none px-4 pt-3.5 pb-1 max-h-52 [scrollbar-width:thin]"
         style={{ color: "var(--cg-text)", minHeight: 24 }} />
@@ -790,13 +854,22 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
         </p>
       )}
       <span className="sr-only" role="status">{dictation.listening ? "Listening. Your words appear in the message field." : dictation.polishing ? "Adding punctuation." : ""}</span>
+      {offerSuggestion && <span id={suggestionHintId} className="sr-only">Suggested message: {suggestion}. Press Tab to use it.</span>}
       {dictating ? (
         <RevDictationBar startedAt={dictation.startedAt} stream={dictation.stream}
           activityRef={dictation.activityRef} starting={dictation.starting}
           onCancel={abandonDictation} onDone={finishDictation} isDark={isDark} t2={t2} />
       ) : (
       <div className="flex items-center justify-between px-2 pb-2">
-        <AttachMenu onFile={onFile} t1={t1} />
+        <div className="flex min-w-0 items-center gap-1">
+          <AttachMenu onFile={onFile} t1={t1} />
+          {offerSuggestion && (
+            <button type="button" onClick={acceptSuggestion} className="rev-suggestion-accept"
+              data-rev-suggestion-accept="" aria-label={`Use suggested message: ${suggestion}`} title="Use suggested message">
+              <kbd aria-hidden="true">Tab</kbd>Use suggestion
+            </button>
+          )}
+        </div>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           {dictation.supported ? (
             <button type="button" onClick={startDictation} disabled={voiceBlocked}
@@ -909,8 +982,10 @@ function historyPalette(isDark: boolean): React.CSSProperties {
 // element is the focus-return target for the nested rename/delete dialog.
 function ConversationHistoryList({
   conversations, activeId, loading, error, onRetry, query, onQuery, onNew, onSelect,
-  onRename, onDelete, pagination, isDark, onClose,
+  onRename, onDelete, pagination, isDark, onClose, focusSearch = false,
 }: {
+  /** Opened with Ctrl/Cmd+K: put the caret in the search field. */
+  focusSearch?: boolean;
   conversations: Conversation[]; activeId: string | null; loading: boolean;
   error: string | null; onRetry: () => void;
   query: string; onQuery: (value: string) => void;
@@ -970,7 +1045,7 @@ function ConversationHistoryList({
         <div className="flex h-11 items-center gap-2 rounded-full border px-4 transition-[border-color,box-shadow] duration-200 focus-within:border-[var(--h-text)] focus-within:shadow-[0_0_0_4px_var(--h-ring)]"
           style={{ background: "var(--h-surface)", borderColor: "var(--h-border)" }}>
           <Search size={15} aria-hidden="true" style={{ color: "var(--h-faint)" }} />
-          <input value={query} onChange={event => onQuery(event.target.value)}
+          <input autoFocus={focusSearch} value={query} onChange={event => onQuery(event.target.value)}
             placeholder="Search conversations" aria-label="Search conversations"
             className="w-full min-w-0 bg-transparent text-[13.5px] outline-none placeholder:text-[var(--h-faint)]" style={{ color: "var(--h-text)" }} />
           {query && <button onClick={() => onQuery("")} aria-label="Clear search"
@@ -1245,6 +1320,19 @@ export default function RevIntell() {
   // announced assertively by their visible role="alert" bubble, so this region
   // carries only the non-error transitions (polite) and urgent session failures.
   const [announcement, setAnnouncement] = useState<{ text: string; assertive: boolean } | null>(null);
+  // Parity pass 2: quoted follow-up, shortcuts panel, toast, history search focus.
+  const [quote, setQuote] = useState<string | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [historySearchFocus, setHistorySearchFocus] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((text: string) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    setToast(text);
+    toastTimerRef.current = window.setTimeout(() => { setToast(null); toastTimerRef.current = null; }, 2400);
+  }, []);
+  useEffect(() => () => { if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current); }, []);
+  useEffect(() => { if (!menuOpen) setHistorySearchFocus(false); }, [menuOpen]);
 
   const bottomRef = useRef<HTMLDivElement>(null);
   const abortRef  = useRef<AbortController | null>(null);
@@ -1334,11 +1422,60 @@ export default function RevIntell() {
   const scrollBoxRef = useRef<HTMLDivElement>(null);
   const pinnedRef = useRef(true);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
+  // ChatGPT web (since Nov 2024): a sent question scrolls to the top of the
+  // view and the answer streams below it without auto-scrolling. A spacer
+  // after the thread makes that position reachable while the answer is short
+  // and shrinks as it grows, so nothing on screen moves. Following resumes
+  // only when the merchant scrolls to the bottom themselves.
+  const anchorIdRef = useRef<string | null>(null);
+  const anchorScrollPendingRef = useRef(false);
+  const spacerRef = useRef<HTMLDivElement>(null);
+  const contentEndRef = useRef<HTMLDivElement>(null);
+  const userScrollAtRef = useRef(0);
+  const markUserScroll = () => { userScrollAtRef.current = Date.now(); };
+  const clearAnchor = useCallback(() => {
+    anchorIdRef.current = null;
+    anchorScrollPendingRef.current = false;
+    if (spacerRef.current) spacerRef.current.style.height = "0px";
+  }, []);
+  const layoutAnchor = useCallback(() => {
+    const box = scrollBoxRef.current;
+    const spacer = spacerRef.current;
+    const end = contentEndRef.current;
+    if (!anchorIdRef.current || !box || !spacer || !end) return;
+    const turns = Array.from(box.querySelectorAll<HTMLElement>('[data-rev-turn-id][data-rev-role="user"]'));
+    const node = turns.find(element => element.dataset.revTurnId === anchorIdRef.current) ?? turns[turns.length - 1];
+    if (!node) return;
+    const boxTop = box.getBoundingClientRect().top;
+    const nodeTop = node.getBoundingClientRect().top - boxTop + box.scrollTop;
+    const contentEnd = end.getBoundingClientRect().top - boxTop + box.scrollTop;
+    const gap = 16;
+    spacer.style.height = `${Math.max(0, Math.round(box.clientHeight - (contentEnd - nodeTop) - gap))}px`;
+    if (anchorScrollPendingRef.current) {
+      anchorScrollPendingRef.current = false;
+      const top = Math.max(0, nodeTop - gap);
+      try {
+        if (typeof box.scrollTo === "function") box.scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
+      } catch { /* jsdom or a read-only scroll position */ }
+    }
+  }, [reducedMotion]);
+  useLayoutEffect(() => { layoutAnchor(); });
+  useEffect(() => {
+    const box = scrollBoxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => layoutAnchor());
+    observer.observe(box);
+    const thread = box.firstElementChild;
+    if (thread) observer.observe(thread);
+    return () => observer.disconnect();
+  }, [layoutAnchor]);
   const handleScrollBoxScroll = () => {
     const box = scrollBoxRef.current;
     if (!box) return;
     const distance = box.scrollHeight - box.scrollTop - box.clientHeight;
-    pinnedRef.current = distance < 80;
+    // With a question anchored, only the merchant's own scrolling (wheel,
+    // touch, keys, scrollbar) re-arms following; growth of the answer does not.
+    if (!anchorIdRef.current || Date.now() - userScrollAtRef.current < 800) pinnedRef.current = distance < 80;
     // Hysteresis: the pill appears past 160px and the pinned auto-follow
     // resumes under 80px, so a small overscroll never flickers the pill.
     setShowJumpToLatest(prev => (prev ? distance > 80 : distance > 160));
@@ -1667,7 +1804,10 @@ export default function RevIntell() {
     setAttachmentError(null);
     setCopyError(null);
     setInput("");
-  }, []);
+    setQuote(null);
+    clearAnchor();
+    pinnedRef.current = true;
+  }, [clearAnchor]);
 
   useLayoutEffect(() => {
     // Any concrete conversation in the URL ends a pending new-chat intent.
@@ -1847,7 +1987,15 @@ export default function RevIntell() {
     let voiceOutcome: VoiceAskOutcome | null = null;
     const turn = ++turnRequestRef.current;
     turnPendingRef.current = true;
-    pinnedRef.current = true;
+    const questionId = `u${Date.now()}-${turn}`;
+    if (voice) {
+      pinnedRef.current = true;
+    } else {
+      // Anchor the new question at the top of the view (ChatGPT web).
+      pinnedRef.current = false;
+      anchorIdRef.current = questionId;
+      anchorScrollPendingRef.current = true;
+    }
     // A pending retry draft means this submission recovers a prior failed turn.
     announce(findingRetryDraft ? "Retrying your question." : "Sending your question.");
     const isCurrent = () => turn === turnRequestRef.current;
@@ -1894,7 +2042,7 @@ export default function RevIntell() {
     const sid = `r${Date.now()}-${turn}`;
     setMessages(prev => {
       const placeholder: Message = { id: sid, role: "rev", content: "", timestamp: new Date(), isStreaming: true, steps: [], persistence: "unknown", imageAssisted: Boolean(turnImage), startedAt: Date.now() };
-      const question: Message = { id: `u${Date.now()}-${turn}`, role: "user", content: trimmed, timestamp: new Date(), imageAssisted: Boolean(turnImage), imagePreview: turnImage?.preview, voice: voice || undefined };
+      const question: Message = { id: questionId, role: "user", content: trimmed, timestamp: new Date(), imageAssisted: Boolean(turnImage), imagePreview: turnImage?.preview, voice: voice || undefined };
       const index = !voice && findingRetryDraft?.recoverInPlace ? prev.findIndex(message => message.id === findingRetryDraft.messageId) : -1;
       if (index === prev.length - 1 && index > 0 && prev[index].persistence === "not-persisted") {
         return prev.map((message, position) => position === index ? placeholder
@@ -1922,6 +2070,7 @@ export default function RevIntell() {
       if (!isCurrent() || voice) return;
       draftSubmissionRef.current = null;
       setInput("");
+      setQuote(null);
       if (inputRef.current) inputRef.current.style.height = "auto";
       if (capturedImage) setImageAttachment(null);
     };
@@ -2399,8 +2548,31 @@ export default function RevIntell() {
     void executeServerRetry(question, sid, activeId);
   }, [activeId, danglingUserTurn, executeServerRetry, messages]);
 
+  // The composer's question, with any quoted passage ("Ask Rev") in front.
+  const sendComposer = () => send(quote ? composeQuotedQuestion(quote, input, MAX_QUESTION_LENGTH) : input);
+  const focusComposerEnd = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const field = inputRef.current;
+      if (!field) return;
+      field.focus();
+      const end = field.value.length;
+      try { field.setSelectionRange(end, end); } catch { /* not focusable yet */ }
+    });
+  }, []);
   const handleKey = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void sendComposer(); return; }
+    // ↑ in an empty message box brings back the last question to edit.
+    if (e.key === "ArrowUp" && !input && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !thinking) {
+      const last = [...messages].reverse().find(message => message.role === "user" && isTurn(message) && !message.voice
+        && typeof message.content === "string" && message.content.trim());
+      if (!last || typeof last.content !== "string") return;
+      e.preventDefault();
+      const recalled = parseQuotedQuestion(last.content);
+      inputEditedRef.current = true;
+      setInput(recalled.question);
+      setQuote(recalled.quote);
+      focusComposerEnd();
+    }
   };
   const resize = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     inputEditedRef.current = true;
@@ -2441,10 +2613,27 @@ export default function RevIntell() {
     setMessages(list => list.map(item => (item.id === msg.id ? { ...item, feedback: next } : item)));
     try {
       await api.post("/rev/message-feedback", { message_id: messageId, rating: next });
+      if (next === "up") showToast("Thanks for your feedback");
     } catch {
       setMessages(list => list.map(item => (item.id === msg.id ? { ...item, feedback: previous } : item)));
     }
-  }, []);
+  }, [showToast]);
+
+  // Thumbs-down details (ChatGPT "Tell us more"): the down rating is already
+  // stored; this adds the reason and an optional comment to the same row.
+  const submitFeedbackDetails = useCallback(async (msg: Message, reason: RevFeedbackReason, comment: string) => {
+    const messageId = typeof msg.payload?.message_id === "string" && msg.payload.message_id ? msg.payload.message_id : null;
+    if (!messageId) return false;
+    try {
+      await api.post("/rev/message-feedback", {
+        message_id: messageId, rating: "down", reason, ...(comment ? { comment } : {}),
+      });
+      showToast("Thanks for your feedback");
+      return true;
+    } catch {
+      return false;
+    }
+  }, [showToast]);
 
   // ── Read aloud (ChatGPT-UI study §5: TTS in the action dock) ───────────────
   // Feature-detected: the button exists only where the platform can actually
@@ -2573,10 +2762,97 @@ export default function RevIntell() {
   const t1   = isDark ? "#F5F5F5" : "#0d0d0d";
   const t2   = isDark ? "#A3A3A3" : "#5d5d5d";
 
+  // Composer prediction (ChatGPT, Dec 2026): after an answer, Rev's first
+  // suggested follow-up waits in the empty message box; Tab accepts it.
+  const composerSuggestion = useMemo(() => {
+    if (thinking || callActive) return null;
+    const last = [...messages].reverse().find(isTurn);
+    if (!last || last.role !== "rev" || last.isStreaming || last.hasError || last.cancelled) return null;
+    const first = stringList(last.payload?.investigation?.follow_ups)[0]?.trim();
+    return first && first.length <= MAX_QUESTION_LENGTH ? first : null;
+  }, [messages, thinking, callActive]);
+
+  // Conversation outline (ChatGPT, 5+ responses): one entry per question.
+  const outlineItems = useMemo(() => messages
+    .filter(message => message.role === "user" && isTurn(message) && typeof message.content === "string" && message.content.trim())
+    .map(message => ({ id: message.id, label: outlineLabel(message.content as string) })),
+  [messages]);
+  const jumpToTurn = useCallback((id: string) => {
+    const box = scrollBoxRef.current;
+    const node = Array.from(box?.querySelectorAll<HTMLElement>("[data-rev-turn-id]") ?? []).find(element => element.dataset.revTurnId === id);
+    if (!box || !node) return;
+    pinnedRef.current = false;
+    const top = node.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 16;
+    try { box.scrollTo({ top: Math.max(0, top), behavior: reducedMotion ? "auto" : "smooth" }); } catch { /* jsdom */ }
+  }, [reducedMotion]);
+
+  // Keyboard shortcuts (ChatGPT web parity; lib/revShortcuts). One window
+  // listener reads the latest page state through a ref.
+  const shortcutRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  shortcutRef.current = (event: KeyboardEvent) => {
+    if (event.defaultPrevented) return;
+    const action = matchRevShortcut(event);
+    if (!action) return;
+    if (action === "show-shortcuts") { event.preventDefault(); setShortcutsOpen(open => !open); return; }
+    const dialogOpen = menuOpen || evidenceFor !== null || renameModalId !== null || deleteConfirmId !== null || shortcutsOpen;
+    if (dialogOpen) {
+      if (action === "toggle-history" && menuOpen) { event.preventDefault(); setMenuOpen(false); }
+      return;
+    }
+    switch (action) {
+      case "new-chat":
+        event.preventDefault();
+        newChat();
+        focusComposerEnd();
+        return;
+      case "search-chats":
+        event.preventDefault();
+        setHistorySearchFocus(true);
+        setMenuOpen(true);
+        return;
+      case "toggle-history":
+        event.preventDefault();
+        setHistorySearchFocus(false);
+        setMenuOpen(open => !open);
+        return;
+      case "focus-composer":
+        event.preventDefault();
+        focusComposerEnd();
+        return;
+      case "copy-last-code": {
+        event.preventDefault();
+        const blocks = scrollBoxRef.current?.querySelectorAll<HTMLElement>("[data-rev-code-block] pre");
+        const last = blocks && blocks.length > 0 ? blocks[blocks.length - 1] : null;
+        if (last?.textContent) void copy(last.textContent.replace(/\n$/, ""));
+        else showToast("There is no code block to copy");
+        return;
+      }
+      case "delete-chat":
+        if (!activeId) return;
+        event.preventDefault();
+        dialogReturnRef.current = null;
+        setDeleteConfirmId(activeId);
+        return;
+      case "stop-generating":
+        if (!thinking || callActive) return;
+        event.preventDefault();
+        stopGeneration();
+        return;
+    }
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => shortcutRef.current(event);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const inputProps = {
     inputRef, value: input, onChange: resize, onKeyDown: handleKey, onPaste: handlePaste,
     onDictate: (text: string) => { inputEditedRef.current = true; setInput(text); },
-    onSend: () => send(input), onFile: handleFile,
+    onSend: () => { void sendComposer(); }, onFile: handleFile,
+    quote, onRemoveQuote: () => setQuote(null),
+    suggestion: composerSuggestion,
+    onAcceptSuggestion: (text: string) => { inputEditedRef.current = true; setInput(text); },
     onCall: () => { void call.start(); }, callSupported: call.supported,
     attachment: imageAttachment, onRemoveAttachment: removeAttachment,
     thinking,
@@ -2648,6 +2924,11 @@ export default function RevIntell() {
           // History lives only in the drawer this opens (no persistent side
           // rail), so the workspace keeps its full width and one history has
           // one control, at the top right of every width.
+          <>
+          <button type="button" onClick={() => setShortcutsOpen(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts"
+            className="rev-cg-icon-btn max-lg:!hidden mr-1" style={{ width: 40, height: 40, borderRadius: 9999 }}>
+            <Keyboard size={18} aria-hidden="true" />
+          </button>
           <button onClick={() => setMenuOpen(v => !v)}
             aria-label={menuOpen ? "Close conversation history" : "Open conversation history"} aria-expanded={menuOpen}
             title="Conversation history"
@@ -2655,6 +2936,7 @@ export default function RevIntell() {
             <History size={15} aria-hidden="true" />
             <span className="max-sm:sr-only">History</span>
           </button>
+          </>
         }
       />
         {findingRetryDraft && <div role="status" aria-label="Question recovery" className="max-h-[25dvh] shrink-0 overflow-y-auto px-4 py-2 text-xs" style={{ color: t1 }}>
@@ -2674,7 +2956,9 @@ export default function RevIntell() {
 
       {/* Main content */}
       <div className="flex-1 min-h-0 relative">
-      <div ref={scrollBoxRef} onScroll={handleScrollBoxScroll} data-testid="rev-scroll-box" className="absolute inset-0 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
+      <div ref={scrollBoxRef} onScroll={handleScrollBoxScroll} onWheel={markUserScroll} onTouchMove={markUserScroll}
+        onPointerDown={markUserScroll} onKeyDown={markUserScroll}
+        data-testid="rev-scroll-box" className="absolute inset-0 overflow-y-auto" style={{ scrollbarWidth: "none" }}>
 
         {/* Conversation loading */}
         {convLoading && (
@@ -2991,15 +3275,7 @@ export default function RevIntell() {
               <RevLiveTranscriptLine key={item.key} entry={item.entry} isDark={isDark} t1={t1} t2={t2} />
             ) : ((msg: Message) => (
               <Bubble key={msg.id} msg={msg} onCopy={copy}
-                onEdit={text => {
-                  inputEditedRef.current = true; setInput(text);
-                  window.requestAnimationFrame(() => {
-                    const field = inputRef.current;
-                    if (!field) return;
-                    field.focus();
-                    try { field.setSelectionRange(text.length, text.length); } catch { /* not focusable yet */ }
-                  });
-                }}
+                onEdit={msg.voice ? undefined : text => { void send(text); }}
                 latest={msg.id === latestRevId}
                 actionsDisabled={thinking}
                 onRetry={() => void handleRetry(msg)} onSend={send}
@@ -3007,6 +3283,7 @@ export default function RevIntell() {
                 onOpenEvidence={(messageId) => setEvidenceFor(current => (current === messageId ? null : messageId))}
                 evidenceOpen={evidenceFor === msg.id}
                 onFeedback={submitFeedback}
+                onFeedbackDetails={submitFeedbackDetails}
                 speechSupported={speechSupported}
                 speaking={speakingId === msg.id}
                 onReadAloud={toggleReadAloud}
@@ -3020,11 +3297,23 @@ export default function RevIntell() {
                 </button>
               </div>
             )}
+            <div ref={contentEndRef} aria-hidden="true" />
+            <div ref={spacerRef} aria-hidden="true" data-rev-anchor-spacer="" style={{ height: 0 }} />
             <div ref={bottomRef} />
           </div>
         )}
       </div>
       <JumpToLatest visible={showJumpToLatest} onClick={jumpToLatest} dark={isDark} />
+      {showThread && !convLoading && !convNotFound && !convError && (
+        <RevTurnOutline items={outlineItems} scrollBox={scrollBoxRef} onJump={jumpToTurn} />
+      )}
+      <RevAskAboutSelection scope={scrollBoxRef} dark={isDark} disabled={call.inCall}
+        onAsk={text => {
+          const passage = cleanQuote(text);
+          if (!passage) return;
+          setQuote(passage);
+          focusComposerEnd();
+        }} />
       </div>
 
       {/* Sticky input — active conversation */}
@@ -3067,7 +3356,7 @@ export default function RevIntell() {
                 transition={{ type: "spring", stiffness: 380, damping: 38 }}
                 className="relative z-10 m-2 h-[calc(100%-16px)] w-[min(400px,calc(100vw-16px))] max-w-full overflow-hidden rounded-[24px] border sm:m-3 sm:h-[calc(100%-24px)]"
                 style={{ borderColor: isDark ? "#262626" : "#E8E6E1", boxShadow: isDark ? "0 24px 60px -20px rgba(0,0,0,0.75)" : "0 24px 60px -24px rgba(12,10,29,0.35), 0 4px 12px -6px rgba(12,10,29,0.12)" }}>
-                <ConversationHistoryList onClose={() => setMenuOpen(false)}
+                <ConversationHistoryList onClose={() => setMenuOpen(false)} focusSearch={historySearchFocus}
                   conversations={conversations} activeId={activeId}
                   loading={historyLoading} error={historyError}
                   onRetry={() => void loadConversations()}
@@ -3210,6 +3499,11 @@ export default function RevIntell() {
         document.body
       )}
 
+      <RevShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} dark={isDark} />
+      {toast && createPortal(
+        <div role="status" className="rev-cg rev-toast" data-tone={isDark ? "dark" : "light"} data-rev-toast="">{toast}</div>,
+        document.body,
+      )}
       {copyError && <p role="alert" className="fixed bottom-6 left-4 right-4 z-50 rounded-xl border p-3 text-sm" style={{ background: card, color: t1 }}>{copyError}</p>}
       {/* Copy toast */}
         {copied && (
@@ -3229,7 +3523,7 @@ export default function RevIntell() {
           conversation announcement fires in the workspace (loading, submission,
           acceptance, completion, handoff, recovery) — never during a modal
           interaction — so this never drops one. */}
-      {!(menuOpen || evidenceFor !== null || renameModalId !== null || deleteConfirmId !== null) && (
+      {!(menuOpen || shortcutsOpen || evidenceFor !== null || renameModalId !== null || deleteConfirmId !== null) && (
         <div role={announcement?.assertive ? "alert" : "status"}
           className="sr-only" data-testid="rev-status-region">{announcement?.text ?? ""}</div>
       )}

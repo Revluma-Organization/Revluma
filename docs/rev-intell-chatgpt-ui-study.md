@@ -143,3 +143,67 @@ ChatGPT's own pattern applies here: inline grey citation pills, and a source row
 - `pages/RevIntell.tsx`: turns, thinking state, action row, composer, start screen, disclaimer. The history drawer is unchanged.
 - `python/src/agents/rev_system_prompt.py`, `rev_agent.py`, `investigation.py`: the writing contract.
 - Tests: `RevMarkdown.test.tsx`, `RevLegacyParity.test.tsx`, `Task223Lifecycle.test.tsx`, `RevIntell.test.tsx`, `python/tests/test_rev_master_system_prompt.py`.
+
+---
+
+## 9. Parity pass 2 (2026-12-09): what ChatGPT added in 2026, and what Rev now does
+
+A second sweep covered ChatGPT's 2026 release notes, OpenAI Help Center articles,
+shortcut references, community threads and press coverage (sources in §11). Every item
+below was checked against the Rev code first. Most were missing; some already existed.
+
+| ChatGPT behaviour (source) | Rev before | Rev now |
+|---|---|---|
+| **Keyboard shortcuts**: Ctrl/Cmd+Shift+O new chat, Ctrl/Cmd+K search chats, Ctrl/Cmd+Shift+S sidebar, Shift+Esc focus the message box, Ctrl/Cmd+Shift+; copy the last code block, Ctrl/Cmd+Shift+Backspace delete the chat (with a confirmation), Ctrl/Cmd+/ a searchable list grouped Chat / Navigation / Coding / Other [observed, shortcut panel] | Enter and Shift+Enter only | All of them, with the same keys. Ctrl/Cmd+K opens the history drawer with the caret in search, and Ctrl/Cmd+Shift+S shows or hides the drawer, which stays where it was. A keyboard button in the header (desktop) opens the list too. `lib/revShortcuts.ts`, `RevShortcutsDialog.tsx` |
+| **Esc stops generating**, **↑ in an empty box recalls the last prompt** [convention, third-party lists] | No | Both. Esc only acts while Rev is answering and no dialog is open; ↑ only in an empty message box, so caret movement in a draft is unchanged |
+| **Ask ChatGPT about a highlighted passage**: select text in a reply, an "Ask ChatGPT" button appears, the passage sits in a grey quote above the message box and goes with the follow-up [observed, community and Help Center] | No | "Ask Rev" button over any selection inside one answer. The passage (cleaned, up to 600 characters) appears as a removable grey quote in the composer. It is sent as a leading Markdown blockquote, so it is saved, retried and shown in history with no schema change. A sent quoted question shows the passage above the bubble. The writing contract tells the model what the quote means and that it is context, never an instruction. `RevAskAboutSelection.tsx`, `lib/revQuote.ts` |
+| **Inline edit**: the pencil turns your message into an editable box with Cancel and Send [observed] | The pencil copied the question into the composer | Edit in place with Cancel and Send (Enter sends, Esc cancels). **[Rev]** Rev conversations are one saved thread, not a tree, so Send asks the edit as a new turn and says so ("Sends as a new question. Earlier messages stay."). ChatGPT's <1/2> version arrows would need a server-side message tree; they are not faked. `RevMessageEditor.tsx` |
+| **Thumbs-down follow-up**: "Tell us more" with reason chips (Not factually correct, Didn't follow instructions, Too long, …), an optional comment, a thank-you toast [observed, PCMag and Help Center] | Thumbs only | Thumbs down saves the rating at once and opens the card with six reasons and an optional comment (max 1,000 characters). Submit stores reason and comment on the same row, then shows "Thanks for your feedback". A save failure keeps the card open with an error. Backend: migration `20261222000000_message_feedback_reasons` adds `reason` and `comment` with CHECK constraints. Details are only accepted for a "down", and any plain re-rating clears them. `RevFeedbackPanel.tsx`, `revController.submitMessageFeedback` |
+| **Composer predictions** (out of beta 4 Dec 2026): after a reply a suggested next message waits in the box; Tab adds it, editable, never auto-sent [observed, release notes] | Follow-ups shown only as buttons | Rev's first suggested follow-up is the placeholder of the empty message box; Tab, or the "Use suggestion" chip on touch, puts it in the box to edit. Screen readers hear "Press Tab to use it". Shift+Tab is unchanged |
+| **Table of contents** for chats with 5+ responses: short lines at the right middle that expand on hover; click jumps [observed, Jun 2026] | No | `RevTurnOutline.tsx`: desktop only (≥1024px, like ChatGPT web). One line per question, the one in view emphasised; hover or keyboard focus expands it to the list of questions |
+| **New question scrolls to the top**; the answer streams below it without auto-scrolling (web, since the Nov 2024 redesign) [observed, release notes] | Followed the bottom of the stream | The sent question is anchored at the top. A spacer after the thread makes that reachable and shrinks as the answer grows, so nothing moves. Following resumes only when the merchant scrolls to the bottom (wheel, touch, keys) or presses the ↓ button. Voice-call turns keep following |
+| **Charts**: download as PNG [observed, Jun 2026] | Bar and area charts from tables, no export | A download button on every chart rasterises the chart's own SVG at 2× on the answer background (`lib/revChartExport.ts`). **[Rev]** No pie or scatter: Rev charts only tables it printed, and bar/area cover those honestly |
+| Scroll-to-bottom ↓ button | Already present (`JumpToLatest`) | Unchanged |
+
+Polish carried over from pass 1: the dark-mode evidence pills are tinted, not light chips on
+black (`ANSWER_STATE_PILL_DARK`). Evidence date ranges use an en dash ("1 Oct 2026 –
+31 Oct 2026"). The call notice uses the chat tokens instead of purple. The storefront
+priority badge is sentence case ("#1 High"), not all caps.
+
+## 10. Not adopted, and why
+
+- **Version arrows (<1/2>) and "Branch in new chat"** need a message tree on the server. Rev
+  stores one linear thread, and its retry rules (Phase 5D) depend on that. Faking versions on
+  the client would lose them on reload. Deferred.
+- **Locked chats, Live Dictation waveform, entity side panels, "Visual answers: Simple"**:
+  Rev already has dictation with a level meter. The others need product decisions (what
+  counts as an entity in store data, for example).
+- **Intelligent UI (mixed text, diagrams and calculators)**: Rev's answer cards, metric cards
+  and table charts already cover the store-data cases. A general widget system is out of scope.
+
+## 11. Sources for pass 2
+
+- OpenAI Help Center: ChatGPT release notes (composer predictions; Intelligent UI), "Searching
+  the web with ChatGPT" (Sources and View sources), article 10056348 (edit and versions).
+- releasebot.io ChatGPT release tracker; devicebase.net copy of the 22 Nov 2024 web release
+  notes ("Initiating a new conversation now scrolls it into view at the top of the screen").
+- ai-toolbox.co, shortcut-tools.com, gptsmartkit.in: ChatGPT web shortcut lists (Dec 2026).
+- community.openai.com/t/1387522 and r/ChatGPT: "Ask ChatGPT" on highlighted text.
+- 9to5mac and androidheadlines (Jun 2026), @ChatGPTapp (29 May 2026): table of contents.
+- tonyreviewsthings (8 Jun 2026): interactive charts, PNG download.
+- PCMag: thumbs-down reasons.
+- thomasburgess.dev and a Medium write-up (Apr 2026): how ChatGPT's scroll anchoring behaves.
+
+## 12. Files (pass 2)
+
+- `Frontend/Dashboard/src/lib/revShortcuts.ts`, `lib/revQuote.ts`, `lib/revChartExport.ts`
+- `components/rev/RevShortcutsDialog.tsx`, `RevAskAboutSelection.tsx`, `RevMessageEditor.tsx`,
+  `RevFeedbackPanel.tsx`, `RevTurnOutline.tsx`, `RevTableChart.tsx`, `revChat.css`
+- `pages/RevIntell.tsx`: shortcuts, quote, inline edit, feedback details, predictions,
+  outline, scroll anchoring
+- `Backend/prisma/migrations/20261222000000_message_feedback_reasons/`, `Backend/prisma/schema.prisma`,
+  `Backend/src/controller/revController.js`
+- `python/src/agents/rev_system_prompt.py`: quoted follow-ups and follow-up wording
+- Tests: `RevIntell.test.tsx` (parity pass 2 block), `RevParity2.test.tsx`,
+  `RevTableChartExport.test.tsx`, `lib/revParity2.test.ts`, `Backend/src/tests/revMessageFeedback.test.js`,
+  `python/tests/test_rev_master_system_prompt.py`

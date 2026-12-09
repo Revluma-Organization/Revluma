@@ -2953,3 +2953,139 @@ describe('live voice call with Rev', () => {
     expect(screen.queryByText(/today's voice time/)).not.toBeInTheDocument();
   });
 });
+
+describe('ChatGPT parity pass 2 (docs/rev-intell-chatgpt-ui-study.md §9)', () => {
+  const storedThread = (extra: Partial<RevAnswerPayload> = {}, question: string = 'Stored question') => reply({ messages: [
+    { id: 'stored-user', role: 'user', content: { text: question }, created_at: '2026-11-02T12:00:00Z' },
+    { id: 'stored-rev', role: 'rev', content: { ...answer('A', 'Stored answer'), ...extra }, created_at: '2026-11-02T12:00:05Z' },
+  ] });
+  async function openStored(extra: Partial<RevAnswerPayload> = {}, question?: string) {
+    replies.set('/rev/conversation/A', Promise.resolve(storedThread(extra, question)));
+    renderPage('/dashboard/rev-intell/A');
+    await screen.findByText('Stored answer');
+  }
+  const composer = () => screen.getByRole('textbox', { name: 'Message Rev' }) as HTMLTextAreaElement;
+
+  it('edits a sent question in place and sends the edit as a new turn', async () => {
+    await openStored();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    const editor = screen.getByRole('textbox', { name: 'Edit your question' });
+    expect(editor).toHaveValue('Stored question');
+    expect(screen.getByText('Sends as a new question. Earlier messages stay.')).toBeInTheDocument();
+    fireEvent.change(editor, { target: { value: '  Stored question, but for last week  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(streams).toHaveLength(1));
+    expect(streams[0].request.message).toBe('Stored question, but for last week');
+    expect(screen.queryByRole('textbox', { name: 'Edit your question' })).toBeNull();
+  });
+
+  it('cancels an inline edit with Escape without sending', async () => {
+    await openStored();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Edit your question' }), { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Edit your question' })).toBeNull();
+    expect(streams).toHaveLength(0);
+  });
+
+  it('asks why after a thumbs down and saves the reason with a thank-you toast', async () => {
+    vi.mocked(api.post).mockResolvedValue(reply(null));
+    await openStored();
+    fireEvent.click(screen.getByRole('button', { name: 'Not helpful' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/rev/message-feedback', { message_id: 'stored-rev', rating: 'down' }));
+    const panel = await screen.findByRole('region', { name: 'Tell us more' });
+    const submit = within(panel).getByRole('button', { name: 'Submit' });
+    expect(submit).toBeDisabled();
+    fireEvent.click(within(panel).getByRole('radio', { name: 'Not factually correct' }));
+    fireEvent.change(within(panel).getByPlaceholderText('Add details (optional)'), { target: { value: ' Refunds were 12 ' } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/rev/message-feedback', {
+      message_id: 'stored-rev', rating: 'down', reason: 'incorrect', comment: 'Refunds were 12',
+    }));
+    expect(await screen.findByText('Thanks for your feedback')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Tell us more' })).toBeNull());
+  });
+
+  it('keeps the feedback card open with an honest error when saving the reason fails', async () => {
+    vi.mocked(api.post).mockImplementation((_path, body) => (body as { reason?: string }).reason
+      ? Promise.reject(new Error('down')) : Promise.resolve(reply(null)));
+    await openStored();
+    fireEvent.click(screen.getByRole('button', { name: 'Not helpful' }));
+    const panel = await screen.findByRole('region', { name: 'Tell us more' });
+    fireEvent.click(within(panel).getByRole('radio', { name: 'Too long' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Submit' }));
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Your feedback could not be sent');
+    expect(screen.queryByText('Thanks for your feedback')).toBeNull();
+  });
+
+  it('offers Rev\u2019s suggested follow-up in the empty composer and Tab accepts it without sending', async () => {
+    await openStored({ investigation: { follow_ups: ['Which products drove the drop?'] } } as Partial<RevAnswerPayload>);
+    const field = composer();
+    expect(field).toHaveAttribute('placeholder', 'Which products drove the drop?');
+    fireEvent.keyDown(field, { key: 'Tab' });
+    expect(field).toHaveValue('Which products drove the drop?');
+    expect(streams).toHaveLength(0);
+    // Once there is text, Tab is ordinary focus navigation again.
+    expect(screen.queryByRole('button', { name: /Use suggested message/ })).toBeNull();
+  });
+
+  it('recalls the last question with the up arrow in an empty composer', async () => {
+    await openStored();
+    const field = composer();
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field).toHaveValue('Stored question');
+    // Not when there is a draft: the arrow moves the caret as usual.
+    fireEvent.change(field, { target: { value: 'Draft' } });
+    fireEvent.keyDown(field, { key: 'ArrowUp' });
+    expect(field).toHaveValue('Draft');
+  });
+
+  it('shows a quoted follow-up as a quote above the question', async () => {
+    await openStored({}, '> Refund rate rose to 4.2%\n\nWhy did this happen?');
+    expect(screen.getByText('Why did this happen?')).toBeInTheDocument();
+    const quote = document.querySelector('[data-rev-sent-quote]');
+    expect(quote).toHaveTextContent('Refund rate rose to 4.2%');
+    expect(screen.queryByText(/^> Refund/)).toBeNull();
+  });
+
+  it('opens the searchable shortcuts panel with Ctrl+/ and from the header', async () => {
+    await openStored();
+    fireEvent.keyDown(window, { key: '/', code: 'Slash', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Search shortcuts' }), { target: { value: 'code' } });
+    expect(within(dialog).getByText('Copy the last code block')).toBeInTheDocument();
+    expect(within(dialog).queryByText('New chat')).toBeNull();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+  });
+
+  it('starts a new chat with Ctrl+Shift+O and opens history search with Ctrl+K', async () => {
+    await openStored();
+    fireEvent.keyDown(window, { key: 'K', code: 'KeyK', ctrlKey: true });
+    const drawer = await screen.findByRole('dialog', { name: 'Conversation history' });
+    await waitFor(() => expect(within(drawer).getByRole('textbox', { name: 'Search conversations' })).toHaveFocus());
+    await closeHistory();
+    fireEvent.keyDown(window, { key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(screen.getByLabelText('Current path')).toHaveTextContent(/^\/dashboard\/rev-intell$/));
+  });
+
+  it('asks to confirm before deleting the chat with Ctrl+Shift+Backspace', async () => {
+    await openStored();
+    fireEvent.keyDown(window, { key: 'Backspace', code: 'Backspace', ctrlKey: true, shiftKey: true });
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Delete conversation?');
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+
+  it('stops a running answer with Escape and focuses the composer with Shift+Escape', async () => {
+    noHistoryToResume();
+    renderPage();
+    send('Investigate refunds');
+    await waitFor(() => expect(streams).toHaveLength(1));
+    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape' });
+    await waitFor(() => expect(streams[0].request.signal?.aborted).toBe(true));
+    expect(await screen.findByText('Generation stopped.')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape', code: 'Escape', shiftKey: true });
+    await waitFor(() => expect(composer()).toHaveFocus());
+  });
+});
