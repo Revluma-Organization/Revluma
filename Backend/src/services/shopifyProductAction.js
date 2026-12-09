@@ -97,6 +97,26 @@ const COLLECTIONS_QUERY = `query RevlumaCollections($first: Int!, $after: String
     nodes { id title handle description sortOrder productsCount { count } ruleSet { appliedDisjunctively rules { column relation condition } } updatedAt }
   }
 }`;
+const PRODUCT_VISIBILITY_QUERY = `query RevlumaActionProductVisibility($id: ID!) {
+  product(id: $id) { id title handle status tags totalInventory }
+}`;
+const PRODUCT_VISIBILITY_MUTATION = `mutation RevlumaUpdateProductVisibility($input: ProductInput!) {
+  productUpdate(input: $input) {
+    product { id title handle status tags }
+    userErrors { field message }
+  }
+}`;
+const SHOP_POLICIES_QUERY = `query RevlumaActionShopPolicies {
+  shop {
+    shopPolicies { id type title body url }
+  }
+}`;
+const SHOP_POLICY_UPDATE_MUTATION = `mutation RevlumaUpdateShopPolicy($shopPolicy: ShopPolicyInput!) {
+  shopPolicyUpdate(shopPolicy: $shopPolicy) {
+    shopPolicy { id type title body url }
+    userErrors { field message }
+  }
+}`;
 
 function graph(store, query, variables, graphql) {
   return (graphql || shopifyGraphql)(store, query, variables);
@@ -344,10 +364,101 @@ async function listCollections(store, { first = 50, after = null } = {}, graphql
   };
 }
 
+async function readProductVisibility(store, id, graphql) {
+  const data = await graph(store, PRODUCT_VISIBILITY_QUERY, { id }, graphql);
+  const product = data?.product;
+  if (!product || product.id !== id || !product.status) {
+    throw new CommerceActionError('PRODUCT_NOT_READABLE', 'Shopify did not return a readable product matching the requested GID.', 404);
+  }
+  return {
+    id: product.id,
+    title: String(product.title || ''),
+    handle: String(product.handle || ''),
+    status: String(product.status || '').toUpperCase(),
+    tags: Array.isArray(product.tags) ? product.tags.map(String) : [],
+    totalInventory: Number.isFinite(Number(product.totalInventory)) ? Number(product.totalInventory) : null,
+  };
+}
+
+async function updateProductVisibility(store, id, patch, graphql) {
+  const input = { id };
+  if (patch.status) input.status = String(patch.status).toUpperCase();
+  if (Array.isArray(patch.tags)) input.tags = patch.tags.map(String);
+
+  let data;
+  try {
+    data = await graph(store, PRODUCT_VISIBILITY_MUTATION, { input }, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm the product visibility update. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.productUpdate;
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_PRODUCT_UPDATE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected the product visibility update.', 422);
+  }
+  const product = payload?.product;
+  if (!product || product.id !== id) {
+    throw new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not return a product matching the visibility update.', 502);
+  }
+  return {
+    id: product.id,
+    title: String(product.title || ''),
+    handle: String(product.handle || ''),
+    status: String(product.status || '').toUpperCase(),
+    tags: Array.isArray(product.tags) ? product.tags.map(String) : [],
+  };
+}
+
+async function readShopPolicies(store, graphql) {
+  const data = await graph(store, SHOP_POLICIES_QUERY, {}, graphql);
+  const policies = data?.shop?.shopPolicies;
+  if (!Array.isArray(policies)) {
+    throw new CommerceActionError('SHOP_POLICIES_READ_INVALID', 'Shopify did not return readable store policies.', 502);
+  }
+  return policies.map(item => ({
+    id: item?.id || null,
+    type: String(item?.type || '').toUpperCase(),
+    title: String(item?.title || ''),
+    body: typeof item?.body === 'string' ? item.body : '',
+    url: item?.url || null,
+  }));
+}
+
+async function updateShopPolicy(store, policyType, body, graphql) {
+  let data;
+  try {
+    data = await graph(store, SHOP_POLICY_UPDATE_MUTATION, { shopPolicy: { type: policyType, body } }, graphql);
+  } catch (cause) {
+    const error = new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not confirm the store policy update. Reconcile before retrying.', 502);
+    error.causeCode = cause?.code || null;
+    throw error;
+  }
+  const payload = data?.shopPolicyUpdate;
+  if (Array.isArray(payload?.userErrors) && payload.userErrors.length) {
+    throw new CommerceActionError('SHOPIFY_POLICY_UPDATE_REJECTED', payload.userErrors[0]?.message || 'Shopify rejected the store policy update.', 422);
+  }
+  const policy = payload?.shopPolicy;
+  if (!policy || String(policy.type || '').toUpperCase() !== policyType) {
+    throw new CommerceActionError('SHOPIFY_MUTATION_OUTCOME_UNCERTAIN', 'Shopify did not return the updated store policy.', 502);
+  }
+  return {
+    id: policy.id || null,
+    type: String(policy.type || '').toUpperCase(),
+    title: String(policy.title || ''),
+    body: typeof policy.body === 'string' ? policy.body : '',
+    url: policy.url || null,
+  };
+}
+
 module.exports = {
   SCOPES_QUERY,
   PRODUCT_QUERY,
   UPDATE_MUTATION,
+  PRODUCT_VISIBILITY_QUERY,
+  PRODUCT_VISIBILITY_MUTATION,
+  SHOP_POLICIES_QUERY,
+  SHOP_POLICY_UPDATE_MUTATION,
   REDIRECTS_LOOKUP_QUERY,
   REDIRECT_CREATE_MUTATION,
   REDIRECT_DELETE_MUTATION,
@@ -363,6 +474,10 @@ module.exports = {
   requireLiveScope,
   readProduct,
   updateProductDescription,
+  readProductVisibility,
+  updateProductVisibility,
+  readShopPolicies,
+  updateShopPolicy,
   findUrlRedirectByPath,
   createUrlRedirect,
   deleteUrlRedirect,
