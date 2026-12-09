@@ -86,6 +86,78 @@ function hostOnly(url) {
   }
 }
 
+const SAFE_UTM_TOKEN_RE = /^[a-z0-9._-]{1,40}$/i;
+const PAID_MEDIUM_RE = /^(cpc|ppc|paid|paid[_-]?social|paid[_-]?search|cpm|display|retargeting|prospecting|social[_-]?paid)$/i;
+const PAID_SOURCE_RE = /^(meta|facebook|fb|ig|instagram|tiktok|google_ads|adwords|pinterest_ads|snapchat|taboola|outbrain)$/i;
+const ORGANIC_MEDIUM_RE = /^(organic|email|sms|direct|referral|newsletter)$/i;
+const NOT_FOUND_TITLE_RE = /\b(404|page not found|not found|cannot be found)\b/i;
+
+function safeMarketingToken(raw, max = 40) {
+  const cleaned = text(raw, max);
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase().replace(/\s+/g, '_');
+  return SAFE_UTM_TOKEN_RE.test(lower) ? lower : null;
+}
+
+/**
+ * Extracts strictly allowlisted, PII-free marketing attribution signals from an
+ * incoming storefront URL and page title. Raw query strings, tokens, secrets,
+ * emails, and ad click ID values are NEVER stored.
+ */
+function extractMarketingContext(url, title = null) {
+  let parsed = null;
+  try {
+    const raw = String(url || '');
+    parsed = raw.startsWith('/') ? new URL(raw, 'https://store.invalid') : new URL(raw);
+  } catch {
+    parsed = null;
+  }
+
+  const params = parsed ? parsed.searchParams : null;
+  const utmSource = params ? safeMarketingToken(params.get('utm_source'), 40) : null;
+  const utmMedium = params ? safeMarketingToken(params.get('utm_medium'), 40) : null;
+  const rawCampaign = params ? text(params.get('utm_campaign'), 120) : null;
+  const utmCampaign = rawCampaign
+    ? redactAlertText(rawCampaign.toLowerCase()).replace(/[^a-z0-9._:-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || null
+    : null;
+
+  let adClickPlatform = null;
+  if (params) {
+    if (params.has('fbclid')) adClickPlatform = 'meta';
+    else if (params.has('ttclid')) adClickPlatform = 'tiktok';
+    else if (params.has('gclid') || params.has('gbraid') || params.has('wbraid')) adClickPlatform = 'google';
+    else if (params.has('msclkid')) adClickPlatform = 'microsoft';
+    else if (params.has('epik')) adClickPlatform = 'pinterest';
+    else if (params.has('sccid')) adClickPlatform = 'snapchat';
+  }
+
+  const rawVariant = params ? String(params.get('variant') || '').trim() : '';
+  const landingVariantId = /^\d{4,20}$/.test(rawVariant) ? rawVariant : null;
+
+  const isPaidTraffic = Boolean(
+    adClickPlatform ||
+    (utmMedium && PAID_MEDIUM_RE.test(utmMedium)) ||
+    (utmSource && PAID_SOURCE_RE.test(utmSource) && !(utmMedium && ORGANIC_MEDIUM_RE.test(utmMedium))),
+  );
+
+  const normalizedPath = parsed ? (parsed.pathname || '/').toLowerCase() : '';
+  const cleanTitle = text(title, 140);
+  const pageNotFound = Boolean(
+    /^\/(404|not-found)\b/i.test(normalizedPath) ||
+    (cleanTitle && NOT_FOUND_TITLE_RE.test(cleanTitle)),
+  );
+
+  return compact({
+    utm_source: utmSource,
+    utm_medium: utmMedium,
+    utm_campaign: utmCampaign,
+    ad_click_platform: adClickPlatform,
+    landing_variant_id: landingVariantId,
+    is_paid_traffic: isPaidTraffic ? true : null,
+    page_not_found: pageNotFound ? true : null,
+  });
+}
+
 function hashToken(storeId, token) {
   const raw = text(token, 200);
   if (!raw) return null;
@@ -201,12 +273,16 @@ function normalizePixelEvent(storeId, raw, { now = new Date(), discountCodes = n
 
   const data = raw.data && typeof raw.data === 'object' ? raw.data : {};
   const context = raw.ctx && typeof raw.ctx === 'object' ? raw.ctx : {};
+  const marketing = ['page_viewed', 'product_viewed', 'product_added_to_cart', 'checkout_started'].includes(name)
+    ? extractMarketingContext(context.url, context.title)
+    : {};
   const payload = {
     shopify_event: name,
     path: pathOnly(context.url),
     referrer_host: hostOnly(context.referrer),
     device: deviceClass(context.ua),
     consent: consentFlags(raw.consent),
+    ...marketing,
   };
 
   if (CHECKOUT_STEP_BY_NAME[name]) payload.step = CHECKOUT_STEP_BY_NAME[name];
@@ -273,9 +349,12 @@ module.exports = {
   EVENT_TYPE_BY_NAME,
   PIXEL_EVENT_TYPES,
   normalizePixelEvent,
+  extractMarketingContext,
   needsDiscountCodes,
   discountCodeMap,
   redactAlertText,
   deviceClass,
   hashToken,
+  pathOnly,
+  hostOnly,
 };

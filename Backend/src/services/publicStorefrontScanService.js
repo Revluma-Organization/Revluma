@@ -1370,6 +1370,8 @@ async function getPersistedScanReport(rawScanId, { prismaClient } = {}) {
 
 module.exports = {
   normalizeStoreDomain,
+  assertPublicHost,
+  safeFetch,
   isPrivateIp,
   buildScanId,
   persistScanResult,

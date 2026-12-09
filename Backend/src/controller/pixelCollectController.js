@@ -52,7 +52,17 @@ function parseBody(body) {
   }
 }
 
-function makeCollect({ db = prisma, now = () => new Date() } = {}) {
+function defaultOnPixelBatch({ storeId, events, at, db }) {
+  try {
+    const { onPixelBatchIngested } = require('../services/watchdogRealtimeService');
+    return onPixelBatchIngested({ storeId, events, now: at, db });
+  } catch (error) {
+    logger.warn('pixel_realtime_watchdog_dispatch_error', { store_id: storeId, error_type: error?.code || error?.name || 'watchdog_error' });
+    return null;
+  }
+}
+
+function makeCollect({ db = prisma, now = () => new Date(), onPixelBatch = defaultOnPixelBatch, syncRealtime = false } = {}) {
   return async function collect(req, res) {
     const body = parseBody(req.body);
     if (!body || !Array.isArray(body.events) || body.events.length === 0) {
@@ -66,7 +76,7 @@ function makeCollect({ db = prisma, now = () => new Date() } = {}) {
       return res.status(401).json({ success: false, error: { code: 'INVALID_TRACKING_KEY', message: 'Invalid tracking key.' } });
     }
     try {
-      const store = await db.stores.findUnique({ where: { id: storeId }, select: { id: true, status: true } });
+      const store = await db.stores.findUnique({ where: { id: storeId }, select: { id: true, organization_id: true, shop_domain: true, status: true } });
       if (!store || ['uninstalled', 'disconnected', 'deleted'].includes(String(store.status || '').toLowerCase())) {
         return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Unknown store.' } });
       }
@@ -89,6 +99,13 @@ function makeCollect({ db = prisma, now = () => new Date() } = {}) {
             where: { store_id: store.id, OR: [{ last_event_at: null }, { last_event_at: { lt: new Date(at.getTime() - LAST_EVENT_TOUCH_MS) } }] },
             data: { last_event_at: at, ...(inserted ? { status: 'active' } : {}), updated_at: at },
           }).catch(() => null);
+        }
+        if (typeof onPixelBatch === 'function') {
+          const trigger = () => Promise.resolve(onPixelBatch({ storeId: store.id, store, events: records, at, db })).catch((err) => {
+            logger.warn('pixel_realtime_watchdog_failed', { store_id: store.id, error_type: err?.code || err?.name || 'watchdog_error' });
+          });
+          if (syncRealtime) await trigger();
+          else setImmediate(trigger);
         }
       }
       return res.status(202).json({ success: true, accepted: records.length, inserted, rejected: body.events.length - records.length });

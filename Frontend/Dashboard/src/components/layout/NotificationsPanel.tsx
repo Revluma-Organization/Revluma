@@ -2,6 +2,7 @@ import { useUI } from '@/store/ui';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 interface NotifItem {
   id: string | number;
@@ -9,6 +10,7 @@ interface NotifItem {
   tag: string;
   tagColor: string;
   text: string;
+  actionUrl: string | null;
   time: string;
 }
 
@@ -16,6 +18,7 @@ interface NotificationRecord {
   id: string;
   type: string;
   message: string;
+  action_url?: string | null;
   unread: boolean;
   created_at: string;
 }
@@ -23,33 +26,44 @@ interface NotificationRecord {
 const TONE: Record<string, { bg: string; border: string; color: string }> = {
   green:  { bg: 'hsl(var(--accent) / 0.10)',  border: 'hsl(var(--accent) / 0.22)',  color: 'hsl(var(--accent))' },
   amber:  { bg: 'hsl(var(--amber) / 0.10)',  border: 'hsl(var(--amber) / 0.22)',  color: 'hsl(var(--amber))' },
+  red:    { bg: 'rgb(239 68 68 / 0.12)',      border: 'rgb(239 68 68 / 0.28)',      color: 'rgb(220 38 38)' },
   blue:   { bg: 'hsl(var(--blue) / 0.10)',   border: 'hsl(var(--blue) / 0.22)',   color: 'hsl(var(--blue))' },
   purple: { bg: 'hsl(var(--purple) / 0.10)', border: 'hsl(var(--purple) / 0.22)', color: 'hsl(var(--purple))' },
   gray:   { bg: 'hsl(var(--glass) / 0.07)',  border: 'hsl(var(--border-soft) / 0.11)', color: 'hsl(var(--t2))' },
 };
 
 const TAG_COLOR_MAP: Record<string, string> = {
-  recovery:        'green',
-  cart:            'amber',
-  cart_anomaly:    'amber',
-  campaign:        'blue',
-  subscribe:       'purple',
-  alert:           'amber',
-  anomaly_alert:   'amber',
-  revenue_anomaly: 'amber',
-  churn_risk:      'purple',
-  insight:         'purple',
-  system:          'gray',
+  recovery:                   'green',
+  cart:                       'amber',
+  cart_anomaly:               'amber',
+  campaign:                   'blue',
+  subscribe:                  'purple',
+  alert:                      'amber',
+  anomaly_alert:              'amber',
+  revenue_anomaly:            'amber',
+  churn_risk:                 'purple',
+  insight:                    'purple',
+  theme_publish_regression:   'red',
+  paid_ad_burn_oos_404:       'red',
+  payment_gateway_spike:      'red',
+  shipping_step_spike:        'amber',
+  watchdog_test_alert:        'blue',
+  system:                     'gray',
 };
 
-// Human-readable tags for anomaly types
+// Human-readable tags for anomaly & Watchdog alert types
 const TYPE_TAG_MAP: Record<string, string> = {
-  revenue_anomaly: 'Revenue Alert',
-  cart_anomaly:    'Cart Alert',
-  churn_risk:      'Churn Risk',
-  anomaly_alert:   'Alert',
-  recovery:        'Recovery',
-  campaign:        'Campaign',
+  revenue_anomaly:          'Revenue Alert',
+  cart_anomaly:             'Cart Alert',
+  churn_risk:               'Churn Risk',
+  anomaly_alert:            'Alert',
+  recovery:                 'Recovery',
+  campaign:                 'Campaign',
+  theme_publish_regression: 'Theme Guard',
+  paid_ad_burn_oos_404:     'Ad-Burn Guard',
+  payment_gateway_spike:    'Payment Guard',
+  shipping_step_spike:      'Shipping Guard',
+  watchdog_test_alert:      'Watchdog Test',
 };
 
 function formatRelativeTime(iso: string): string {
@@ -70,6 +84,7 @@ function formatRelativeTime(iso: string): string {
 
 export function NotificationsPanel() {
   const { notifOpen, setNotifOpen } = useUI();
+  const navigate = useNavigate();
   const [items, setItems] = useState<NotifItem[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -105,6 +120,7 @@ export function NotificationsPanel() {
             tag:       TYPE_TAG_MAP[n.type] ?? n.type ?? 'system',
             tagColor:  TAG_COLOR_MAP[n.type] ?? 'gray',
             text:      n.message,
+            actionUrl: n.action_url ?? null,
             time:      formatRelativeTime(n.created_at),
           }))
         );
@@ -114,13 +130,17 @@ export function NotificationsPanel() {
     return () => { active = false; };
   }, [notifOpen]);
 
-  async function markRead(id: string | number) {
+  async function markRead(id: string | number, actionUrl?: string | null) {
     if (pendingIds.has(id)) return;
     setMutationError(false);
     setPendingIds(current => new Set(current).add(id));
     try {
       await api.patch(`/notifications/${encodeURIComponent(String(id))}/read`);
       setItems((arr) => arr?.map((n) => (n.id === id ? { ...n, unread: false } : n)) ?? null);
+      if (actionUrl && actionUrl.startsWith('/')) {
+        setNotifOpen(false);
+        navigate(actionUrl);
+      }
     } catch {
       setMutationError(true);
     } finally {
@@ -179,8 +199,8 @@ export function NotificationsPanel() {
               <button
                 type="button"
                 key={n.id}
-                onClick={() => void markRead(n.id)}
-                disabled={!n.unread || pendingIds.has(n.id)}
+                onClick={() => void markRead(n.id, n.actionUrl)}
+                disabled={(!n.unread && !n.actionUrl) || pendingIds.has(n.id)}
                 aria-label={n.unread ? `Mark notification read: ${n.text}` : `Read notification: ${n.text}`}
                 className={cn(
                   'flex w-full cursor-pointer items-start gap-2.5 border-b border-border px-4 py-3 text-left transition-colors hover:bg-glass/[0.035] disabled:cursor-default',

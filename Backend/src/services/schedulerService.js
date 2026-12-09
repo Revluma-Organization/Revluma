@@ -42,6 +42,7 @@ const { runRecoveryActions } = require('./recoveryActionService');
 const { runReaper } = require('./syncStallReaper');
 const { runDailyChurnScoring } = require('./churnWorkerService');
 const { runTrainingObservationFinalization } = require('./trainingObservationService');
+const { runWatchdogMonitorPass } = require('./watchdogRealtimeService');
 const {
     BUSINESS_STATE_JOB,
     acquireDbLock,
@@ -103,6 +104,12 @@ const INTELLIGENCE_FINDINGS_INTERVAL_MS = intSetting(
     60000
 );
 
+const WATCHDOG_MONITOR_INTERVAL_MS = intSetting(
+    'WATCHDOG_MONITOR_INTERVAL_MS',
+    '60000',
+    10000
+);
+
 const FINDINGS_LOCK_TTL_SECONDS = intSetting(
     'INTELLIGENCE_FINDINGS_LOCK_TTL_SECONDS',
     '900',
@@ -154,6 +161,7 @@ let trainingObservationTimer = null;
 let webhookDeliveryRecoveryTimer;
 let intelligenceFindingsTimer = null;
 let syncStallReaperTimer = null;
+let watchdogMonitorTimer = null;
 let startupPassTimers = [];
 
 let businessStateRunning = false;
@@ -168,6 +176,7 @@ let churnScoringRunning = false;
 let intelligenceAutomationRunning = false;
 let trainingObservationRunning = false;
 let intelligenceFindingsRunning = false;
+let watchdogMonitorRunning = false;
 
 let started = false;
 
@@ -1468,9 +1477,32 @@ async function runWebhookDeliveryRecovery() {
  */
 const { pythonJob, backgroundJob } = pythonPresence;
 
+async function runWatchdogMonitor() {
+    if (watchdogMonitorRunning) return;
+    const lock = await acquireLock('watchdog-monitor');
+    if (!lock) return;
+    watchdogMonitorRunning = true;
+    let outcome = {};
+    try {
+        const result = await runWatchdogMonitorPass({ db: prisma });
+        if ((result?.incidents_active || 0) > 0) {
+            logger.info('scheduler_watchdog_monitor_completed', result);
+        }
+        outcome = { result };
+        return result;
+    } catch (error) {
+        const errorType = error?.code || error?.name || 'watchdog_error';
+        logger.error('scheduler_watchdog_monitor_failed', { error_type: errorType });
+        outcome = { status: 'failed', error: errorType };
+    } finally {
+        watchdogMonitorRunning = false;
+        await releaseLock(lock, outcome);
+    }
+}
+
 const scheduledBusinessState = pythonJob('business-state', runBusinessStateRebuild);
 const scheduledRecommendationOutcomes = pythonJob('recommendation-outcomes', runRecommendationOutcomeEvaluation);
-const scheduledAlertQueue = pythonJob('alert-queue', runAlertQueue);
+const scheduledAlertQueue = backgroundJob('alert-queue', runAlertQueue);
 const scheduledMorningBriefings = pythonJob('morning-briefings', runMorningBriefings);
 const scheduledFeatureQueue = pythonJob('feature-queue', runFeatureQueue);
 const scheduledRecoveryQueue = pythonJob('recovery-queue', runRecoveryQueue);
@@ -1478,6 +1510,7 @@ const scheduledChurnQueue = pythonJob('churn-queue', runChurnQueue);
 const scheduledAutomationQueue = pythonJob('intelligence-automation', runAutomationQueue);
 const scheduledStoreSync = backgroundJob('store-sync', runStoreSync);
 const scheduledWebhookDeliveryRecovery = backgroundJob('webhook-delivery-recovery', runWebhookDeliveryRecovery);
+const scheduledWatchdogMonitor = backgroundJob('watchdog-monitor', runWatchdogMonitor);
 
 function startScheduler() {
     if (started) {
@@ -1624,6 +1657,12 @@ function startScheduler() {
         WEBHOOK_DELIVERY_RECOVERY_INTERVAL_MS
     );
 
+    watchdogMonitorTimer = setInterval(
+        scheduledWatchdogMonitor,
+        WATCHDOG_MONITOR_INTERVAL_MS
+    );
+    watchdogMonitorTimer.unref?.();
+
     /*
      * This checks every minute, but runMorningBriefings() only executes
      * when the UTC time is exactly 05:00.
@@ -1745,6 +1784,11 @@ function stopScheduler() {
         webhookDeliveryRecoveryTimer = null;
     }
 
+    if (watchdogMonitorTimer) {
+        clearInterval(watchdogMonitorTimer);
+        watchdogMonitorTimer = null;
+    }
+
     if (intelligenceFindingsTimer) {
         clearInterval(intelligenceFindingsTimer);
         intelligenceFindingsTimer = null;
@@ -1787,4 +1831,5 @@ module.exports = {
     runStoreSync,
     runCoordinationHousekeeping,
     promoteInactiveCheckouts,
+    runWatchdogMonitor,
 };

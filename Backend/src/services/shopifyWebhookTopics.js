@@ -18,4 +18,12 @@ const REQUIRED_SUBSCRIPTIONS = Object.freeze([
   ['PRODUCTS_DELETE', 'products/delete'],
 ]);
 
-module.exports = { REQUIRED_SUBSCRIPTIONS };
+/**
+ * Optional real-time Watchdog webhook subscriptions reconciled automatically
+ * when the store's granted Shopify scopes cover them (never fails core sync).
+ */
+const OPTIONAL_WATCHDOG_SUBSCRIPTIONS = Object.freeze([
+  ['THEMES_PUBLISH', 'themes/publish', 'read_themes'],
+]);
+
+module.exports = { REQUIRED_SUBSCRIPTIONS, OPTIONAL_WATCHDOG_SUBSCRIPTIONS };

@@ -156,6 +156,7 @@ export function toCollectEvent(event, { sessionId, consent, checkoutToken = null
       url: str(location.href, 500),
       referrer: str(doc.referrer, 500),
       ua: str(context.navigator && context.navigator.userAgent, 300),
+      ...(doc.title ? { title: str(doc.title, 140) } : {}),
     },
     consent: consent || null,
   };
