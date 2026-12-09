@@ -184,6 +184,12 @@ beforeEach(() => {
     // `waitFor(() => expect(api.get).toHaveBeenCalled())` before the debounced
     // history load has even been issued.
     if (path === '/stores') return Promise.resolve(reply({ stores: [] }));
+    // Cold-start readiness is asked once when the workspace opens. The default
+    // fixture is an always-on deployment (no cold start); the warming tests
+    // below set their own answer through `replies`.
+    if (path === '/rev/readiness') return Promise.resolve(reply({
+      state: 'always_on', on_demand: false, known_awake: false, last_contact_at: null,
+    }));
     throw new Error('Unexpected mocked API request.');
   });
   vi.mocked(streamRevAnswer).mockImplementation(request => {
@@ -3143,5 +3149,80 @@ describe('Read-only workspace (subscription gate)', () => {
     expect(document.querySelector('[data-rev-plan-notice]')).toBeNull();
     send('Hello chat');
     expect(streams).toHaveLength(1);
+  });
+});
+describe('cold start on a free-plan reasoning service', () => {
+  const sleeping = () => replies.set('/rev/readiness', Promise.resolve(reply({
+    state: 'sleeping', on_demand: true, known_awake: false, last_contact_at: null,
+  })));
+
+  it('asks readiness once on open and never probes Python from the browser', async () => {
+    renderPage();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/rev/readiness', undefined, undefined));
+    // The workspace knows the state before the merchant types anything.
+    const probes = vi.mocked(api.get).mock.calls.filter(([path]) => String(path).includes('/health'));
+    expect(probes).toHaveLength(0);
+  });
+
+  it('keeps the normal thinking state while the service is warm', async () => {
+    noHistoryToResume();
+    renderPage();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/rev/readiness', undefined, undefined));
+    send('Investigate revenue');
+    // Warm: the ordinary preparing-a-response state, never the cold-start copy.
+    expect(screen.queryByText(/Waking Rev Intelligence/i)).not.toBeInTheDocument();
+    expect(await screen.findByLabelText('Rev is preparing a response')).toBeInTheDocument();
+  });
+
+  it('turns an unexplained pause into a named wake when the stream says one is happening', async () => {
+    sleeping();
+    noHistoryToResume();
+    renderPage();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/rev/readiness', undefined, undefined));
+    send('Investigate revenue');
+
+    // The server sent `warming`: this turn is waiting on a cold start.
+    await act(async () => {
+      streams[0].request.handlers.onWarming?.({ reason: 'python_cold_start', expected_max_ms: 90000 });
+    });
+
+    const status = screen.getByRole('status', { name: /Waking Rev Intelligence/i });
+    expect(status).toHaveTextContent(/Waking Rev Intelligence/i);
+    expect(status).toHaveTextContent(/your question is already saved/i);
+    // One status line, not the cold-start copy stacked on the old spinner.
+    expect(screen.queryByLabelText('Rev is preparing a response')).not.toBeInTheDocument();
+    // The merchant's question is still on screen: nothing was dropped.
+    expect(screen.getAllByText('Investigate revenue').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('returns to the normal investigation status as soon as Python answers', async () => {
+    sleeping();
+    noHistoryToResume();
+    renderPage();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/rev/readiness', undefined, undefined));
+    send('Investigate revenue');
+    await act(async () => {
+      streams[0].request.handlers.onWarming?.({ reason: 'python_cold_start', expected_max_ms: 90000 });
+    });
+    expect(screen.getByRole('status', { name: /Waking Rev Intelligence/i })).toBeInTheDocument();
+
+    // The first real step means the wake is behind us.
+    await act(async () => {
+      streams[0].request.handlers.onStep?.({
+        id: 's1', tool: 'orders_summary', label: 'Checking recent orders', status: 'running',
+      });
+    });
+    expect(screen.queryByRole('status', { name: /Waking Rev Intelligence/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Checking recent orders/i)).toBeInTheDocument();
+  });
+
+  it('never shows the cold-start state for a turn when the service was already awake', async () => {
+    noHistoryToResume();
+    renderPage();
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/rev/readiness', undefined, undefined));
+    send('Investigate revenue');
+    // A warm service sends no warming frame; the indicator must not appear on
+    // its own just because a turn started.
+    expect(screen.queryByText(/Waking Rev Intelligence/i)).not.toBeInTheDocument();
   });
 });

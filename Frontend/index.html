@@ -1075,16 +1075,33 @@
         <p style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">Skip waitlists and intake forms. Run a live Store Leak Card with zero login, or connect your Shopify Admin for fast-pass store telemetry, checkout Watchdog alerts, and preview-first fixes.</p>
     </div>
 
-    <!-- ── Merchant feedback ──
-         Rendered by the landing embed (Frontend/Landing, ReviewsSection) in a shadow root.
-         The quotes below are the no-JS / crawler fallback and must match REVIEWS in
-         Frontend/Landing/src/content.ts (checked by reviews.test.tsx). -->
-    <div id="reviews" class="revluma-section" data-pending>
+    <!-- ── Proof: a real pilot store, audited before and after ──
+         Rendered by the landing embed (Frontend/Landing, ProofSection) in a shadow root.
+         The text below is the no-JS / crawler fallback and must match PROOF in
+         Frontend/Landing/src/content.ts (checked by proof.test.tsx). The figures are
+         measured, not estimated: see docs/mvp-execution/implementation/LEAK-PHASE-4-REPORT.md. -->
+    <div id="proof" class="revluma-section" data-pending>
         <div style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">
-            <h2>What merchants say about Revluma.</h2>
-            <blockquote><p>I always knew something was affecting our store's performance, but I couldn't pinpoint exactly where the problems were coming from. Revluma helped us connect the dots, understand what needed attention, and focus on the issues that actually mattered.</p><footer>James Mitchell, Shopify Store Owner</footer></blockquote>
-            <blockquote><p>What stands out about Revluma is that it goes beyond showing numbers. It helps explain what's happening across the store, why certain issues deserve attention, and what we should investigate next. That's incredibly valuable when managing a growing business.</p><footer>Sarah Collins, E-commerce Operations Manager</footer></blockquote>
-            <blockquote><p>Running an online store means constantly making decisions with limited time. Revluma gives us a clearer picture of where things are going wrong and helps us prioritize what to tackle first. It feels like having another layer of intelligence behind our operations.</p><footer>Daniel Williams, Founder, DTC Brand</footer></blockquote>
+            <h2>A real store, audited before and after.</h2>
+            <p>We audited a Shopify bookstore in our pilot program against 16 revenue leaks we could prove independently, in plain SQL, before writing a single detector. Then we built the detectors and ran the same audit again.</p>
+            <p>Pilot store: Shopify bookstore, 1,027 active products, 28 reported days.</p>
+            <h3>Leaks found by Revluma</h3>
+            <p>Before: 3 of 16. After: 16 of 16.</p>
+            <p>Sixteen leaks proven present from the store's own rows. The first pass found three; the detectors that shipped after found the rest.</p>
+            <h3>Findings re-checked and correct</h3>
+            <p>Before: 3 of 3. After: 9 of 9.</p>
+            <p>Every finding was re-derived against independent SQL before it counted. No false positives in either run.</p>
+            <h3>Difference between reported and actual amounts</h3>
+            <p>Before: 0. After: 0.</p>
+            <p>Where a leak carried a money figure, it matched the probe to the cent. Where the sample was too small to price, Revluma printed no number.</p>
+            <h3>Four of the sixteen, in the store's own numbers</h3>
+            <p>Abandoned checkouts: 45 in 90 days, all with a known customer, none recovered. Contactable cart value, published as an upper bound in the method, never as a loss.</p>
+            <p>Store conversion: 5,063 sessions, 5 orders: 0.099%. No money figure claimed: the cause still had to be found.</p>
+            <p>Search traffic: 1,657 sessions, 2 carts, 0 orders. No money figure claimed: 0.12% cart rate against 2.97% for the rest of the store.</p>
+            <p>Refund policy: 61% of active variants are digital; the policy never mentions digital goods. No money figure claimed: a support and chargeback risk, not a measured loss.</p>
+            <h3>How this was measured</h3>
+            <p>16 leaks verified in the store's own database with plain SQL that only reads, independent of the detectors being graded. Replayed before and after the detector release on 2026-12-05. Aggregates only. The merchant's identity, domain and customer data are never published.</p>
+            <p><a href="/scan">Run the free 20-second scan</a></p>
         </div>
     </div>
 

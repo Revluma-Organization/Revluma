@@ -11,6 +11,7 @@
  * POST /api/v1/rev/message-feedback  — thumbs up/down on a persisted Rev answer
  * POST /api/v1/memory                — write a merchant memory
  * GET  /api/v1/rev/health            — Python service health check
+ * GET  /api/v1/rev/readiness         — warm / waking / sleeping, for the cold-start indicator
  * POST /api/v1/rev/conversation/:id/title/generate — model-written title after the first answer
  * POST /api/v1/rev/dictation/punctuate — punctuate voice-input words without changing them
  */
@@ -210,5 +211,11 @@ router.post('/alerts/check',               authenticateToken,               revC
 
 // Python service health (authenticated — internal use)
 router.get('/health',                     authenticateToken,               revController.intelligenceHealth);
+
+// GET /api/v1/rev/readiness — what the Rev workspace asks on open. Reports
+// whether Python is warm, and fires the prewarm when it is not, without ever
+// probing Python itself (so a mere page load cannot keep a free-plan service
+// awake around the clock).
+router.get('/readiness',                  authenticateToken,               revController.getReadiness);
 
 module.exports = router;

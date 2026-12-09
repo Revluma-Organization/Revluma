@@ -74,9 +74,9 @@ describe("FAQ", () => {
     expect(onJoin).toHaveBeenCalledTimes(2);
   });
 
-  it("sits under the reviews on the homepage, with a fallback that matches the content", () => {
+  it("sits under the proof section on the homepage, with a fallback that matches the content", () => {
     const host = homepage.indexOf('<div id="faq"');
-    expect(host).toBeGreaterThan(homepage.indexOf('<div id="reviews"'));
+    expect(host).toBeGreaterThan(homepage.indexOf('<div id="proof"'));
     expect(host).toBeLessThan(homepage.indexOf('<div id="pricing"'));
     const fallback = decode(homepage.slice(host, homepage.indexOf("</div>\n    </div>", host)));
     for (const item of FAQ.items) {

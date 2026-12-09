@@ -1,0 +1,215 @@
+/* Proof (ProofSection.tsx). Same light canvas, white cards and indigo accents
+ * as the Founding Merchants and FAQ sections; reuses .fm-eyebrow deliberately
+ * so the page keeps one eyebrow style.
+ *
+ * Layout: three before/after cards, then the leak examples, then provenance.
+ * Everything here is static; the only motion is the shared .fx-up scroll
+ * reveal, which respects prefers-reduced-motion in motion-system.css.
+ */
+
+.pf-section {
+  background: linear-gradient(180deg, #f3f2ef 0%, #fbfaf8 100%);
+  border-top: 1px solid #eeece7;
+}
+
+.pf-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: #1f06ac;
+}
+
+.pf-body {
+  margin-top: 3rem;
+}
+
+/* ── Before / after metrics ──────────────────────────────────────────────── */
+
+.pf-metrics {
+  display: grid;
+  gap: 1.25rem;
+  margin: 0;
+}
+@media (min-width: 900px) {
+  .pf-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+  }
+}
+
+.pf-card {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 1.6rem;
+  border: 1px solid #eae8e3;
+  border-radius: 1.5rem;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(12, 10, 29, 0.04),
+    0 24px 48px -36px rgba(12, 10, 29, 0.2);
+}
+@media (min-width: 640px) {
+  .pf-card {
+    padding: 1.9rem;
+  }
+}
+
+.pf-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #3f3d4e;
+}
+
+.pf-values {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin: 1.1rem 0 0;
+}
+.pf-value-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.pf-when {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8a8798;
+}
+/* Before is deliberately quiet: it is the baseline, not the headline. */
+.pf-before {
+  font-family: var(--font-headline, inherit);
+  font-size: clamp(1.35rem, 4vw, 1.6rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #9a97a8;
+}
+.pf-after {
+  font-family: var(--font-headline, inherit);
+  font-size: clamp(1.75rem, 5vw, 2.15rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #1f06ac;
+}
+.pf-arrow {
+  flex: none;
+  color: #c9c5bb;
+  margin-top: 0.9rem;
+}
+
+.pf-note {
+  margin: 1.1rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid #efede8;
+  font-size: 0.83rem;
+  line-height: 1.6;
+  color: #6b6879;
+  text-wrap: pretty;
+}
+
+/* ── Leak examples ──────────────────────────────────────────────────────── */
+
+.pf-examples,
+.pf-provenance {
+  margin-top: 2.75rem;
+}
+
+.pf-subhead {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #241f47;
+}
+
+.pf-leaks {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 768px) {
+  .pf-leaks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pf-leak {
+  padding: 1.15rem 1.3rem;
+  border: 1px solid #eae8e3;
+  border-radius: 1.1rem;
+  background: rgba(255, 255, 255, 0.72);
+}
+.pf-leak-name {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #241f47;
+}
+.pf-leak-measured {
+  margin: 0.35rem 0 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: #4a4759;
+}
+/* The money line is where a reader's eye goes, so it is quiet on purpose:
+ * these are upper bounds and risks, never claimed losses. */
+.pf-leak-worth {
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #84818f;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Provenance ─────────────────────────────────────────────────────────── */
+
+.pf-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.55rem;
+}
+.pf-lines li {
+  position: relative;
+  padding-left: 1.15rem;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #5b5869;
+}
+.pf-lines li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.55rem;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 50%;
+  background: #c9c5bb;
+}
+
+.pf-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 1.35rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1f06ac;
+  text-decoration: none;
+  border-bottom: 1px solid rgba(31, 6, 172, 0.25);
+  padding-bottom: 1px;
+  transition: border-color 0.2s ease;
+}
+.pf-cta:hover {
+  border-color: #1f06ac;
+}

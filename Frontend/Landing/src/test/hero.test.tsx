@@ -114,7 +114,10 @@ describe("Landing hero", () => {
 
   it("replaces the facts row with the Shopify data hub", () => {
     const { container } = render(<App />);
-    expect(container.querySelector("dl")).toBeNull();
+    // The hero's own facts row is gone, replaced by the data hub. Scoped to the
+    // hero: other sections may use a description list for their own copy.
+    const hero = container.querySelector("#revluma-hero") ?? container.firstElementChild!;
+    expect(hero.querySelector("dl")).toBeNull();
     const hub = screen.getByRole("img", { name: HERO.sources.label });
     expect(hub.querySelector(".source-hub__core")).not.toBeNull();
     const tiles = [...hub.querySelectorAll(".source-hub__tile")].map((tile) => tile.getAttribute("title"));

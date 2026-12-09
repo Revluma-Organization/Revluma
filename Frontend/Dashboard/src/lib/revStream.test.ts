@@ -109,6 +109,40 @@ describe("streamRevAnswer", () => {
     expect((init.headers as Record<string, string>)["X-Correlation-ID"]).toBe(submitted.request_id);
   });
 
+  it("surfaces the cold-start warming frame before any work is dispatched", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(streamResponse([
+      frame("meta", { conversation_id: "conv-w" }),
+      frame("warming", { reason: "python_cold_start", expected_max_ms: 90000 }),
+      frame("step", { id: "s1", tool: "orders_summary", label: "Orders", status: "running" }),
+      frame("final", finalPayload),
+    ]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const events: string[] = [];
+    const onWarming = vi.fn((data: { reason: string; expected_max_ms?: number }) => {
+      events.push("warming");
+      expect(data).toEqual({ reason: "python_cold_start", expected_max_ms: 90000 });
+    });
+    const onStep = vi.fn(() => events.push("step"));
+    const onFinal = vi.fn(() => events.push("final"));
+
+    await streamRevAnswer({ message: "Cold?", handlers: { onWarming, onStep, onFinal } });
+
+    expect(onWarming).toHaveBeenCalledTimes(1);
+    // Order matters: the merchant is told about the wake before the first
+    // check, because that is when the waiting actually happens.
+    expect(events).toEqual(["warming", "step", "final"]);
+  });
+
+  it("defaults a warming frame with no reason instead of dropping it", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(streamResponse([
+      frame("warming", {}), frame("final", finalPayload),
+    ])));
+    const onWarming = vi.fn();
+    await streamRevAnswer({ message: "Cold?", handlers: { onWarming } });
+    expect(onWarming).toHaveBeenCalledWith({ reason: "python_cold_start", expected_max_ms: undefined });
+  });
+
   it("sends conversation id and read-only turn options without an execute capability", async () => {
     const fetchMock = vi.fn().mockResolvedValue(streamResponse([frame("final", finalPayload)]));
     vi.stubGlobal("fetch", fetchMock);
