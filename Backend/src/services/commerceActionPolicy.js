@@ -6,18 +6,47 @@ const ACTION_PRODUCT_DESCRIPTION = 'product_update_description';
 const ACTION_URL_REDIRECT_CREATE = 'url_redirect_create';
 const ACTION_DISCOUNT_CODE_DEACTIVATE = 'discount_code_deactivate';
 const ACTION_DISCOUNT_CODE_HARDEN = 'discount_code_harden';
+const ACTION_CHECKOUT_RECOVERY_TRIGGER = 'checkout_recovery_trigger';
+const ACTION_PRODUCT_VISIBILITY = 'product_visibility_update';
+const ACTION_SHOP_POLICY_PUBLISH = 'shop_policy_publish';
+
 const SUPPORTED_ACTIONS = Object.freeze([
   ACTION_PRODUCT_DESCRIPTION,
   ACTION_URL_REDIRECT_CREATE,
   ACTION_DISCOUNT_CODE_DEACTIVATE,
   ACTION_DISCOUNT_CODE_HARDEN,
+  ACTION_CHECKOUT_RECOVERY_TRIGGER,
+  ACTION_PRODUCT_VISIBILITY,
+  ACTION_SHOP_POLICY_PUBLISH,
 ]);
+
+const POLICY_TYPES = Object.freeze([
+  'REFUND_POLICY',
+  'PRIVACY_POLICY',
+  'TERMS_OF_SERVICE',
+  'SHIPPING_POLICY',
+]);
+
+const RECOVERY_DELIVERY_MODES = Object.freeze([
+  'revluma_sequence',
+  'klaviyo_webhook',
+  'shopify_flow',
+]);
+
+const VISIBILITY_MODES = Object.freeze([
+  'add_stockout_tag',
+  'set_draft',
+]);
+
 const PREVIEW_TTL_MS = 10 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PRODUCT_GID_RE = /^gid:\/\/shopify\/Product\/[1-9][0-9]*$/;
 const DISCOUNT_GID_RE = /^gid:\/\/shopify\/DiscountCodeNode\/[1-9][0-9]*$/;
 const KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+const TAG_RE = /^[A-Za-z0-9_-]{2,40}$/;
+const EVENT_NAME_RE = /^[A-Za-z0-9._-]{3,80}$/;
 const MAX_DESCRIPTION_LENGTH = 100000;
+const MAX_POLICY_BODY_LENGTH = 100000;
 
 class CommerceActionError extends Error {
   constructor(code, message, httpStatus = 409) {
@@ -36,6 +65,39 @@ function normalizePath(value, field, allowHttps = false) {
   if (raw.startsWith('/')) return raw;
   if (allowHttps && /^https:\/\/[^\s]+$/i.test(raw)) return raw;
   throw new CommerceActionError('INVALID_REDIRECT_PATH', `${field} must start with /${allowHttps ? ' or https://' : ''}.`, 400);
+}
+
+function isDisallowedHostname(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) return true;
+  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(host)) return true;
+  if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return true;
+  if (host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) return true;
+  return false;
+}
+
+function normalizeHttpsDestination(value) {
+  const raw = String(value || '').trim();
+  if (!raw || raw.length > 600 || /\s|\u0000/.test(raw)) {
+    throw new CommerceActionError('INVALID_DESTINATION_URL', 'destination_url must be a valid HTTPS URL under 600 characters.', 400);
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new CommerceActionError('INVALID_DESTINATION_URL', 'destination_url must be a valid HTTPS URL.', 400);
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || isDisallowedHostname(parsed.hostname)) {
+    throw new CommerceActionError('INVALID_DESTINATION_URL', 'destination_url must target a public HTTPS endpoint without credentials.', 400);
+  }
+  return parsed.toString();
 }
 
 function assertActionInput(body) {
@@ -69,6 +131,85 @@ function assertActionInput(body) {
     }
     return { actionType: ACTION_URL_REDIRECT_CREATE, storeId: body.store_id, path, target, idempotencyKey: body.idempotency_key };
   }
+  if (body.action_type === ACTION_CHECKOUT_RECOVERY_TRIGGER) {
+    const deliveryMode = String(body.delivery_mode || 'revluma_sequence').trim();
+    if (!RECOVERY_DELIVERY_MODES.includes(deliveryMode)) {
+      throw new CommerceActionError('INVALID_RECOVERY_MODE', `delivery_mode must be one of: ${RECOVERY_DELIVERY_MODES.join(', ')}.`, 400);
+    }
+    let cartIds = null;
+    if (body.cart_ids !== undefined && body.cart_ids !== null) {
+      if (!Array.isArray(body.cart_ids) || body.cart_ids.length > 100 || body.cart_ids.some(id => !UUID_RE.test(String(id || '')))) {
+        throw new CommerceActionError('INVALID_CART_IDS', 'cart_ids must be an array of at most 100 abandoned cart UUIDs.', 400);
+      }
+      cartIds = [...new Set(body.cart_ids.map(String))];
+    }
+    let destinationUrl = null;
+    if (deliveryMode === 'klaviyo_webhook' || deliveryMode === 'shopify_flow') {
+      destinationUrl = normalizeHttpsDestination(body.destination_url);
+    } else if (body.destination_url) {
+      destinationUrl = normalizeHttpsDestination(body.destination_url);
+    }
+    const flowEventName = body.flow_event_name
+      ? String(body.flow_event_name).trim()
+      : 'revluma_checkout_recovery_triggered';
+    if (!EVENT_NAME_RE.test(flowEventName)) {
+      throw new CommerceActionError('INVALID_FLOW_EVENT_NAME', 'flow_event_name must be 3–80 alphanumeric, dot, underscore, or dash characters.', 400);
+    }
+    const discountPctRaw = body.discount_pct === undefined || body.discount_pct === null || body.discount_pct === ''
+      ? 0
+      : Number(body.discount_pct);
+    if (!Number.isInteger(discountPctRaw) || discountPctRaw < 0 || discountPctRaw > 20) {
+      throw new CommerceActionError('INVALID_DISCOUNT_PCT', 'discount_pct must be an integer between 0 and 20.', 400);
+    }
+    return {
+      actionType: ACTION_CHECKOUT_RECOVERY_TRIGGER,
+      storeId: body.store_id,
+      deliveryMode,
+      cartIds,
+      destinationUrl,
+      flowEventName,
+      discountPct: discountPctRaw,
+      idempotencyKey: body.idempotency_key,
+    };
+  }
+  if (body.action_type === ACTION_PRODUCT_VISIBILITY) {
+    if (!PRODUCT_GID_RE.test(String(body.product_id || ''))) {
+      throw new CommerceActionError('INVALID_PRODUCT_ID', 'product_id must be a Shopify Product GID.', 400);
+    }
+    const mode = String(body.mode || 'add_stockout_tag').trim();
+    if (!VISIBILITY_MODES.includes(mode)) {
+      throw new CommerceActionError('INVALID_VISIBILITY_MODE', `mode must be one of: ${VISIBILITY_MODES.join(', ')}.`, 400);
+    }
+    const tag = String(body.tag || 'revluma-stockout-hidden').trim();
+    if (mode === 'add_stockout_tag' && !TAG_RE.test(tag)) {
+      throw new CommerceActionError('INVALID_PRODUCT_TAG', 'tag must be 2–40 alphanumeric, dash, or underscore characters.', 400);
+    }
+    return {
+      actionType: ACTION_PRODUCT_VISIBILITY,
+      storeId: body.store_id,
+      productId: body.product_id,
+      mode,
+      tag: mode === 'add_stockout_tag' ? tag : null,
+      idempotencyKey: body.idempotency_key,
+    };
+  }
+  if (body.action_type === ACTION_SHOP_POLICY_PUBLISH) {
+    const policyType = String(body.policy_type || '').trim().toUpperCase();
+    if (!POLICY_TYPES.includes(policyType)) {
+      throw new CommerceActionError('INVALID_POLICY_TYPE', `policy_type must be one of: ${POLICY_TYPES.join(', ')}.`, 400);
+    }
+    if (typeof body.body !== 'string' || !body.body.trim() || body.body.length > MAX_POLICY_BODY_LENGTH || body.body.includes('\u0000')) {
+      throw new CommerceActionError('INVALID_POLICY_BODY', `body must be non-empty text of at most ${MAX_POLICY_BODY_LENGTH} characters without null bytes.`, 400);
+    }
+    return {
+      actionType: ACTION_SHOP_POLICY_PUBLISH,
+      storeId: body.store_id,
+      policyType,
+      body: body.body,
+      idempotencyKey: body.idempotency_key,
+    };
+  }
+
   if (!DISCOUNT_GID_RE.test(String(body.discount_id || ''))) {
     throw new CommerceActionError('INVALID_DISCOUNT_ID', 'discount_id must be a Shopify DiscountCodeNode GID.', 400);
   }
@@ -160,6 +301,34 @@ function actionRequestHash(input) {
       guardrails: input.guardrails,
     })).digest('hex');
   }
+  if (actionType === ACTION_CHECKOUT_RECOVERY_TRIGGER) {
+    return crypto.createHash('sha256').update(JSON.stringify({
+      action_type: ACTION_CHECKOUT_RECOVERY_TRIGGER,
+      store_id: input.storeId,
+      delivery_mode: input.deliveryMode,
+      cart_ids: input.cartIds || null,
+      destination_url: input.destinationUrl || null,
+      flow_event_name: input.flowEventName,
+      discount_pct: input.discountPct || 0,
+    })).digest('hex');
+  }
+  if (actionType === ACTION_PRODUCT_VISIBILITY) {
+    return crypto.createHash('sha256').update(JSON.stringify({
+      action_type: ACTION_PRODUCT_VISIBILITY,
+      store_id: input.storeId,
+      product_id: input.productId,
+      mode: input.mode,
+      tag: input.tag || null,
+    })).digest('hex');
+  }
+  if (actionType === ACTION_SHOP_POLICY_PUBLISH) {
+    return crypto.createHash('sha256').update(JSON.stringify({
+      action_type: ACTION_SHOP_POLICY_PUBLISH,
+      store_id: input.storeId,
+      policy_type: input.policyType,
+      body: input.body,
+    })).digest('hex');
+  }
   return crypto.createHash('sha256').update(JSON.stringify({
     action_type: ACTION_DISCOUNT_CODE_DEACTIVATE,
     store_id: input.storeId,
@@ -215,9 +384,16 @@ module.exports = {
   ACTION_URL_REDIRECT_CREATE,
   ACTION_DISCOUNT_CODE_DEACTIVATE,
   ACTION_DISCOUNT_CODE_HARDEN,
+  ACTION_CHECKOUT_RECOVERY_TRIGGER,
+  ACTION_PRODUCT_VISIBILITY,
+  ACTION_SHOP_POLICY_PUBLISH,
   SUPPORTED_ACTIONS,
+  POLICY_TYPES,
+  RECOVERY_DELIVERY_MODES,
+  VISIBILITY_MODES,
   PREVIEW_TTL_MS,
   MAX_DESCRIPTION_LENGTH,
+  MAX_POLICY_BODY_LENGTH,
   CommerceActionError,
   assertActionInput,
   actionRequestHash,
@@ -225,4 +401,5 @@ module.exports = {
   assertCurrentDescription,
   publicAction,
   safeEqual,
+  isDisallowedHostname,
 };

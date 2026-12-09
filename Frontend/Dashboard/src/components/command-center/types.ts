@@ -181,6 +181,55 @@ export type RecentDevelopmentsContract = {
   items: RecentDevelopmentItem[];
 };
 
+export type VerifiedLedgerMeasuredChip = {
+  label: string;
+  value: string;
+  tone: "positive" | "neutral" | "attention";
+};
+
+export type VerifiedLedgerTimelineEntry = {
+  id: string;
+  kind: "action_executed" | "action_rolled_back" | "finding_cleared" | "recovery_order_matched";
+  action_id: string | null;
+  action_type: string;
+  title: string;
+  status: string;
+  occurred_at: string | null;
+  rollback_available: boolean;
+  confirmation_hash: string | null;
+  before_after: {
+    before_label: string;
+    after_label: string;
+    measurement_note: string;
+  };
+  measured_reality: VerifiedLedgerMeasuredChip[];
+};
+
+export type VerifiedValueLedger = {
+  summary: {
+    total_actions: number;
+    executed_count: number;
+    rolled_back_count: number;
+    awaiting_confirmation_count: number;
+    cleared_findings_count: number;
+    resolved_findings_count: number;
+    verified_cleared_after_action_count: number;
+    token_matched_recovered_orders_count: number;
+    token_matched_recovered_revenue: number | null;
+    currency: string | null;
+    post_fix_redirect_telemetry: {
+      before_broken_sessions: number;
+      after_broken_sessions: number;
+      after_target_sessions: number;
+    } | null;
+    attribution_method: string;
+  };
+  timeline: VerifiedLedgerTimelineEntry[];
+  executed: number;
+  rolled_back: number;
+  cleared_findings: number;
+};
+
 export type CommandCenterData = {
   contract_version: "command-center-v1"; read_only: true; retrieved_at: string;
   context: {
@@ -214,6 +263,7 @@ export type CommandCenterData = {
     stale: boolean; warnings: string[];
   };
   integration: IntegrationState | null;
+  verified_value_ledger?: VerifiedValueLedger | null;
   briefing: {
     headline: string; summary: string; tone: "default" | "attention" | "neutral";
     observation: string | null; implication: string | null; evidence_quality: string;

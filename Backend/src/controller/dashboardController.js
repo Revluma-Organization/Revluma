@@ -411,7 +411,7 @@ exports.getCartRecovery = async (req, res, next) => {
       prisma.abandoned_carts.findMany({
         where, orderBy: { abandoned_at: 'desc' }, take: 200,
         select: {
-          id: true, cart_value: true, currency: true, status: true, abandoned_at: true,
+          id: true, store_id: true, cart_value: true, currency: true, status: true, abandoned_at: true,
           recovery_url: true,
           customers: { select: { full_name: true, email: true, consent_email: true } },
         },
@@ -422,10 +422,13 @@ exports.getCartRecovery = async (req, res, next) => {
     const total = grouped.reduce((sum, row) => sum + row._count._all, 0);
     const recovered = grouped.find(row => row.status === 'recovered')?._count._all || 0;
     return res.status(200).json({ success: true, data: {
+      store_id: carts[0]?.store_id || storeIds[0] || null,
+      actions_enabled: process.env.COMMERCE_ACTIONS_ENABLED === 'true',
       currency: storeCurrency,
       stats: { total_abandoned: total, total_recovered: recovered, recovery_rate: total ? Number((recovered * 100 / total).toFixed(1)) : 0 },
       carts: carts.map(cart => ({
         id: cart.id,
+        store_id: cart.store_id,
         customer_name: cart.customers?.full_name || cart.customers?.email || 'Guest checkout',
         has_customer_email: Boolean(cart.customers?.email),
         email_consented: Boolean(cart.customers?.consent_email),
@@ -457,7 +460,8 @@ exports.triggerCartRecoveryAction = async (req, res, next) => {
     });
     if (!cart) return res.status(404).json({ success: false, error: 'Abandoned cart not found.' });
 
-    const mode = req.body?.mode === 'mark_recovered' ? 'mark_recovered' : 'queue_recovery';
+    const rawMode = String(req.body?.action || req.body?.mode || 'queue_recovery').trim();
+    const mode = rawMode === 'mark_recovered' ? 'mark_recovered' : 'queue_recovery';
     const nextStatus = mode === 'mark_recovered' ? 'recovered' : 'in_sequence';
     await prisma.abandoned_carts.update({
       where: { id: cart.id },
@@ -510,9 +514,11 @@ exports.triggerCartRecoveryAction = async (req, res, next) => {
       data: {
         id: cart.id,
         status: nextStatus,
+        queued: mode === 'queue_recovery',
         email_sent: emailSent,
         recovery_url: cart.recovery_url || null,
         message: deliveryNote,
+        reason: deliveryNote,
       },
     });
   } catch (error) { next(error); }

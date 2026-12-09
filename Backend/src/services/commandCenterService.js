@@ -19,6 +19,7 @@ const normalizePeriodDays = typeof repoNormalizePeriodDays === 'function'
   : (value => ([7, 14, 30].includes(Number(value)) ? Number(value) : 7));
 const { buildOperationalActivity: buildOperationalActivityFeed, validateOperationalActivity } = require('./operationalActivity');
 const { fetchOperationalActivityBundle } = require('./operationalActivityRepository');
+const { buildVerifiedValueLedger } = require('./verifiedValueLedgerService');
 
 const CONTRACT_VERSION = 'command-center-v1';
 const iso = value => value instanceof Date ? value.toISOString() : (typeof value === 'string' ? value : null);
@@ -908,7 +909,16 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     ? primaryProfile.shop_name.trim()
     : primaryStore?.shop_domain || null;
 
-  const storeMoneyAtRisk = moneyAtRiskFor(scopedFindings, primaryStore);
+  const resolvedCurrency = (primaryProfile && typeof primaryProfile.currency_code === 'string' ? primaryProfile.currency_code : null)
+    || (typeof object(snapshot?.metadata).revenue_currency === 'string' ? object(snapshot.metadata).revenue_currency : null);
+
+  const [storeMoneyAtRisk, verifiedValueLedger] = await Promise.all([
+    Promise.resolve(moneyAtRiskFor(scopedFindings, primaryStore)),
+    buildVerifiedValueLedger(prisma, organizationId, {
+      storeId: primaryStore?.id || null,
+      currency: resolvedCurrency,
+    }).catch(() => null),
+  ]);
 
   return {
     contract_version: CONTRACT_VERSION,
@@ -926,8 +936,7 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
       } : null,
       stores: contextStores,
       scope: 'organization_business_snapshot',
-      currency: (primaryProfile && typeof primaryProfile.currency_code === 'string' ? primaryProfile.currency_code : null)
-        || (typeof object(snapshot?.metadata).revenue_currency === 'string' ? object(snapshot.metadata).revenue_currency : null),
+      currency: resolvedCurrency,
       reporting_period: reportingPeriod,
       comparison_period: comparisonPeriod,
     },
@@ -956,6 +965,7 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     priority_finding: presentedFindings[0] || null,
     // Deduplicated money at risk for the selected store (finding contract v2).
     money_at_risk: storeMoneyAtRisk,
+    verified_value_ledger: verifiedValueLedger,
     priority_selection: {
       method_version: priorityFinding.PRIORITY_METHOD_VERSION,
       eligible_count: priority.candidates.length,
