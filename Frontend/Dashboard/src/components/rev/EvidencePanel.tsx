@@ -161,12 +161,12 @@ export function EvidencePanel({
       }}
     >
       <header className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${border}`, position: "sticky", top: 0, background: dark ? "#0F1420" : "#FFF", zIndex: 1 }}>
-        <Database size={15} color="#1F06AC" />
+        <Database size={15} color={muted} />
         <h2 style={{ margin: 0, fontSize: "0.9rem", fontWeight: 750, color: strong }}>
           Evidence
         </h2>
         <span style={{
-          fontSize: "0.62rem", fontWeight: 700, color: dark ? "#b4a8ff" : "#1F06AC",
+          fontSize: "0.62rem", fontWeight: 700, color: muted,
           background: "rgba(31,6,172,0.08)", padding: "2px 7px", borderRadius: 999,
         }}>
           {items.length + comparisons.length} record{items.length + comparisons.length === 1 ? "" : "s"}
@@ -215,7 +215,7 @@ export function EvidencePanel({
 
         {comparisons.length > 0 ? (
           <section>
-            <h3 style={{ margin: "0 0 2px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 2px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               Previous period (cited by comparisons)
             </h3>
             {comparisons.map((item, index) => <EvidenceRow key={`${textValue(item.id)}-${index}`} item={item} dark={dark} validated={validated} focused={focusedId !== "" && textValue(item.id) === focusedId} />)}
@@ -232,7 +232,7 @@ export function EvidencePanel({
 
         {factRecords.length ? (
           <section>
-            <h3 style={{ margin: "0 0 6px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               {factsLabel === "Verified facts" && !validated ? "Facts — unverified" : factsLabel}
             </h3>
             <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 6 }}>
@@ -247,7 +247,7 @@ export function EvidencePanel({
 
         {Object.keys(grouped).length ? (
           <section>
-            <h3 style={{ margin: "0 0 2px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 2px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               Evidence records
             </h3>
             {Object.entries(grouped).map(([group, groupItems]) => (
@@ -267,7 +267,7 @@ export function EvidencePanel({
 
         {hypothesisRecords.length ? (
           <section>
-            <h3 style={{ margin: "0 0 6px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               Hypotheses — not verified
             </h3>
             {hypothesisRecords.map((hypothesis, index) => (
@@ -283,7 +283,7 @@ export function EvidencePanel({
 
         {unknownRecords.length ? (
           <section>
-            <h3 style={{ margin: "0 0 6px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               Unknowns and limits
             </h3>
             <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 5 }}>
@@ -296,7 +296,7 @@ export function EvidencePanel({
 
         {recommendationRecords.length ? (
           <section>
-            <h3 style={{ margin: "0 0 6px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               Recommended next steps
             </h3>
             {recommendationRecords.map((recommendation, index) => (
@@ -307,7 +307,7 @@ export function EvidencePanel({
                 <p style={{ margin: "2px 0 0", fontSize: "0.72rem", color: muted, lineHeight: 1.5 }}>
                   {textValue(recommendation.why)}{textValue(recommendation.measure) ? ` Measure: ${recommendation.measure}` : ""}
                 </p>
-                <p style={{ margin: "2px 0 0", fontSize: "0.68rem", color: dark ? "#b4a8ff" : "#1F06AC" }}>
+                <p style={{ margin: "2px 0 0", fontSize: "0.75rem", color: muted }}>
                   Recommendation only — nothing was changed.
                 </p>
               </div>
@@ -317,7 +317,7 @@ export function EvidencePanel({
 
         {stringList(evidence?.limitations).length ? (
           <section>
-            <h3 style={{ margin: "0 0 6px", fontSize: "0.72rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h3 style={{ margin: "0 0 6px", fontSize: "0.875rem", fontWeight: 600, color: strong }}>
               Source limitations
             </h3>
             <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 4 }}>

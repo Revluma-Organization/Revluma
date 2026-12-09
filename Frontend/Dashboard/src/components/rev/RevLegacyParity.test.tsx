@@ -57,10 +57,11 @@ describe("legacy response adapter", () => {
 
   it("uses a semantic heading scale without decorative uppercase", () => {
     const { container } = render(<RevMarkdown text={"# Section\n\nBody line.\n\n## Subsection\n\nMore."} />);
+    // ChatGPT parity: markdown heading levels are kept as written.
+    const h1 = container.querySelector("h1");
     const h2 = container.querySelector("h2");
-    const h3 = container.querySelector("h3");
-    expect(h2).toHaveTextContent("Section");
-    expect(h3).toHaveTextContent("Subsection");
-    expect(h3?.style.textTransform).not.toBe("uppercase");
+    expect(h1).toHaveTextContent("Section");
+    expect(h2).toHaveTextContent("Subsection");
+    expect(h2?.style.textTransform).not.toBe("uppercase");
   });
 });

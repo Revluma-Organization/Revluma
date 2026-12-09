@@ -30,7 +30,7 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
   }, [spec, seriesIndex]);
 
   const summary = describeTableChart(spec, seriesIndex);
-  const grid = dark ? "rgba(255,255,255,0.06)" : "#F2F4F7";
+  const grid = dark ? "rgba(255,255,255,0.08)" : "rgba(13,13,13,0.06)";
   const axis = { fontSize: 11, fill: t.muted };
   const tooltip = {
     contentStyle: {
@@ -39,12 +39,12 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
     },
     labelStyle: { color: t.muted, fontSize: 11, marginBottom: 2 },
     itemStyle: { color: t.strong },
-    cursor: { fill: dark ? "rgba(255,255,255,0.04)" : "rgba(31,6,172,0.04)" },
+    cursor: { fill: dark ? "rgba(255,255,255,0.04)" : "rgba(13,13,13,0.04)" },
   };
   const height = spec.kind === "bar" ? Math.max(120, data.length * 34 + 16) : 220;
 
   return (
-    <figure data-rev-table-chart style={{ margin: 0, border: `1px solid ${t.border}`, borderRadius: 14, padding: "12px 12px 10px", background: dark ? "rgba(255,255,255,0.02)" : "#FFFFFF" }}>
+    <figure data-rev-table-chart style={{ margin: 0, border: `1px solid ${t.border}`, borderRadius: 16, padding: "16px 16px 12px", background: "transparent" }}>
       {spec.series.length > 1 && (
         <div role="group" aria-label="Chart column" className="mb-2 flex flex-wrap gap-1">
           {spec.series.map((entry, index) => (
@@ -74,7 +74,7 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
               <YAxis type="category" dataKey="label" width={112} tickLine={false} axisLine={false} tick={axis}
                 tickFormatter={(value: string) => (value.length > 16 ? `${value.slice(0, 15)}…` : value)} />
               <Tooltip {...tooltip} formatter={(value) => [Number(value).toLocaleString(), series?.label ?? ""]} />
-              <Bar dataKey="value" fill={dark ? "#7C6CFF" : "#1F06AC"} radius={[0, 6, 6, 0]} maxBarSize={22} isAnimationActive animationDuration={420}>
+              <Bar dataKey="value" fill={dark ? "#339CFF" : "#0169CC"} radius={[0, 6, 6, 0]} maxBarSize={22} isAnimationActive animationDuration={420}>
                 <LabelList dataKey="value" position="right" formatter={(value: unknown) => Number(value).toLocaleString()}
                   style={{ fontSize: 11, fill: t.strong, fontWeight: 600 }} />
               </Bar>
@@ -83,8 +83,8 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
             <AreaChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#1F06AC" stopOpacity={dark ? 0.45 : 0.22} />
-                  <stop offset="100%" stopColor="#1F06AC" stopOpacity={0} />
+                  <stop offset="0%" stopColor={dark ? "#339CFF" : "#0169CC"} stopOpacity={dark ? 0.45 : 0.22} />
+                  <stop offset="100%" stopColor={dark ? "#339CFF" : "#0169CC"} stopOpacity={0} />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} stroke={grid} />
@@ -92,8 +92,8 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
               <YAxis tickLine={false} axisLine={false} tick={axis} width={48}
                 tickFormatter={(value: number) => Intl.NumberFormat(undefined, { notation: "compact" }).format(value)} />
               <Tooltip {...tooltip} cursor={{ stroke: t.border }} formatter={(value) => [Number(value).toLocaleString(), series?.label ?? ""]} />
-              <Area type="monotone" dataKey="value" stroke={dark ? "#7C6CFF" : "#1F06AC"} strokeWidth={2}
-                fill={`url(#${gradientId})`} dot={{ r: 2.5, strokeWidth: 0, fill: dark ? "#7C6CFF" : "#1F06AC" }}
+              <Area type="monotone" dataKey="value" stroke={dark ? "#339CFF" : "#0169CC"} strokeWidth={2}
+                fill={`url(#${gradientId})`} dot={{ r: 2.5, strokeWidth: 0, fill: dark ? "#339CFF" : "#0169CC" }}
                 activeDot={{ r: 4 }} isAnimationActive animationDuration={480} />
             </AreaChart>
           )}

@@ -1,0 +1,319 @@
+/*
+ * Rev Intell chat surface — ChatGPT reverse-engineering adoption.
+ *
+ * Every value below is transcribed from OpenAI's published ChatGPT design
+ * system (npm @openai/apps-sdk-ui 0.2.2, recovered from its source maps with
+ * the REA reverse-engineering CLI) unless marked "Revluma". The full evidence
+ * trail, with file names and token names, is in
+ * docs/rev-intell-chatgpt-ui-study.md. Comments cite the source token, e.g.
+ * `--chat-max-width` (variables-components.css) or `.MarkdownContent h2`
+ * (Markdown.module.css).
+ *
+ * Scoped to `.rev-cg` (the chat workspace) and `.rev-md` (any rendered
+ * answer, including the copilot panel) so nothing leaks into the dashboard.
+ */
+
+/* ── Tokens ─────────────────────────────────────────────────────────────── */
+
+.rev-cg,
+.rev-md {
+  /* variables-primitive.css, light gray scale */
+  --cg-text: #0d0d0d;            /* --color-text: gray-1000 */
+  --cg-text-2: #5d5d5d;          /* --color-text-secondary: gray-500 */
+  --cg-text-3: #8f8f8f;          /* --color-text-tertiary: gray-400 */
+  --cg-surface: #ffffff;         /* --color-surface: gray-0 */
+  --cg-surface-2: #f9f9f9;       /* --color-surface-secondary: gray-50 */
+  --cg-surface-3: #f3f3f3;       /* --color-surface-tertiary: gray-75 */
+  --cg-elevated: #ffffff;        /* --composer-background-color: surface-elevated */
+  --cg-alpha: 13 13 13;          /* --alpha-base: #0d0d0d */
+  --cg-a02: rgb(var(--cg-alpha) / 0.02);
+  --cg-a04: rgb(var(--cg-alpha) / 0.04);
+  --cg-a05: rgb(var(--cg-alpha) / 0.05);
+  --cg-a08: rgb(var(--cg-alpha) / 0.08);
+  --cg-a10: rgb(var(--cg-alpha) / 0.10);
+  --cg-a12: rgb(var(--cg-alpha) / 0.12);
+  --cg-a15: rgb(var(--cg-alpha) / 0.15);
+  --cg-a20: rgb(var(--cg-alpha) / 0.20);
+  --cg-border: var(--cg-a10);              /* --color-border: alpha-10 */
+  --cg-border-strong: var(--cg-a15);       /* --color-border-strong: alpha-15 */
+  --cg-user-bubble: var(--cg-a05);         /* --user-message-background-color (light): alpha-05 */
+  --cg-ghost-hover: var(--cg-a08);         /* --color-background-primary-ghost-hover: alpha-08 */
+  --cg-ghost-active: var(--cg-a12);
+  --cg-inline-code-bg: var(--cg-a04);      /* .InlineCode light: alpha-04 */
+  --cg-quote-bar: var(--cg-a15);           /* blockquote::before light: alpha-15 */
+  --cg-code-bg: #fcfcfc;                   /* --codeblock-background-color: gray-25 */
+  --cg-syntax-1: #c0660d;                  /* --codeblock-syntax-1 (light) */
+  --cg-syntax-2: #0169cc;                  /* --codeblock-syntax-2: blue-500 */
+  --cg-syntax-3: #008635;                  /* --codeblock-syntax-3: green-600 */
+  --cg-syntax-4: #e04c91;                  /* --codeblock-syntax-4: pink-500 */
+  --cg-syntax-5: #8046d9;                  /* --codeblock-syntax-5: purple-500 */
+  --cg-link: #0169cc;                      /* TextLink: blue-500 */
+  --cg-ring: #0285ff;                      /* --color-ring: blue-400/500 family */
+  --cg-shimmer: #cdcdcd;                   /* ShimmerText highlight (light): gray-200 */
+  --cg-danger: #e02e2a;
+  /* --shadow-hairline + --shadow-300 (variables-semantic.css) */
+  --cg-composer-shadow: 0 0 0 1px rgb(0 0 0 / 8%), 0 4px 8px -2px rgb(0 0 0 / 10%), 0 8px 16px -4px rgb(0 0 0 / 6%);
+  --cg-font-sans: ui-sans-serif, -apple-system, system-ui, "Segoe UI", "Noto Sans", Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji", sans-serif;
+  --cg-font-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.rev-cg[data-tone="dark"],
+.rev-md[data-tone="dark"] {
+  /* variables-primitive.css, dark scale (the scale inverts) */
+  --cg-text: #ffffff;
+  --cg-text-2: #afafaf;          /* dark --color-text-secondary: gray-700 → #afafaf */
+  --cg-text-3: #8f8f8f;          /* dark --color-text-tertiary: gray-600 → #8f8f8f */
+  /* Revluma: the dashboard's dark canvas is pure black ("never navy"), so the
+     ChatGPT surface steps are re-based one step darker than #212121/#303030
+     while keeping the same contrast deltas between them. */
+  --cg-surface: #000000;
+  --cg-surface-2: #0d0d0d;
+  --cg-surface-3: #171717;
+  --cg-elevated: #1f1f1f;
+  --cg-alpha: 255 255 255;       /* --alpha-base: #ffffff */
+  --cg-border: rgb(255 255 255 / 0.12);    /* dark --color-border: alpha-12 */
+  --cg-border-strong: rgb(255 255 255 / 0.20);
+  --cg-user-bubble: rgb(255 255 255 / 0.12); /* alpha-08 on #212121 ≈ alpha-12 on #000 */
+  --cg-inline-code-bg: rgb(255 255 255 / 0.10); /* .InlineCode dark: alpha-10 */
+  --cg-quote-bar: rgb(255 255 255 / 0.20);      /* blockquote::before dark: alpha-20 */
+  --cg-code-bg: #101010;                   /* dark gray-25 */
+  --cg-syntax-1: #ffe48c;                  /* yellow-100 */
+  --cg-syntax-2: #66b5ff;                  /* blue-200 */
+  --cg-syntax-3: #40c977;                  /* green-300 */
+  --cg-syntax-4: #ff8cc1;                  /* pink-300 */
+  --cg-syntax-5: #ad7bf9;                  /* purple-300 */
+  --cg-link: #66b5ff;                      /* TextLink dark: blue-300 */
+  --cg-ring: #339cff;
+  --cg-shimmer: #181818;                   /* ShimmerText highlight (dark): gray-900 */
+  --cg-danger: #ff6764;
+  --cg-composer-shadow: 0 0 0 1px rgb(255 255 255 / 10%), 0 8px 16px -4px rgb(0 0 0 / 30%);
+}
+
+/* ── Markdown (.MarkdownContent, Markdown.module.css) ───────────────────── */
+
+.rev-md {
+  color: var(--cg-text);
+  font-family: var(--cg-font-sans);
+  font-size: 1rem;              /* --font-text-md-size: 16px */
+  line-height: 1.75;            /* Revluma: ChatGPT thread prose leading (28px at 16px) */
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+.rev-md[data-size="compact"] { font-size: 0.875rem; line-height: 1.714; } /* text-sm 14/24 for the side panel */
+
+.rev-md > :first-child { margin-top: 0 !important; }
+.rev-md > :last-child { margin-bottom: 0 !important; }
+
+.rev-md p { margin: 0 0 1em; }
+.rev-md p:last-child { margin-bottom: 0; }
+.rev-md li > p { margin: 0; }
+.rev-md strong { font-weight: 600; }
+.rev-md em { font-style: italic; }
+.rev-md del { text-decoration: line-through; color: var(--cg-text-2); }
+
+/* h1 1.75em/1.222 600 −0.04rem · h2 1.5em mt 2rem mb 1rem · h3 1.25em
+   mt 1.125rem mb .625rem lh 1.3 · h4 1em mt 1rem mb .5rem lh 1.5 */
+.rev-md h1, .rev-md h2, .rev-md h3, .rev-md h4, .rev-md h5, .rev-md h6 {
+  color: var(--cg-text); font-weight: 600; text-wrap: pretty;
+}
+.rev-md h1 { font-size: 1.75em; line-height: 1.222; letter-spacing: -0.04rem; margin: 0 0 0.5rem; }
+.rev-md h2 { font-size: 1.5em; line-height: 1.222; letter-spacing: -0.02rem; margin: 2rem 0 1rem; }
+.rev-md h3 { font-size: 1.25em; line-height: 1.3; margin: 1.125rem 0 0.625rem; }
+.rev-md h4 { font-size: 1em; line-height: 1.5; margin: 1rem 0 0.5rem; }
+.rev-md h5 { font-size: 1em; line-height: 1.5; margin: 1rem 0 0.5rem; }
+.rev-md h6 { font-size: 1em; line-height: 1.5; margin: 1rem 0 0.5rem; font-weight: 400; }
+.rev-md[data-size="compact"] h1 { font-size: 1.375em; }
+.rev-md[data-size="compact"] h2 { font-size: 1.25em; margin-top: 1.5rem; }
+.rev-md[data-size="compact"] h3 { font-size: 1.125em; }
+
+/* ul/ol margin .5em 0 1em, padding-left 1.625em; li padding-left .375em,
+   margin .5em 0; marker text-secondary, weight 500 (Markdown.module.css). */
+.rev-md ul, .rev-md ol { margin: 0.5em 0 1em; padding-left: 1.625em; }
+.rev-md ul { list-style: disc; }
+.rev-md ol { list-style: decimal; }
+.rev-md ul ul { list-style: circle; }
+.rev-md ul ul ul { list-style: square; }
+.rev-md li { padding-left: 0.375em; margin: 0.5em 0; min-height: 1.5em; }
+.rev-md li::marker { color: var(--cg-text-2); font-weight: 500; }
+.rev-md li > ul, .rev-md li > ol { margin: 0.25em 0 0; }
+.rev-md li > :first-child { margin-top: 0; }
+.rev-md li:last-child { margin-bottom: 0; }
+/* GFM task lists */
+.rev-md li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.25em; }
+.rev-md li > input[type="checkbox"] { margin: 0 0.5em 0 0; vertical-align: -1px; accent-color: var(--cg-text); }
+
+/* blockquote: padding-left 24px, ::before 4px bar, radius 2px */
+.rev-md blockquote { position: relative; margin: 1em 0; padding: 0.25em 0 0.25rem 24px; color: var(--cg-text); }
+.rev-md blockquote::before {
+  content: ""; position: absolute; inset-block: 0; inset-inline-start: 0;
+  width: 4px; border-radius: 2px; background: var(--cg-quote-bar);
+}
+.rev-md blockquote > :last-child { margin-bottom: 0; }
+
+/* hr: alpha-10, margin 2em 0 */
+.rev-md hr { border: 0; border-top: 1px solid var(--cg-border); margin: 2em 0; }
+
+/* TextLink: currentcolor, underline at 70%, hover 80% */
+.rev-md a {
+  color: currentcolor; text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentcolor 70%, transparent);
+  text-underline-offset: 0.1em; border-radius: 6px; font-weight: 500;
+  transition: color 150ms ease, text-decoration-color 150ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .rev-md a:hover { color: color-mix(in oklab, currentcolor 80%, transparent); }
+}
+.rev-md a:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+
+/* .InlineCode: padding 1px .3rem, radius 4px, inset 1px alpha-08 ring,
+   .875em, weight 500 */
+.rev-md :not(pre) > code {
+  font-family: var(--cg-font-mono); font-size: 0.875em; font-weight: 500;
+  padding: 1px 0.3rem; border-radius: 4px;
+  background: var(--cg-inline-code-bg); box-shadow: inset 0 0 0 1px var(--cg-a08);
+}
+
+/* Tables (.MarkdownContent table + the "Sourced from ChatGPT" cell) */
+.rev-md .rev-md-table-wrap { margin: 1.5em 0; }
+.rev-md .rev-md-table-scroll { overflow-x: auto; }
+.rev-md table {
+  width: 100%; border-collapse: separate; border-spacing: 0;
+  font-size: 0.875em; line-height: 1.714;
+}
+.rev-md th {
+  text-align: start; font-weight: 600; padding: 8px; vertical-align: bottom;
+  border-bottom: 1px solid var(--cg-border-strong);
+}
+.rev-md td { padding: 10px 8px; vertical-align: top; border-bottom: 1px solid var(--cg-border); }
+.rev-md tr > :first-child { padding-inline-start: 0; }
+.rev-md tr > :last-child { padding-inline-end: 0; }
+.rev-md tbody tr:last-child td { border-bottom: 0; }
+.rev-md th[data-align="right"], .rev-md td[data-align="right"] { text-align: end; }
+.rev-md th[data-align="center"], .rev-md td[data-align="center"] { text-align: center; }
+.rev-md td[data-numeric="true"] { font-variant-numeric: tabular-nums; }
+
+/* Table toolbar: quiet, revealed on hover/focus on fine pointers. */
+.rev-md-table-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-height: 32px; }
+@media (hover: hover) and (pointer: fine) {
+  .rev-md-table-wrap .rev-md-table-toolbar { opacity: 0; transition: opacity 150ms ease; }
+  .rev-md-table-wrap:hover .rev-md-table-toolbar,
+  .rev-md-table-wrap:focus-within .rev-md-table-toolbar,
+  .rev-md-table-toolbar[data-pinned="true"] { opacity: 1; }
+}
+.rev-md th .rev-md-sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; border-radius: 4px; }
+.rev-md th .rev-md-sort:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 2px; }
+.rev-md th .rev-md-sort-icon { opacity: 0; color: var(--cg-text-3); transition: opacity 150ms ease; }
+.rev-md th[data-align="right"] .rev-md-sort, .rev-md th[data-numeric="true"] .rev-md-sort { flex-direction: row-reverse; }
+.rev-md th:hover .rev-md-sort-icon, .rev-md th[aria-sort="ascending"] .rev-md-sort-icon,
+.rev-md th[aria-sort="descending"] .rev-md-sort-icon, .rev-md th .rev-md-sort:focus-visible .rev-md-sort-icon { opacity: 1; }
+
+/* CodeBlock (CodeBlock.module.css): 1px border, radius 8px, gray-25 bg,
+   code 14px 16px, .875em, lh 1.5em. Header row = ChatGPT thread code
+   header (language left, Copy right). */
+.rev-md .rev-md-code {
+  margin: 1em 0; border: 1px solid var(--cg-border); border-radius: 16px;
+  background: var(--cg-code-bg); overflow: hidden;
+}
+.rev-md .rev-md-code-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 4px 6px 4px 16px; font-family: var(--cg-font-sans);
+  font-size: 0.75rem; line-height: 1.5; color: var(--cg-text-2);
+}
+.rev-md pre { margin: 0; padding: 4px 16px 14px; overflow-x: auto; }
+.rev-md pre code {
+  font-family: var(--cg-font-mono); font-size: 0.875em; line-height: 1.5em;
+  white-space: pre; color: var(--cg-text); background: none; box-shadow: none; padding: 0;
+}
+
+/* Streaming caret (ChatGPT `.result-streaming`): a filled dot after the
+   last text block while the answer is still arriving. */
+.rev-md[data-streaming="true"] > :not(ol):not(ul):not(pre):not(.rev-md-table-wrap):not(.rev-md-code):last-child::after,
+.rev-md[data-streaming="true"] > ol:last-child > li:last-child > :not(ol):not(ul):last-child::after,
+.rev-md[data-streaming="true"] > ul:last-child > li:last-child > :not(ol):not(ul):last-child::after,
+.rev-md[data-streaming="true"] > ol:last-child > li:last-child:not(:has(> *))::after,
+.rev-md[data-streaming="true"] > ul:last-child > li:last-child:not(:has(> *))::after {
+  content: "●"; font-family: system-ui, sans-serif; line-height: normal;
+  margin-inline-start: 0.25rem; vertical-align: baseline;
+  animation: rev-cg-pulse 1.2s ease-in-out infinite;
+}
+
+/* ── Shared controls ────────────────────────────────────────────────────── */
+
+/* Ghost icon button (Button ghost / secondary / md): 32px, radius 8px. */
+.rev-cg-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 32px; height: 32px; padding: 0 6px; border-radius: 8px; border: 0;
+  background: transparent; color: var(--cg-text-2); cursor: pointer;
+  font: 500 0.8125rem/1 var(--cg-font-sans);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.rev-cg-icon-btn:hover:not(:disabled) { background: var(--cg-ghost-hover); color: var(--cg-text); }
+.rev-cg-icon-btn:active:not(:disabled) { background: var(--cg-ghost-active); }
+.rev-cg-icon-btn:disabled { opacity: 0.4; cursor: default; }
+.rev-cg-icon-btn[aria-pressed="true"] { color: var(--cg-text); }
+.rev-cg-icon-btn:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+@media (pointer: coarse) { .rev-cg-icon-btn { min-width: 40px; height: 40px; } }
+
+/* Pill button (start-screen prompts, follow-ups): outline, radius full. */
+.rev-cg-pill {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  min-height: 40px; padding: 8px 14px; border-radius: 9999px;
+  border: 1px solid var(--cg-border); background: transparent; color: var(--cg-text-2);
+  font: 500 0.875rem/1.25rem var(--cg-font-sans); text-align: start; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.rev-cg-pill:hover:not(:disabled) { background: var(--cg-a04); color: var(--cg-text); }
+.rev-cg-pill:disabled { opacity: 0.5; cursor: default; }
+.rev-cg-pill:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+
+/* ShimmerText (ShimmerText.module.css): text-clipped sweep, 3s, .6s delay. */
+.rev-cg-shimmer {
+  color: var(--cg-text-2);
+  background: linear-gradient(90deg, var(--cg-text-2) 0%, var(--cg-text-2) 40%, var(--cg-shimmer) 50%, var(--cg-text-2) 60%, var(--cg-text-2) 100%);
+  background-size: 250% 100%; background-repeat: repeat-x; background-position: 100% 0;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: rev-cg-shimmer 3s linear 0.6s infinite;
+}
+@keyframes rev-cg-shimmer {
+  0% { background-position: 100% 0; }
+  70%, 100% { background-position: -150% 0; }
+}
+@keyframes rev-cg-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+.rev-cg-pulse-dot {
+  display: inline-block; width: 12px; height: 12px; border-radius: 9999px;
+  background: var(--cg-text); animation: rev-cg-pulse 1.2s ease-in-out infinite;
+}
+
+/* Message action row: newest answer always visible; older answers reveal on
+   hover/focus (fine pointers only, so touch never loses the actions). */
+@media (hover: hover) and (pointer: fine) {
+  .rev-turn[data-latest="false"] .rev-dock,
+  .rev-turn-user .rev-dock { opacity: 0; transition: opacity 150ms ease; }
+  .rev-turn[data-latest="false"]:hover .rev-dock,
+  .rev-turn[data-latest="false"]:focus-within .rev-dock,
+  .rev-turn-user:hover .rev-dock,
+  .rev-turn-user:focus-within .rev-dock { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rev-cg-shimmer { animation: none; -webkit-text-fill-color: currentcolor; background: none; }
+  .rev-cg-pulse-dot, .rev-md[data-streaming="true"] *::after { animation: none !important; }
+}
+
+/* Composer icon buttons and send (ChatGPT composer: ghost circle hover,
+   solid send circle; 44px hit area for touch). */
+.rev-composer-icon { transition: background-color 150ms ease; background: transparent; border: 0; cursor: pointer; }
+.rev-composer-icon:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--cg-ghost-hover); }
+.rev-composer-icon:focus-visible, .rev-send:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: -2px; }
+.rev-send { background: transparent; border: 0; cursor: pointer; }
+.rev-send:hover:not(:disabled) > span { opacity: 0.8; }
+.rev-composer-field::placeholder { color: var(--cg-text-3); opacity: 1; }
+
+/* Tables never break a figure or a header word; a wide table scrolls inside
+   .rev-md-table-scroll instead (ChatGPT behaviour on narrow screens). */
+.rev-md table { overflow-wrap: normal; word-break: normal; }
+.rev-md th, .rev-md td[data-numeric="true"], .rev-md td[data-align="right"] { white-space: nowrap; }
+.rev-md td { min-width: 6.5rem; }

@@ -113,7 +113,7 @@ function CheckRow({
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span style={{ fontSize: "0.66rem", fontWeight: 650, color: muted, textTransform: "uppercase", letterSpacing: "0.04em" }}>
+            <span style={{ fontSize: "0.8125rem", fontWeight: 500, color: muted }}>
               {check.category}
             </span>
           </div>
@@ -170,7 +170,7 @@ function CheckRow({
           )}
           {check.fix_hint && (
             <p style={{ margin: 0, fontSize: "0.72rem", color: dark ? "#D0D5DD" : "#344054", lineHeight: 1.5 }}>
-              <strong style={{ color: dark ? "#b4a8ff" : "#1F06AC" }}>What to check:</strong> {check.fix_hint}
+              <strong style={{ color: dark ? "#66b5ff" : "#0169cc" }}>What to check:</strong> {check.fix_hint}
             </p>
           )}
         </div>
@@ -302,7 +302,7 @@ export function RevStorefrontScanCard({
                   style={{
                     fontSize: "0.66rem",
                     fontWeight: 650,
-                    color: dark ? "#b4a8ff" : "#1F06AC",
+                    color: dark ? "#66b5ff" : "#0169cc",
                     background: dark ? "rgba(31,6,172,0.18)" : "rgba(31,6,172,0.08)",
                     padding: "2px 8px",
                     borderRadius: 999,
@@ -359,7 +359,7 @@ export function RevStorefrontScanCard({
               style={{
                 border: `1px solid ${border}`,
                 background: dark ? "rgba(255,255,255,0.04)" : "#FFFFFF",
-                color: dark ? "#b4a8ff" : "#1F06AC",
+                color: dark ? "#66b5ff" : "#0169cc",
                 textDecoration: "none",
               }}
             >
@@ -486,7 +486,7 @@ export function RevStorefrontScanCard({
             gap: 4,
           }}
         >
-          <span style={{ fontSize: "0.66rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          <span style={{ fontSize: "0.875rem", fontWeight: 600, color: muted }}>
             Connected store telemetry ({telemetry.period_label || "recent period"})
           </span>
           <p style={{ margin: 0, fontSize: "0.74rem", color: strong, lineHeight: 1.45, fontVariantNumeric: "tabular-nums" }}>
@@ -523,7 +523,7 @@ export function RevStorefrontScanCard({
             style={{ cursor: "pointer", background: "transparent", border: "none" }}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles size={13} color={dark ? "#b4a8ff" : "#1F06AC"} aria-hidden="true" />
+              <Sparkles size={13} color={dark ? "#66b5ff" : "#0169cc"} aria-hidden="true" />
               <span style={{ fontSize: "0.74rem", fontWeight: 700, color: strong }}>
                 Priority remediation blueprint
               </span>
@@ -532,7 +532,7 @@ export function RevStorefrontScanCard({
                   style={{
                     fontSize: "0.62rem",
                     fontWeight: 700,
-                    color: dark ? "#b4a8ff" : "#1F06AC",
+                    color: dark ? "#66b5ff" : "#0169cc",
                     background: dark ? "rgba(31,6,172,0.18)" : "rgba(31,6,172,0.08)",
                     padding: "2px 6px",
                     borderRadius: 999,
@@ -640,7 +640,7 @@ export function RevStorefrontScanCard({
             {scan.summary?.critical > 0
               ? <ShieldAlert size={13} color="#B42318" aria-hidden="true" />
               : <TriangleAlert size={13} color="#B54708" aria-hidden="true" />}
-            <h4 style={{ margin: 0, fontSize: "0.68rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+            <h4 style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 600 }}>
               Diagnostic findings ({flaggedChecks.length})
             </h4>
           </div>
@@ -706,7 +706,7 @@ export function RevStorefrontScanCard({
             type="button"
             onClick={() => onFollowUp("Check my checkout completion and conversion metrics over the last 30 days")}
             className="inline-flex items-center gap-1 text-xs font-semibold"
-            style={{ color: dark ? "#b4a8ff" : "#1F06AC", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}
+            style={{ color: dark ? "#66b5ff" : "#0169cc", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}
           >
             <Activity size={12} aria-hidden="true" />
             Check checkout data

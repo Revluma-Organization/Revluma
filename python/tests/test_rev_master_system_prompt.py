@@ -80,3 +80,32 @@ def test_mutating_action_is_rejected_by_response_parser():
         '"actions":[{"label":"Launch campaign","tool":"create_campaign","params":{}}]}'
     )
     assert responder._parse_analysis(raw) is None
+
+
+def test_response_style_follows_the_chatgpt_study_and_reaches_every_prompt():
+    from src.agents import rev_agent
+    from src.agents.rev_system_prompt import REV_RESPONSE_STYLE
+
+    for phrase in (
+        "Open with the answer itself in the first sentence",
+        'Use "###" for sections',
+        'never "#"',
+        "Bold sparingly",
+        "Use a Markdown table when comparing",
+        '"---:"',
+        "Quote every figure exactly as the evidence gives it",
+        "Do not round, convert or reformat numbers",
+        "Do not use em dashes",
+        "No emoji, ever.",
+        "always with a language tag",
+        "Never write raw URLs or bracketed numbers",
+        '"Let me know if"',
+    ):
+        assert phrase in REV_RESPONSE_STYLE, phrase
+    # The shared contract, the store agent and the knowledge agent all carry it.
+    assert REV_RESPONSE_STYLE in REV_SYSTEM_PROMPT
+    assert REV_RESPONSE_STYLE in rev_agent.SYSTEM_PROMPT
+    assert REV_RESPONSE_STYLE in rev_agent.KNOWLEDGE_SYSTEM_PROMPT
+    assert "{REV_RESPONSE_STYLE}" not in rev_agent.KNOWLEDGE_SYSTEM_PROMPT
+    # No rule may ask for rounding: the narrative validator rejects unsupported numbers.
+    assert "one decimal" not in REV_RESPONSE_STYLE.lower()

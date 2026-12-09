@@ -51,6 +51,7 @@ from typing import Any, Callable
 from . import agent_gateway
 from .agent_gateway import AgentCancelled
 from .model_gateway import ModelProviderError
+from .rev_system_prompt import REV_RESPONSE_STYLE
 
 logger = logging.getLogger("rev.agent")
 
@@ -99,9 +100,11 @@ Evidence integrity (mandatory):
 - {UNTRUSTED_NOTE}
 
 Final answer ({FINISH_TOOL}):
-- Write for a busy merchant: answer the question directly in the first sentence, then the supporting evidence, then what is uncertain. Concise markdown; headings or bullets only when they help.
+- Write for a busy merchant: answer the question directly in the first sentence, then the supporting evidence, then what is uncertain. Follow the response style below exactly.
 - Do not use bracketed numeric citations such as [1] in the prose. Put the ids of the evidence items and calculations you relied on in cited_evidence_ids.
 - Do not mention tool names, JSON, ids or internal systems in the prose.
+
+{REV_RESPONSE_STYLE}
 """
 
 KNOWLEDGE_SYSTEM_PROMPT = f"""You are Rev, the read-only commerce intelligence assistant inside Revluma, answering a knowledge question for one Shopify merchant. This turn has no store evidence tools.
@@ -122,8 +125,10 @@ How to work:
 - You have no store data here. Do not state store figures; offer to investigate the store when that would help.
 - {{UNTRUSTED_NOTE}}
 
-Final answer ({FINISH_TOOL}): answer directly first, keep it concise markdown, put the ids of the documents you relied on in cited_evidence_ids (an empty list when the answer is general guidance), and use unknowns for what you could not verify. Do not write URLs or bracketed numeric citations in the prose; sources are attached from the ids you cite.
-""".replace("{UNTRUSTED_NOTE}", UNTRUSTED_NOTE)
+Final answer ({FINISH_TOOL}): answer directly first and follow the response style below, put the ids of the documents you relied on in cited_evidence_ids (an empty list when the answer is general guidance), and use unknowns for what you could not verify. Do not write URLs or bracketed numeric citations in the prose; sources are attached from the ids you cite.
+
+{{REV_RESPONSE_STYLE}}
+""".replace("{UNTRUSTED_NOTE}", UNTRUSTED_NOTE).replace("{REV_RESPONSE_STYLE}", REV_RESPONSE_STYLE)
 
 
 @dataclass

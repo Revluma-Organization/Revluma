@@ -1,92 +1,336 @@
-import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Check, Copy, Table2, X } from "lucide-react";
+import {
+  Children, isValidElement, lazy, memo, Suspense, useEffect, useMemo, useRef, useState,
+  type ReactElement, type ReactNode,
+} from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Check, Copy, Download, Table2, X } from "lucide-react";
 import { tableChartSpec } from "@/lib/revVisuals";
+import type { RevTone } from "@/lib/revTokens";
+import { copyTextToClipboard, tableToCsv } from "@/lib/revTableExport";
+import "./revChat.css";
 
 // Charts are an on-demand view; recharts loads only when one is opened.
 const RevTableChart = lazy(() => import("@/components/rev/RevTableChart"));
-import { revTokens, type RevTone } from "@/lib/revTokens";
-import { copyTextToClipboard, plainCellText, tableToCsv, tableToMarkdown } from "@/lib/revTableExport";
 
 /**
- * Small, dependency-free renderer for the markdown Rev is allowed to return.
- * It never injects HTML: every node is constructed from plain text and only
- * http(s) links are clickable.
+ * Rev's answer renderer — v3, the ChatGPT reverse-engineering adoption
+ * (docs/rev-intell-chatgpt-ui-study.md).
  *
- * v2 (ChatGPT-UI study adoption):
- * - fence-aware block splitting, so fenced code renders as a code surface
- *   (language label + copy) instead of raw backticks, even when a block
- *   contains blank lines or the closing fence never arrived;
- * - table toolbar with Copy CSV / Copy Markdown (rendered-value CSV, RFC 4180
- *   escaping; verbatim markdown source) — merchants export order tables;
- * - `streaming` suppresses every interactive affordance until the answer is
- *   complete (interactions-disabled-while-streaming pattern);
- * - per-block memoization: unchanged blocks skip re-render entirely when the
- *   host re-renders (tail-only work — the streaming-renderer discipline).
+ * Same stack as OpenAI's own `Markdown.tsx` in @openai/apps-sdk-ui (recovered
+ * with REA): react-markdown + remark-gfm with `singleTilde: false`, so "~20"
+ * is never strikethrough. Typography comes from revChat.css, transcribed from
+ * `.MarkdownContent` (h1–h6, lists, markers, blockquote, hr, tables, inline
+ * code, code blocks).
+ *
+ * Security rules (unchanged from v1/v2, now enforced on a real AST):
+ * - raw HTML in model output is never rendered: it is turned back into its
+ *   literal text (React escapes it); only a lone `<br>` becomes a line break,
+ *   as ChatGPT does in table cells;
+ * - only http(s) and mailto links are clickable; any other scheme renders
+ *   as plain text;
+ * - markdown images never load (a remote image URL in model output is an
+ *   exfiltration channel): they render as a link to the image instead.
+ *
+ * `streaming` hides every interactive affordance until the answer is
+ * complete and shows ChatGPT's trailing "●" caret.
  */
 
-function safeUrl(raw: string): string | null {
+const SAFE_PROTOCOLS = new Set(["https:", "http:", "mailto:"]);
+
+function safeUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
   try {
     const url = new URL(raw);
-    return ["https:", "http:"].includes(url.protocol) ? url.href : null;
+    return SAFE_PROTOCOLS.has(url.protocol) ? url.href : null;
   } catch {
     return null;
   }
 }
 
-function inline(text: string, keyPrefix: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g;
-  let last = 0;
-  let match: RegExpExecArray | null;
-  let index = 0;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > last) nodes.push(text.slice(last, match.index));
-    const token = match[0];
-    const key = `${keyPrefix}-${index++}`;
-    if (token.startsWith("**")) {
-      nodes.push(<strong key={key} style={{ fontWeight: 650 }}>{token.slice(2, -2)}</strong>);
-    } else if (token.startsWith("*")) {
-      nodes.push(<em key={key}>{token.slice(1, -1)}</em>);
-    } else if (token.startsWith("`")) {
-      nodes.push(
-        <code key={key} data-rev-inline-code style={{
-          fontFamily: "ui-monospace, SFMono-Regular, monospace",
-          background: "rgba(31,6,172,0.08)", padding: "1px 5px",
-          borderRadius: 4, fontSize: "0.88em",
-        }}>{token.slice(1, -1)}</code>,
-      );
-    } else {
-      const linkMatch = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      const href = linkMatch ? safeUrl(linkMatch[2]) : null;
-      if (linkMatch && href) {
-        nodes.push(
-          <a key={key} href={href} target="_blank" rel="noopener noreferrer"
-            style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}>
-            {linkMatch[1]}
-          </a>
-        );
-      } else {
-        nodes.push(token);
-      }
-    }
-    last = match.index + token.length;
-  }
-  if (last < text.length) nodes.push(text.slice(last));
-  return nodes;
+// ── mdast / hast helpers (structural types only; no extra dependencies) ────
+
+interface MdNode {
+  type: string;
+  value?: string;
+  children?: MdNode[];
 }
+
+/** remark plugin: raw HTML → literal text (a lone <br> → a hard break). */
+function remarkHtmlAsText() {
+  const visit = (node: MdNode) => {
+    if (!node.children) return;
+    node.children = node.children.map((child): MdNode => {
+      if (child.type === "html") {
+        if (/^<br\s*\/?>$/i.test((child.value ?? "").trim())) return { type: "break" };
+        return { type: "text", value: child.value ?? "" };
+      }
+      visit(child);
+      return child;
+    });
+  };
+  return (tree: MdNode) => visit(tree);
+}
+
+interface HastNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: HastNode[];
+  position?: { start?: { offset?: number }; end?: { offset?: number } };
+}
+
+function hastText(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  if (node.tagName === "br") return " ";
+  return (node.children ?? []).map(hastText).join("");
+}
+
+function hastRows(table: HastNode | undefined): string[][] {
+  const rows: string[][] = [];
+  const walk = (node: HastNode) => {
+    if (node.tagName === "tr") {
+      rows.push((node.children ?? []).filter(cell => cell.tagName === "th" || cell.tagName === "td")
+        .map(cell => hastText(cell).trim()));
+      return;
+    }
+    (node.children ?? []).forEach(walk);
+  };
+  if (table) walk(table);
+  return rows;
+}
+
+// ── Honest copy button: "Copied" only when the platform confirmed it ───────
+
+function CopyButton({ value, label, showLabel = true }: { value: string; label: string; showLabel?: boolean }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+  }, []);
+  const onClick = () => {
+    void copyTextToClipboard(value).then(ok => {
+      setState(ok ? "copied" : "failed");
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setState("idle"), 2000);
+    });
+  };
+  const Icon = state === "idle" ? Copy : state === "copied" ? Check : X;
+  const text = state === "idle" ? (showLabel ? label.replace(/^Copy code$/, "Copy") : "") : state === "copied" ? "Copied" : "Copy failed";
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label} className="rev-cg-icon-btn">
+      <Icon size={14} aria-hidden="true" />
+      {text && <span>{text}</span>}
+    </button>
+  );
+}
+
+// ── Code block ─────────────────────────────────────────────────────────────
+
+function CodeBlock({ language, code, streaming }: { language: string; code: string; streaming: boolean }) {
+  return (
+    <figure data-rev-code-block="" className="rev-md-code">
+      <figcaption className="rev-md-code-head">
+        <span>{language || "code"}</span>
+        {streaming ? <span style={{ height: 32 }} /> : <CopyButton value={code} label="Copy code" />}
+      </figcaption>
+      <pre><code>{code}</code></pre>
+    </figure>
+  );
+}
+
+// ── Table block: sort, copy, download, chart ──────────────────────────────
+
+type SortState = { col: number; dir: "asc" | "desc" } | null;
+
+function cellNumber(text: string): number | null {
+  const match = text.replace(/\*\*|`/g, "").match(/-?\d[\d,]*(?:\.\d+)?/);
+  if (!match) return null;
+  const value = Number(match[0].replace(/,/g, ""));
+  return Number.isFinite(value) ? value : null;
+}
+
+function compareCells(a: string, b: string): number {
+  const na = cellNumber(a);
+  const nb = cellNumber(b);
+  if (na !== null && nb !== null && na !== nb) return na - nb;
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+}
+
+function elementChildren(node: ReactNode): ReactElement<{ children?: ReactNode; style?: { textAlign?: string } }>[] {
+  return Children.toArray(node).filter(isValidElement) as ReactElement<{ children?: ReactNode; style?: { textAlign?: string } }>[];
+}
+
+function downloadCsv(csv: string) {
+  try {
+    const blob = new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `rev-table-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    /* the copy actions remain available */
+  }
+}
+
+function TableBlock({ node, source, children, tone, streaming }: {
+  node?: HastNode; source: string; children: ReactNode; tone: RevTone; streaming: boolean;
+}) {
+  const rows = useMemo(() => hastRows(node), [node]);
+  const [head = [], ...body] = rows;
+  const [sort, setSort] = useState<SortState>(null);
+  const chartSpec = useMemo(() => (streaming ? null : tableChartSpec(rows)), [rows, streaming]);
+  const [view, setView] = useState<"table" | "chart">("table");
+  const showChart = view === "chart" && chartSpec !== null;
+
+  const order = useMemo(() => {
+    const indexes = body.map((_, index) => index);
+    if (!sort) return indexes;
+    const factor = sort.dir === "asc" ? 1 : -1;
+    return indexes.sort((a, b) => factor * compareCells(body[a][sort.col] ?? "", body[b][sort.col] ?? ""));
+  }, [sort, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const cycleSort = (col: number) => setSort(current => {
+    if (!current || current.col !== col) return { col, dir: "asc" };
+    if (current.dir === "asc") return { col, dir: "desc" };
+    return null;
+  });
+
+  // Rebuild head and body from react-markdown's own rendered cells, so inline
+  // formatting in cells survives while rows follow the client-side sort.
+  const sections = elementChildren(children);
+  const thead = sections.find(section => section.type === "thead");
+  const tbody = sections.find(section => section.type === "tbody");
+  const headCells = thead ? elementChildren(elementChildren(thead.props.children)[0]?.props.children) : [];
+  const bodyRows = tbody ? elementChildren(tbody.props.children) : [];
+  const csv = tableToCsv([head, ...order.map(index => body[index] ?? [])]);
+
+  return (
+    <div className="rev-md-table-wrap">
+      {!streaming && (
+        <div className="rev-md-table-toolbar" data-rev-table-toolbar="" data-pinned={view === "chart" ? "true" : "false"}>
+          {chartSpec && (
+            <div role="group" aria-label="Table view" style={{ display: "inline-flex", marginInlineEnd: "auto" }}>
+              {([["table", "Table", Table2], ["chart", "Chart", BarChart3]] as const).map(([key, label, Icon]) => (
+                <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
+                  className="rev-cg-icon-btn" title={`Show as ${label.toLowerCase()}`}>
+                  <Icon size={14} aria-hidden="true" />{label}
+                </button>
+              ))}
+            </div>
+          )}
+          <CopyButton value={csv} label="Copy CSV" showLabel={false} />
+          <CopyButton value={source} label="Copy Markdown" showLabel={false} />
+          <button type="button" className="rev-cg-icon-btn" aria-label="Download CSV" title="Download CSV"
+            onClick={() => downloadCsv(csv)}>
+            <Download size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {showChart && chartSpec ? (
+        <Suspense fallback={<div role="status" style={{ height: 160, display: "grid", placeItems: "center", fontSize: "0.75rem", color: "var(--cg-text-2)" }}>Preparing chart…</div>}>
+          <RevTableChart spec={chartSpec} tone={tone} />
+        </Suspense>
+      ) : (
+        <div className="rev-md-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                {headCells.map((cell, index) => {
+                  const label = head[index] || `column ${index + 1}`;
+                  const align = cell.props.style?.textAlign;
+                  return (
+                    <th key={index} scope="col" data-align={align}
+                      aria-sort={streaming ? undefined : sort?.col === index ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+                      {streaming ? cell.props.children : (
+                        <button type="button" className="rev-md-sort" onClick={() => cycleSort(index)} aria-label={`Sort by ${label}`}>
+                          {cell.props.children}
+                          <span className="rev-md-sort-icon" aria-hidden="true">
+                            {sort?.col !== index ? <ArrowUpDown size={12} /> : sort.dir === "asc" ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
+                          </span>
+                        </button>
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {order.map(rowIndex => {
+                const row = bodyRows[rowIndex];
+                if (!row) return null;
+                return (
+                  <tr key={rowIndex}>
+                    {elementChildren(row.props.children).map((cell, cellIndex) => {
+                      const text = body[rowIndex]?.[cellIndex] ?? "";
+                      return (
+                        <td key={cellIndex} data-align={cell.props.style?.textAlign}
+                          data-numeric={cellNumber(text) !== null && /^[^A-Za-z]*\d[^A-Za-z]*(?:[A-Z]{3})?$/.test(text) ? "true" : undefined}>
+                          {cell.props.children}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Renderer ───────────────────────────────────────────────────────────────
 
 interface Props {
   text: string;
   tone?: RevTone;
   /** True while the turn is still running: interactive affordances stay hidden. */
   streaming?: boolean;
+  /** "compact" = 14px body for narrow surfaces (the copilot side panel). */
+  size?: "default" | "compact";
 }
 
+function buildComponents(source: string, tone: RevTone, streaming: boolean): Components {
+  return {
+    a: ({ href, children }) => {
+      const safe = safeUrl(href);
+      if (!safe) return <span>{children}</span>;
+      return <a href={safe} target="_blank" rel="noopener noreferrer">{children}</a>;
+    },
+    img: ({ src, alt }) => {
+      const safe = safeUrl(typeof src === "string" ? src : null);
+      const label = alt || "Image";
+      return safe ? <a href={safe} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>;
+    },
+    pre: ({ children }) => {
+      const code = elementChildren(children)[0] as ReactElement<{ className?: string; children?: ReactNode }> | undefined;
+      const language = /language-([\w+#.-]+)/.exec(code?.props.className ?? "")?.[1] ?? "";
+      const text = String(Children.toArray(code?.props.children ?? "").join("")).replace(/\n$/, "");
+      return <CodeBlock language={language} code={text} streaming={streaming} />;
+    },
+    table: ({ node, children }) => {
+      const hast = node as unknown as HastNode | undefined;
+      const start = hast?.position?.start?.offset;
+      const end = hast?.position?.end?.offset;
+      const tableSource = typeof start === "number" && typeof end === "number" ? source.slice(start, end) : "";
+      return <TableBlock node={hast} source={tableSource} tone={tone} streaming={streaming}>{children}</TableBlock>;
+    },
+  };
+}
+
+const REMARK_PLUGINS = [[remarkGfm, { singleTilde: false }], remarkHtmlAsText] as NonNullable<Parameters<typeof ReactMarkdown>[0]["remarkPlugins"]>;
+
 /**
- * Split text into top-level blocks on blank lines, but treat fenced code as
- * one atomic block: a code sample containing blank lines must not shatter
- * into paragraphs, and an unclosed fence (a truncated answer) still renders
- * as code rather than raw backticks.
+ * Split text into top-level blocks on blank lines, treating fenced code as
+ * one atomic block (kept for callers that measure or diff answer blocks).
  */
 export function splitRevBlocks(text: string): string[] {
   const blocks: string[] = [];
@@ -123,331 +367,17 @@ export function splitRevBlocks(text: string): string[] {
   return blocks;
 }
 
-function isTableBlock(lines: string[]): boolean {
-  if (lines.length < 2) return false;
-  return lines[0].includes("|") && /^\s*\|?[\s:|-]+\|[\s:|-]*$/.test(lines[1]);
-}
-
-/** Honest copy button: reports "Copied" only when the platform confirmed the write. */
-function CopyButton({ value, label, tone }: { value: string; label: string; tone: RevTone }) {
-  const t = revTokens(tone);
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  const timer = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-  }, []);
-  const onClick = () => {
-    void copyTextToClipboard(value).then(ok => {
-      setState(ok ? "copied" : "failed");
-      if (timer.current !== null) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => setState("idle"), 2000);
-    });
-  };
+export const RevMarkdown = memo(function RevMarkdown({ text, tone = "light", streaming = false, size = "default" }: Props) {
+  const source = text ?? "";
+  const components = useMemo(() => buildComponents(source, tone, streaming), [source, tone, streaming]);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className="inline-flex min-h-11 items-center gap-1"
-      style={{
-        fontSize: "0.68rem", fontWeight: 650, color: t.muted,
-        background: "transparent", border: "none", cursor: "pointer", padding: "0 4px",
-      }}
-    >
-      {state === "idle" ? <Copy size={12} aria-hidden="true" />
-        : state === "copied" ? <Check size={12} aria-hidden="true" />
-        : <X size={12} aria-hidden="true" />}
-      {state === "idle" ? label : state === "copied" ? "Copied" : "Copy failed"}
-    </button>
-  );
-}
-
-/** Fenced code: header bar (language label + copy) over a scrolling <pre>. */
-function CodeBlock({ lines, tone, streaming }: { lines: string[]; tone: RevTone; streaming: boolean }) {
-  const t = revTokens(tone);
-  const lang = (lines[0] ?? "").replace(/^\s*```/, "").trim();
-  let body = lines.slice(1);
-  if (body.length && /^\s*```\s*$/.test(body[body.length - 1])) body = body.slice(0, -1);
-  const code = body.join("\n");
-  return (
-    <figure data-rev-code-block style={{
-      margin: 0, border: `1px solid ${t.border}`, borderRadius: 10,
-      overflow: "hidden", background: t.codeBg,
-    }}>
-      <figcaption className="flex items-center gap-2" style={{
-        padding: "0 10px", background: t.codeHeaderBg, borderBottom: `1px solid ${t.border}`,
-      }}>
-        <span style={{ fontSize: "0.68rem", fontWeight: 700, color: t.muted }}>{lang || "code"}</span>
-        {!streaming && (
-          <span style={{ marginLeft: "auto" }}>
-            <CopyButton value={code} label="Copy code" tone={tone} />
-          </span>
-        )}
-      </figcaption>
-      <pre style={{ margin: 0, padding: "10px 12px", overflowX: "auto" }}>
-        <code style={{
-          fontFamily: "ui-monospace, SFMono-Regular, monospace",
-          fontSize: "0.8rem", lineHeight: 1.6, color: t.codeFg, whiteSpace: "pre",
-        }}>{code}</code>
-      </pre>
-    </figure>
-  );
-}
-
-type SortState = { col: number; dir: "asc" | "desc" } | null;
-
-/** First finite number in a cell (thousands separators, currency words around it); null when there is none. */
-function cellNumber(text: string): number | null {
-  const match = plainCellText(text).match(/-?\d[\d,]*(?:\.\d+)?/);
-  if (!match) return null;
-  const value = Number(match[0].replace(/,/g, ""));
-  return Number.isFinite(value) ? value : null;
-}
-
-/** Numeric-first comparison so "1,571.90 USD" sorts as a number, not a string. */
-function compareCells(a: string, b: string): number {
-  const na = cellNumber(a);
-  const nb = cellNumber(b);
-  if (na !== null && nb !== null && na !== nb) return na - nb;
-  return plainCellText(a).localeCompare(plainCellText(b), undefined, { numeric: true, sensitivity: "base" });
-}
-
-/**
- * Table block (ChatGPT-UI study §5 "Tables"): horizontal-scroll container,
- * Copy CSV / Copy Markdown toolbar, and click-to-sort columns cycling
- * none → ascending → descending → none. CSV export carries the *rendered*
- * (sorted) order; the Markdown export always carries the original source.
- * Sorting is client-side over values the model actually produced — nothing
- * is recomputed or estimated.
- */
-function TableBlock({ source, tone, streaming }: { source: string; tone: RevTone; streaming: boolean }) {
-  const t = revTokens(tone);
-  const lines = useMemo(() => source.split("\n"), [source]);
-  const rows = useMemo(
-    () => lines
-      .filter((line, index) => index !== 1)
-      .map((line) => line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map((cell) => cell.trim())),
-    [lines],
-  );
-  const [head, ...body] = rows;
-  const [sort, setSort] = useState<SortState>(null);
-  // Chart view (ChatGPT-UI study §9): offered only when the table's own cells
-  // make an honest chart (revVisuals.tableChartSpec); the table stays default.
-  const chartSpec = useMemo(() => (streaming ? null : tableChartSpec(rows)), [rows, streaming]);
-  const [view, setView] = useState<"table" | "chart">("table");
-  const showChart = view === "chart" && chartSpec !== null;
-
-  const displayBody = useMemo(() => {
-    if (!sort) return body;
-    const factor = sort.dir === "asc" ? 1 : -1;
-    return [...body].sort((a, b) => factor * compareCells(a[sort.col] ?? "", b[sort.col] ?? ""));
-  }, [sort, rows]);
-
-  const cycleSort = (col: number) => {
-    setSort(current => {
-      if (!current || current.col !== col) return { col, dir: "asc" };
-      if (current.dir === "asc") return { col, dir: "desc" };
-      return null;
-    });
-  };
-
-  const sortIcon = (col: number) => {
-    if (sort?.col !== col) return <ArrowUpDown size={11} aria-hidden="true" />;
-    return sort.dir === "asc" ? <ArrowUp size={11} aria-hidden="true" /> : <ArrowDown size={11} aria-hidden="true" />;
-  };
-
-  return (
-    <div>
-      {!streaming && (
-        <div className="flex flex-wrap items-center gap-1" data-rev-table-toolbar style={{ marginBottom: 2 }}>
-          <CopyButton value={tableToCsv([head, ...displayBody])} label="Copy CSV" tone={tone} />
-          <CopyButton value={tableToMarkdown(lines)} label="Copy Markdown" tone={tone} />
-          {chartSpec && (
-            <div role="group" aria-label="Table view" className="ml-auto inline-flex items-center rounded-full p-0.5"
-              style={{ background: tone === "dark" ? "rgba(255,255,255,0.05)" : "#F2F4F7" }}>
-              {([["table", "Table", Table2], ["chart", "Chart", BarChart3]] as const).map(([key, label, Icon]) => (
-                <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-full px-2.5 transition-colors"
-                  style={{
-                    fontSize: "0.68rem", fontWeight: 650, border: "none", cursor: "pointer",
-                    background: view === key ? (tone === "dark" ? "#26262B" : "#FFFFFF") : "transparent",
-                    color: view === key ? t.strong : t.muted,
-                    boxShadow: view === key && tone !== "dark" ? "0 1px 2px rgba(16,24,40,0.08)" : "none",
-                  }}>
-                  <Icon size={12} aria-hidden="true" />{label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {showChart && chartSpec ? (
-        <Suspense fallback={<div role="status" style={{ height: 160, borderRadius: 14, border: `1px solid ${t.border}`, display: "grid", placeItems: "center", fontSize: "0.72rem", color: t.muted }}>Preparing chart…</div>}>
-          <RevTableChart spec={chartSpec} tone={tone} />
-        </Suspense>
-      ) : (
-      <div style={{ overflowX: "auto", border: `1px solid ${t.border}`, borderRadius: 10 }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-          <thead>
-            <tr style={{ background: t.tableHeadBg }}>
-              {(head ?? []).map((cell, index) => (
-                <th
-                  key={index}
-                  scope="col"
-                  aria-sort={streaming ? undefined : sort?.col === index ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
-                  style={{ textAlign: "left", padding: "9px 12px", color: t.muted, fontWeight: 650 }}
-                >
-                  {streaming ? cell : (
-                    <button
-                      type="button"
-                      onClick={() => cycleSort(index)}
-                      aria-label={`Sort by ${plainCellText(cell) || `column ${index + 1}`}`}
-                      className="inline-flex min-h-11 items-center gap-1"
-                      style={{
-                        background: "transparent", border: "none", cursor: "pointer", padding: 0,
-                        color: sort?.col === index ? t.strong : "inherit",
-                        font: "inherit", fontWeight: "inherit", textAlign: "left",
-                      }}
-                    >
-                      {cell}
-                      {sortIcon(index)}
-                    </button>
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {displayBody.map((row, rowIndex) => (
-              <tr key={rowIndex} style={{ borderTop: `1px solid ${t.border}` }}>
-                {row.map((cell, cellIndex) => (
-                  <td key={cellIndex} style={{ padding: "9px 12px", color: t.body }}>
-                    {inline(cell, `cell-${rowIndex}-${cellIndex}`)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      )}
-    </div>
-  );
-}
-
-const Block = memo(function Block({ block, tone, streaming }: { block: string; tone: RevTone; streaming: boolean }) {
-  const t = revTokens(tone);
-  const rawLines = block.split("\n");
-  if (/^\s*```/.test(rawLines[0])) {
-    return <CodeBlock lines={rawLines} tone={tone} streaming={streaming} />;
-  }
-  const lines = rawLines.filter((line) => line.trim());
-  if (!lines.length) return null;
-  const first = lines[0];
-
-  if (first.startsWith("### ")) {
-    return (
-      <h4 style={{ color: t.body, fontSize: "0.88rem", fontWeight: 650, margin: 0 }}>
-        {inline(first.slice(4), "h4")}
-      </h4>
-    );
-  }
-  if (first.startsWith("## ")) {
-    return (
-      <div>
-        <h3 style={{
-          color: t.body, fontSize: "0.95rem", fontWeight: 700,
-          margin: "0 0 6px",
-        }}>
-          {inline(first.slice(3), "h3")}
-        </h3>
-        {lines.slice(1).length > 0 && (
-          <div className="flex flex-col gap-2" style={{ color: t.body, fontSize: "0.95rem", lineHeight: 1.65 }}>
-            {lines.slice(1).map((line, index) => (
-              <p key={index} style={{ margin: 0 }}>{inline(line, `p-${index}`)}</p>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (first.startsWith("# ")) {
-    return (
-      <h2 style={{
-        color: t.body, fontSize: "1.12rem", fontWeight: 750,
-        letterSpacing: "-0.01em", margin: 0,
-      }}>
-        {inline(first.slice(2), "h2")}
-      </h2>
-    );
-  }
-  if (isTableBlock(lines)) {
-    return <TableBlock source={lines.join("\n")} tone={tone} streaming={streaming} />;
-  }
-  if (lines.every((line) => /^\s*[-*]\s+/.test(line))) {
-    return (
-      <ul className="marker:text-[#98A2B3]" style={{ margin: 0, paddingLeft: 22, listStyle: "disc" }}>
-        {lines.map((line, index) => (
-          <li key={index} style={{ color: t.body, fontSize: "0.95rem", lineHeight: 1.65, margin: index ? "6px 0 0" : 0, paddingLeft: 2 }}>
-            {inline(line.replace(/^\s*[-*]\s+/, ""), `li-${index}`)}
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (lines.every((line) => /^\s*\d+[.)]\s+/.test(line))) {
-    return (
-      <ol className="marker:text-[#98A2B3] marker:font-semibold" style={{ margin: 0, paddingLeft: 24, listStyle: "decimal" }}>
-        {lines.map((line, index) => (
-          <li key={index} style={{ color: t.body, fontSize: "0.95rem", lineHeight: 1.65, margin: index ? "8px 0 0" : 0, paddingLeft: 2 }}>
-            {inline(line.replace(/^\s*\d+[.)]\s+/, ""), `oli-${index}`)}
-          </li>
-        ))}
-      </ol>
-    );
-  }
-  if (lines.every((line) => line.startsWith("> "))) {
-    return (
-      <blockquote style={{
-        margin: 0, padding: "10px 14px", borderLeft: `3px solid ${t.accent}`,
-        background: t.accentSoft,
-        borderRadius: "0 8px 8px 0", color: t.body, fontSize: "0.93rem", lineHeight: 1.6,
-      }}>
-        {lines.map((line, index) => (
-          <p key={index} style={{ margin: index ? "6px 0 0" : 0 }}>
-            {inline(line.replace(/^>\s+/, ""), `q-${index}`)}
-          </p>
-        ))}
-      </blockquote>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-2" style={{ color: t.body, fontSize: "0.95rem", lineHeight: 1.7 }}>
-      {lines.map((line, index) => {
-        if (/^\s*[-*]\s+/.test(line)) {
-          return (
-            <div key={index} style={{ display: "flex", gap: 8 }}>
-              <span style={{ color: t.accent, flexShrink: 0, marginTop: 2 }}>•</span>
-              <span>{inline(line.replace(/^\s*[-*]\s+/, ""), `mix-${index}`)}</span>
-            </div>
-          );
-        }
-        return <p key={index} style={{ margin: 0 }}>{inline(line, `plain-${index}`)}</p>;
-      })}
+    <div className="rev-md" data-testid="rev-markdown" data-tone={tone} data-size={size}
+      data-streaming={streaming ? "true" : "false"}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
+        {source}
+      </ReactMarkdown>
     </div>
   );
 });
-
-export function RevMarkdown({ text, tone = "light", streaming = false }: Props) {
-  const blocks = useMemo(() => splitRevBlocks(text), [text]);
-
-  return (
-    <div className="flex flex-col gap-4" data-testid="rev-markdown">
-      {blocks.map((block, blockIndex) => (
-        <Block key={blockIndex} block={block} tone={tone} streaming={streaming} />
-      ))}
-    </div>
-  );
-}
 
 export default RevMarkdown;

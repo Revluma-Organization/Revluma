@@ -1708,7 +1708,9 @@ describe('Task 222 — question input lifecycle and submission control', () => {
 
     const textarea = screen.getByRole('textbox', { name: 'Message Rev' });
     expect(textarea.className).toContain('focus-visible:!outline-none');
-    expect(textarea.parentElement?.className).toContain('focus-within:ring-[#1F06AC]/20');
+    // ChatGPT composer: 24px radius, no focus ring (the caret is the cue).
+    expect(textarea.parentElement?.className).toContain('rounded-[24px]');
+    expect(textarea.parentElement?.className).not.toContain('focus-within:ring');
   });
 
   it('exposes a 44px accessible send control and submits on Enter', async () => {

@@ -1,8 +1,9 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  ArrowUpRight, Calculator, Check, ChevronRight, Database, FlaskConical, HelpCircle, TriangleAlert,
+  ArrowUpRight, ChevronRight, CornerDownRight, Database, FlaskConical, HelpCircle, TriangleAlert,
 } from "lucide-react";
 import RevMarkdown from "@/components/rev/RevMarkdown";
+import "./revChat.css";
 import { CitationChip } from "@/components/rev/CitationChip";
 import { RevVerifiedComparison } from "@/components/rev/RevVerifiedComparison";
 import { RevMetricCards } from "@/components/rev/RevMetricCards";
@@ -29,10 +30,9 @@ interface Props {
 }
 
 const DISCLOSURE_HEADING: CSSProperties = {
-  margin: "0 0 3px", fontSize: "0.64rem", fontWeight: 750,
-  textTransform: "uppercase", letterSpacing: "0.05em",
+  margin: "0 0 2px", fontSize: "0.8125rem", fontWeight: 600, lineHeight: 1.5,
 };
-const DISCLOSURE_LINE: CSSProperties = { margin: 0, fontSize: "0.72rem", lineHeight: 1.55 };
+const DISCLOSURE_LINE: CSSProperties = { margin: 0, fontSize: "0.8125rem", lineHeight: 1.6 };
 
 // Evidence-record verification badges mirror EvidencePanel's row logic
 // exactly: "Verified" requires a clean validation block, a well-formed
@@ -45,43 +45,46 @@ const RECORD_STATUS_LABEL: Record<string, string> = {
   unsupported: "Not supported",
 };
 
+// Badge colours: ChatGPT design-system soft badges (Badge success / warning /
+// danger / secondary). Text only carries meaning together with the label.
 const RECORD_STATUS_COLOR: Record<string, { fg: string; bg: string }> = {
-  available: { fg: "#067647", bg: "#ECFDF3" },
-  partial: { fg: "#B54708", bg: "#FFFAEB" },
-  unavailable: { fg: "#B42318", bg: "#FEF3F2" },
-  unsupported: { fg: "#475467", bg: "#F2F4F7" },
+  available: { fg: "#008635", bg: "rgba(0,134,53,0.10)" },
+  partial: { fg: "#b45309", bg: "rgba(224,138,0,0.12)" },
+  unavailable: { fg: "#e02e2a", bg: "rgba(224,46,42,0.10)" },
+  unsupported: { fg: "var(--cg-text-2)", bg: "var(--cg-a05)" },
 };
 
-// Finding-class badges. Every colour is already in the Rev palette: green
-// for verified records, brand purple for backend-derived calculations, amber
-// for hypotheses, grey for unknowns. The classes are disjoint by construction
-// — a row carries exactly one class badge.
+// Finding-class badges. The classes are disjoint by construction — a row
+// carries exactly one class badge.
 const CLASS_BADGE = {
-  calculated: { label: "Calculated", fg: "#1F06AC", bg: "rgba(31,6,172,0.08)" },
-  comparison: { label: "Comparison", fg: "#1F06AC", bg: "rgba(31,6,172,0.08)" },
-  hypothesis: { label: "Hypothesis", fg: "#B54708", bg: "#FFFAEB" },
-  unknown: { label: "Unknown", fg: "#475467", bg: "#F2F4F7" },
+  calculated: { label: "Calculated", fg: "#0169cc", bg: "rgba(1,105,204,0.10)" },
+  comparison: { label: "Comparison", fg: "#0169cc", bg: "rgba(1,105,204,0.10)" },
+  hypothesis: { label: "Hypothesis", fg: "#b45309", bg: "rgba(224,138,0,0.12)" },
+  unknown: { label: "Unknown", fg: "var(--cg-text-2)", bg: "var(--cg-a05)" },
 } as const;
 
 function Badge({ fg, bg, label }: { fg: string; bg: string; label: string }) {
   return (
     <span style={{
-      fontSize: "0.62rem", fontWeight: 700, color: fg, background: bg,
-      padding: "2px 6px", borderRadius: 999, whiteSpace: "nowrap",
+      fontSize: "0.75rem", lineHeight: "1.125rem", fontWeight: 500, color: fg, background: bg,
+      padding: "1px 8px", borderRadius: 9999, whiteSpace: "nowrap",
     }}>
       {label}
     </span>
   );
 }
 
-function SectionHeading({ icon, title, count, muted, action }: {
-  icon: ReactNode; title: string; count?: number; muted: string; action?: ReactNode;
+/**
+ * Section heading inside an answer: ChatGPT's h4 scale (1em, semibold,
+ * 1.5 line height) — a quiet label, never decorative uppercase.
+ */
+function SectionHeading({ title, count, action }: {
+  icon?: ReactNode; title: string; count?: number; muted?: string; action?: ReactNode;
 }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-      {icon}
-      <h3 style={{ margin: 0, fontSize: "0.68rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
-        {title}{typeof count === "number" ? ` (${count})` : ""}
+    <div style={{ display: "flex", alignItems: "center", gap: 8, minHeight: 32 }}>
+      <h3 style={{ margin: 0, fontSize: "1em", lineHeight: 1.5, fontWeight: 600, color: "var(--cg-text)" }}>
+        {typeof count === "number" ? `${title} (${count})` : title}
       </h3>
       {action ? <div style={{ marginLeft: "auto" }}>{action}</div> : null}
     </div>
@@ -94,9 +97,9 @@ function SectionHeading({ icon, title, count, muted, action }: {
  * never renders a zero for a null), a missing timestamp reads "Not supplied
  * or invalid", and limitations render verbatim or not at all.
  */
-function EvidenceLedgerRow({ item, comparison, validated, dark, strong, muted, border, onOpen }: {
+function EvidenceLedgerRow({ item, comparison, validated, onOpen }: {
   item: EvidenceItem; comparison: boolean; validated: boolean;
-  dark: boolean; strong: string; muted: string; border: string;
+  dark?: boolean; strong?: string; muted?: string; border?: string;
   onOpen?: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -109,25 +112,29 @@ function EvidenceLedgerRow({ item, comparison, validated, dark, strong, muted, b
   const freshness = freshnessText(item.freshness);
   const coverage = coverageText(item.coverage);
   const stale = textValue(item.freshness?.state).toLowerCase() === "stale";
+  const detail: CSSProperties = { margin: 0, fontSize: "0.875rem", lineHeight: 1.6, color: "var(--cg-text-2)" };
+  const label: CSSProperties = { color: "var(--cg-text)", fontWeight: 600 };
   return (
-    <div style={{ border: `1px solid ${border}`, borderRadius: 10, padding: "9px 11px", background: dark ? "rgba(255,255,255,0.02)" : "#FFFFFF" }}>
+    <div data-rev-ledger-row="" style={{ borderBottom: "1px solid var(--cg-border)" }}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-label={`${textValue(item.label) || "Evidence record"} — ${statusLabel}${comparison ? ", comparison period" : ""}. ${open ? "Collapse" : "Expand"} details.`}
-        className="flex w-full flex-wrap items-start gap-2 text-left"
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left"
+        style={{ padding: "10px 0", background: "transparent", border: 0, cursor: "pointer", color: "inherit" }}
       >
+        <ChevronRight size={14} aria-hidden="true" style={{ color: "var(--cg-text-3)", flexShrink: 0, transform: open ? "rotate(90deg)" : "none", transition: "transform 150ms ease" }} />
         <div style={{ flex: "1 1 12rem", minWidth: 0 }}>
-          <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 600, color: strong, lineHeight: 1.4 }}>
+          <p style={{ margin: 0, fontSize: "0.9375rem", fontWeight: 500, color: "var(--cg-text)", lineHeight: 1.45 }}>
             {textValue(item.label) || textValue(item.metric) || "Evidence record"}
           </p>
-          <p style={{ margin: "2px 0 0", fontSize: "0.7rem", color: muted }}>
+          <p style={{ margin: "1px 0 0", fontSize: "0.8125rem", color: "var(--cg-text-2)", lineHeight: 1.45 }}>
             {textValue(item.source) || "Source not supplied"} · {formatPeriod(item.period)}
           </p>
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-2">
-          <span style={{ fontSize: "0.82rem", fontWeight: 700, color: strong, overflowWrap: "anywhere" }}>
+          <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: "var(--cg-text)", overflowWrap: "anywhere", fontVariantNumeric: "tabular-nums" }}>
             {formatEvidenceValue(item)}
           </span>
           <Badge fg={status.fg} bg={status.bg} label={statusLabel} />
@@ -135,46 +142,46 @@ function EvidenceLedgerRow({ item, comparison, validated, dark, strong, muted, b
         </div>
       </button>
       {open && (
-        <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 5, borderTop: `1px solid ${border}`, paddingTop: 8 }}>
-          <p style={{ margin: 0, fontSize: "0.72rem", color: muted, lineHeight: 1.55 }}>
-            <strong style={{ color: strong }}>What it measures.</strong> {textValue(item.definition) || "Not supplied"}
+        <div style={{ margin: "0 0 12px 26px", display: "flex", flexDirection: "column", gap: 4 }}>
+          <p style={detail}>
+            <strong style={label}>What it measures.</strong> {textValue(item.definition) || "Not supplied"}
           </p>
-          <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-            <strong style={{ color: strong }}>Value.</strong> {formatEvidenceValue(item)}
+          <p style={detail}>
+            <strong style={label}>Value.</strong> {formatEvidenceValue(item)}
             {typeof item.currency === "string" && /^[A-Z]{3}$/.test(item.currency) ? ` (${item.currency})` : ""}
           </p>
-          <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-            <strong style={{ color: strong }}>Updated.</strong> {item.freshness?.as_of ? formatTimestamp(item.freshness.as_of) : "Not supplied"}
+          <p style={detail}>
+            <strong style={label}>Updated.</strong> {item.freshness?.as_of ? formatTimestamp(item.freshness.as_of) : "Not supplied"}
             {stale ? " — stale" : ""}
           </p>
           {freshness && (
-            <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-              <strong style={{ color: strong }}>Freshness.</strong> {freshness}
+            <p style={detail}>
+              <strong style={label}>Freshness.</strong> {freshness}
             </p>
           )}
           {coverage && (
-            <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-              <strong style={{ color: strong }}>Coverage.</strong> {coverage}
+            <p style={detail}>
+              <strong style={label}>Coverage.</strong> {coverage}
             </p>
           )}
           {limitations.length > 0 ? limitations.map((limitation) => (
-            <p key={limitation} style={{ margin: 0, fontSize: "0.7rem", color: muted, lineHeight: 1.5 }}>
-              <strong style={{ color: strong }}>Limitation.</strong> {limitation}
+            <p key={limitation} style={detail}>
+              <strong style={label}>Limitation.</strong> {limitation}
             </p>
           )) : (
-            <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-              <strong style={{ color: strong }}>Limitations.</strong> None supplied
+            <p style={detail}>
+              <strong style={label}>Limitations.</strong> None supplied
             </p>
           )}
-          <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
-            <strong style={{ color: strong }}>Evidence ID.</strong> <code>{textValue(item.id) || "Not supplied"}</code>
+          <p style={detail}>
+            <strong style={label}>Evidence ID.</strong> <code>{textValue(item.id) || "Not supplied"}</code>
           </p>
           {onOpen && (
             <button
               type="button"
               onClick={onOpen}
-              className="self-start text-left"
-              style={{ fontSize: "0.72rem", fontWeight: 600, color: dark ? "#b4a8ff" : "#1F06AC", background: "transparent", border: "none", cursor: "pointer", padding: 0 }}
+              className="rev-cg-icon-btn self-start"
+              style={{ marginLeft: -6, color: "var(--cg-text)" }}
             >
               Open in evidence panel
             </button>
@@ -339,19 +346,27 @@ export function RevInvestigationView({
     </>
   );
 
+  const tone = dark ? "dark" : "light";
+  const list: CSSProperties = { margin: "0.25em 0 0" };
+  const subLabel = (text: string, badge?: { fg: string; bg: string; label: string }) => (
+    <div className="flex flex-wrap items-center gap-2" style={{ margin: "0.75em 0 0" }}>
+      <h4 style={{ margin: 0, fontSize: "0.9375rem", lineHeight: 1.5, fontWeight: 600 }}>{text}</h4>
+      {badge && <Badge fg={badge.fg} bg={badge.bg} label={badge.label} />}
+    </div>
+  );
+
   return (
-    <article className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
+    <article className="rev-md flex min-w-0 flex-col gap-5" data-tone={tone} data-rev-answer="">
       {!quiet && state !== "streaming" && state !== "verified" && !pureStorefrontScan && (
         <div className="flex flex-wrap items-center gap-2">
           <span style={{
-            fontSize: "0.62rem", fontWeight: 750, letterSpacing: "0.04em",
-            textTransform: "uppercase", color: pill.fg, background: pill.bg,
-            padding: "3px 8px", borderRadius: 999,
+            fontSize: "0.75rem", lineHeight: "1.125rem", fontWeight: 500,
+            color: pill.fg, background: pill.bg, padding: "1px 8px", borderRadius: 9999,
           }}>
             {pill.label}
           </span>
           {investigation?.label && (
-            <span style={{ fontSize: "0.72rem", color: muted }}>{textValue(investigation.label)}</span>
+            <span style={{ fontSize: "0.8125rem", color: "var(--cg-text-2)" }}>{textValue(investigation.label)}</span>
           )}
         </div>
       )}
@@ -368,40 +383,34 @@ export function RevInvestigationView({
 
       {!quiet && !streaming && body && <RevVerifiedComparison text={body} dark={dark} strong={strong} muted={muted} border={border} />}
 
-      {/* Executive summary — the conclusion first, then the backend's own
-          ordered sections, then its confidence sentence. Never a badge, never
-          a percentage, never filler. */}
+      {/* Executive summary — the answer first, unboxed, in ChatGPT prose. The
+          backend's own ordered sections follow as h4-scale labels, then its
+          confidence sentence. Never a badge, never a percentage, never filler. */}
       {!quiet && hasSummary && (
-        <section aria-label="Executive summary" className="flex flex-col gap-2">
-          {/* Answer first, unboxed (ChatGPT-UI study §3): no visible report
-              label above the answer; the heading stays for assistive tech. */}
+        <section aria-label="Executive summary">
           <h3 className="sr-only">Summary</h3>
-          <div style={{ fontSize: "0.9rem", lineHeight: 1.65, color: strong }}>
-            {body && <RevMarkdown text={body} tone={dark ? "dark" : "light"} streaming={streaming} />}
-            {sections.map(section => <section key={section.id ?? section.label} className="mt-3">
-              <h4 className="text-xs font-semibold mb-1" style={{ color: strong }}>{section.label}</h4>
-              <RevMarkdown text={section.text} tone={dark ? "dark" : "light"} streaming={streaming} />
-            </section>)}
-            {confidenceSentence && (
-              <p className="mt-2" style={{ margin: "0.5rem 0 0", fontSize: "0.9rem", lineHeight: 1.65 }}>{confidenceSentence}</p>
-            )}
-          </div>
+          {body && <RevMarkdown text={body} tone={tone} streaming={streaming} />}
+          {sections.map(section => <section key={section.id ?? section.label} style={{ marginTop: "1.25em" }}>
+            <h4 style={{ margin: "0 0 0.25em", fontSize: "1em", lineHeight: 1.5, fontWeight: 600 }}>{section.label}</h4>
+            <RevMarkdown text={section.text} tone={tone} streaming={streaming} />
+          </section>)}
+          {confidenceSentence && (
+            <p style={{ margin: "1em 0 0" }}>{confidenceSentence}</p>
+          )}
         </section>
       )}
 
       {quiet && body && (
-        <div style={{ fontSize: "0.9rem", lineHeight: 1.65, color: strong }}>
-          <RevMarkdown text={body} tone={dark ? "dark" : "light"} streaming={streaming} />
-        </div>
+        <RevMarkdown text={body} tone={tone} streaming={streaming} />
       )}
 
-      {empty && <p style={{ fontSize: "0.9rem", color: strong }}>No answer content was returned.</p>}
+      {empty && <p style={{ margin: 0 }}>No answer content was returned.</p>}
 
-      {/* Commerce component catalog (adoption R5): KPI cards built only from
-          retrieved evidence records, shown when they add more than the prose.
-          The legacy verified-comparison card set takes precedence. */}
+      {/* KPI cards built only from retrieved evidence records, shown when
+          they add more than the prose. The verified-comparison card set takes
+          precedence. */}
       {!quiet && !streaming && metricCards.length > 0 && !parseVerifiedComparison(body) && (
-        <RevMetricCards cards={metricCards} tone={dark ? "dark" : "light"} onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
+        <RevMetricCards cards={metricCards} tone={tone} onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
       )}
 
       {!quiet && !streaming && hasStorefrontScan && (
@@ -412,40 +421,35 @@ export function RevInvestigationView({
         />
       )}
 
-
       {/* Evidence ledger — every retrieved record with its own
-          classification. Comparison-period records carry a Comparison tag in
-          addition to their verification badge; the calculation itself (the
-          derived change) lives with the comparison facts below. */}
+          classification, as a quiet hairline list. */}
       {!quiet && !streaming && evidenceItems.length > 0 && (
-        <section aria-label="Evidence" className="flex flex-col gap-2">
-          <SectionHeading icon={<Database size={13} color={muted} aria-hidden="true" />} title="Evidence" count={evidenceCount} muted={muted}
+        <section aria-label="Evidence">
+          <SectionHeading title="Evidence" count={evidenceCount}
             action={onOpenEvidence ? (
               <button
                 type="button"
                 onClick={() => onOpenEvidence()}
                 aria-expanded={evidenceOpen}
                 aria-label="Open evidence panel"
-                className="inline-flex min-h-9 items-center gap-1 rounded-md px-1.5 focus-visible:outline-2 focus-visible:outline-offset-2"
-                style={{
-                  fontSize: "0.72rem", fontWeight: 600, background: "transparent", border: "none", cursor: "pointer",
-                  color: dark ? "#b4a8ff" : "#1F06AC",
-                }}
+                className="rev-cg-icon-btn"
               >
                 View all
-                <ArrowUpRight size={12} strokeWidth={1.8} aria-hidden="true" />
+                <ArrowUpRight size={14} strokeWidth={1.8} aria-hidden="true" />
               </button>
             ) : undefined} />
-          {currentItems.map((item, index) => (
-            <EvidenceLedgerRow key={textValue(item?.id) || `current-${index}`} item={item} comparison={false}
-              validated={validated} dark={dark} strong={strong} muted={muted} border={border}
-              onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
-          ))}
-          {comparisonItems.map((item, index) => (
-            <EvidenceLedgerRow key={textValue(item?.id) || `comparison-${index}`} item={item} comparison
-              validated={validated} dark={dark} strong={strong} muted={muted} border={border}
-              onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
-          ))}
+          <div style={{ borderTop: "1px solid var(--cg-border)", marginTop: 4 }}>
+            {currentItems.map((item, index) => (
+              <EvidenceLedgerRow key={textValue(item?.id) || `current-${index}`} item={item} comparison={false}
+                validated={validated}
+                onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
+            ))}
+            {comparisonItems.map((item, index) => (
+              <EvidenceLedgerRow key={textValue(item?.id) || `comparison-${index}`} item={item} comparison
+                validated={validated}
+                onOpen={onOpenEvidence ? () => onOpenEvidence() : undefined} />
+            ))}
+          </div>
         </section>
       )}
 
@@ -453,12 +457,12 @@ export function RevInvestigationView({
           then backend-derived calculations, then hypotheses (never verified),
           then unknowns. */}
       {!quiet && hasFindings && (
-        <section aria-label="Findings" className="flex flex-col gap-3">
-          <SectionHeading icon={<Check size={13} color={muted} aria-hidden="true" />} title="Findings" muted={muted} />
+        <section aria-label="Findings">
+          <SectionHeading title="Findings" />
           {facts.length > 0 && (
             <div>
-              <h4 className="text-xs font-semibold mb-1" style={{ color: strong }}>Findings</h4>
-              <ul className="list-disc pl-4" style={{ color: strong, fontSize: "0.86rem", lineHeight: 1.6 }}>
+              {(comparisonFacts.length > 0 || hypotheses.length > 0 || unknowns.length > 0) && subLabel("Verified in your store data")}
+              <ul style={list}>
                 {[...new Map(facts.map(entry => [entry.text, entry])).values()].map(entry => (
                   <li key={entry.text}>{renderCitedEntry(entry)}</li>
                 ))}
@@ -467,11 +471,8 @@ export function RevInvestigationView({
           )}
           {comparisonFacts.length > 0 && (
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h4 className="text-xs font-semibold" style={{ color: strong, margin: 0 }}>Compared with the previous period</h4>
-                <Badge fg={CLASS_BADGE.calculated.fg} bg={CLASS_BADGE.calculated.bg} label={CLASS_BADGE.calculated.label} />
-              </div>
-              <ul className="list-disc pl-4" style={{ color: strong, fontSize: "0.86rem", lineHeight: 1.6 }}>
+              {subLabel("Compared with the previous period", CLASS_BADGE.calculated)}
+              <ul style={list}>
                 {[...new Map(comparisonFacts.map(entry => [entry.text, entry])).values()].map(entry => (
                   <li key={entry.text}>{renderCitedEntry(entry)}</li>
                 ))}
@@ -480,26 +481,20 @@ export function RevInvestigationView({
           )}
           {hypotheses.length > 0 && (
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h4 className="text-xs font-semibold" style={{ color: strong, margin: 0 }}>Hypotheses — not verified</h4>
-                <Badge fg={CLASS_BADGE.hypothesis.fg} bg={CLASS_BADGE.hypothesis.bg} label={CLASS_BADGE.hypothesis.label} />
-              </div>
-              <ul className="list-disc pl-4" style={{ color: strong, fontSize: "0.86rem", lineHeight: 1.6 }}>
+              {subLabel("Hypotheses — not verified", CLASS_BADGE.hypothesis)}
+              <ul style={list}>
                 {[...new Set(hypotheses)].map(text => (
-                  <li key={text}><FlaskConical size={11} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} color={muted} aria-hidden="true" />{text}</li>
+                  <li key={text}><FlaskConical size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6, color: "var(--cg-text-3)" }} aria-hidden="true" />{text}</li>
                 ))}
               </ul>
             </div>
           )}
           {unknowns.length > 0 && (
             <div>
-              <div className="flex items-center gap-2 mb-1">
-                <h4 className="text-xs font-semibold" style={{ color: strong, margin: 0 }}>Unknowns and limits</h4>
-                <Badge fg={CLASS_BADGE.unknown.fg} bg={CLASS_BADGE.unknown.bg} label={CLASS_BADGE.unknown.label} />
-              </div>
-              <ul className="list-disc pl-4" style={{ color: strong, fontSize: "0.86rem", lineHeight: 1.6 }}>
+              {subLabel("Unknowns and limits", CLASS_BADGE.unknown)}
+              <ul style={list}>
                 {[...new Set(unknowns)].map(text => (
-                  <li key={text}><HelpCircle size={11} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4 }} color={muted} aria-hidden="true" />{text}</li>
+                  <li key={text}><HelpCircle size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 6, color: "var(--cg-text-3)" }} aria-hidden="true" />{text}</li>
                 ))}
               </ul>
             </div>
@@ -508,44 +503,39 @@ export function RevInvestigationView({
       )}
 
       {/* Next-step guidance — investigation only. Recommendations render as
-          review text with their measure; follow-ups send a new question.
-          Nothing here executes a store change or promises revenue. */}
+          a numbered list (a sequence the merchant works through); follow-ups
+          send a new question. Nothing here executes a store change. */}
       {!quiet && hasNextSteps && (
-        <section aria-label="Next steps" className="flex flex-col gap-2" style={{ borderTop: `1px solid ${border}`, paddingTop: 12 }}>
-          <SectionHeading icon={<Calculator size={13} color={muted} aria-hidden="true" />} title="Next steps" muted={muted} />
-          {recommendations.length > 0 && <p className="text-xs" style={{ color: muted, margin: 0 }}>Recommendations only. Nothing was changed or sent.</p>}
-          {recommendations.map((recommendation, index) => (
-            <div key={index} className="flex gap-2">
-              <Check size={13} color="#1F06AC" style={{ marginTop: 3, flexShrink: 0 }} aria-hidden="true" />
-              <div>
-                <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 600, color: strong }}>
-                  {textValue(recommendation.label)}
-                </p>
-                <p style={{ margin: "1px 0 0", fontSize: "0.72rem", color: muted, lineHeight: 1.5 }}>
-                  {textValue(recommendation.why)}
-                  {textValue(recommendation.measure) ? ` Measure: ${recommendation.measure}` : ""}
-                </p>
-              </div>
-            </div>
-          ))}
+        <section aria-label="Next steps">
+          <SectionHeading title="Next steps" />
+          {recommendations.length > 0 && <p style={{ margin: "0 0 0.25em", fontSize: "0.875rem", color: "var(--cg-text-2)" }}>Recommendations only. Nothing was changed or sent.</p>}
+          {recommendations.length > 0 && (
+            <ol style={list}>
+              {recommendations.map((recommendation, index) => (
+                <li key={index}>
+                  <strong>{textValue(recommendation.label)}</strong>
+                  {(textValue(recommendation.why) || textValue(recommendation.measure)) && (
+                    <span style={{ display: "block" }}>
+                      {textValue(recommendation.why)}
+                      {textValue(recommendation.measure) ? ` Measure: ${recommendation.measure}` : ""}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
           {followUps.length > 0 && !streaming && (
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Continue investigating">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Continue investigating" style={{ marginTop: 12 }}>
               {followUps.slice(0, 4).map((followUp) => (
                 <button
                   key={followUp}
                   type="button"
                   onClick={() => onFollowUp?.(followUp)}
                   disabled={!onFollowUp}
-                  className="inline-flex min-h-11 max-w-full items-center gap-1 text-left disabled:opacity-50"
-                  style={{
-                    fontSize: "0.74rem", color: dark ? "#b4a8ff" : "#1F06AC",
-                    background: dark ? "rgba(31,6,172,0.18)" : "rgba(31,6,172,0.06)",
-                    border: "1px solid rgba(31,6,172,0.16)",
-                    borderRadius: 999, padding: "5px 11px", cursor: "pointer",
-                  }}
+                  className="rev-cg-pill"
                 >
+                  <CornerDownRight size={14} strokeWidth={1.8} aria-hidden="true" style={{ flexShrink: 0, color: "var(--cg-text-3)" }} />
                   {followUp}
-                  <ArrowUpRight size={13} strokeWidth={1.8} aria-hidden="true" />
                 </button>
               ))}
             </div>
@@ -555,17 +545,15 @@ export function RevInvestigationView({
 
       {!quiet && partialSpecialists.length > 0 && (
         <div style={{
-          display: "flex", gap: 8, alignItems: "flex-start",
-          background: dark ? "rgba(181,71,8,0.12)" : "#FFFAEB",
-          border: `1px solid ${dark ? "rgba(181,71,8,0.3)" : "#FEDF89"}`,
-          borderRadius: 10, padding: "9px 11px",
+          display: "flex", gap: 10, alignItems: "flex-start",
+          background: "rgba(224,138,0,0.08)", borderRadius: 12, padding: "10px 12px",
         }} role="status">
-          <TriangleAlert size={14} color="#B54708" style={{ marginTop: 1, flexShrink: 0 }} aria-hidden="true" />
+          <TriangleAlert size={16} color="#b45309" style={{ marginTop: 3, flexShrink: 0 }} aria-hidden="true" />
           <div>
-            <p style={{ margin: 0, fontSize: "0.76rem", fontWeight: 650, color: dark ? "#FDB022" : "#B54708" }}>
+            <p style={{ margin: 0, fontSize: "0.875rem", fontWeight: 600 }}>
               Some checks could not complete
             </p>
-            <p style={{ margin: "2px 0 0", fontSize: "0.72rem", color: muted, lineHeight: 1.5 }}>
+            <p style={{ margin: "2px 0 0", fontSize: "0.875rem", color: "var(--cg-text-2)", lineHeight: 1.55 }}>
               {partialSpecialists.map((specialist) => `${textValue(specialist.name) || "Check"} (${textValue(specialist.status) || "unknown"})`).join(", ")}.
               Available findings are still shown; nothing was estimated to fill the gap.
             </p>
@@ -574,23 +562,22 @@ export function RevInvestigationView({
       )}
 
       {warnings.length > 0 && (
-        <ul style={{ margin: 0, paddingLeft: 16, display: "flex", flexDirection: "column", gap: 3 }} aria-label="Warnings">
+        <ul style={{ margin: 0, paddingLeft: "1.25em" }} aria-label="Warnings">
           {warnings.map((warning) => (
-            <li key={warning} style={{ fontSize: "0.72rem", color: muted, lineHeight: 1.5 }}>{warning}</li>
+            <li key={warning} style={{ fontSize: "0.8125rem", color: "var(--cg-text-2)", lineHeight: 1.55, margin: "2px 0", minHeight: 0 }}>{warning}</li>
           ))}
         </ul>
       )}
 
       {/* Answer footer: provenance, cited sources, method and (only when the
-          ledger above is not shown) the evidence drawer, grouped in one quiet
-          block so the end of an answer stays light. The ledger heading owns
-          the drawer opener otherwise, so "Evidence (N)" never appears twice. */}
+          ledger above is not shown) the evidence drawer, in one quiet block
+          (ChatGPT's source row sits at the end of the answer, above actions). */}
       {!streaming && (showProvenance || showSources || showHowChecked || showEvidenceButton) && (
-        <footer className="flex flex-col gap-1" aria-label="About this answer">
+        <footer className="flex flex-col gap-1.5" aria-label="About this answer">
           {(showProvenance || showSources) && (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1.5">
               {showProvenance && (
-                <p style={{ margin: 0, fontSize: "0.7rem", color: muted }}>
+                <p style={{ margin: 0, fontSize: "0.8125rem", lineHeight: 1.5, color: "var(--cg-text-3)" }}>
                   Based on recorded store data
                   {investigation?.period?.start ? ` for ${formatPeriod(investigation.period)}` : ""}
                   {monetary && currencies.length > 0 ? ` · ${currencies.join(", ")}` : ""}.
@@ -598,7 +585,7 @@ export function RevInvestigationView({
               )}
               {showSources && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1" aria-label="Evidence cited in this answer">
-                  <span style={{ fontSize: "0.68rem", color: muted, fontWeight: 650 }}>Sources:</span>
+                  <span style={{ fontSize: "0.8125rem", color: "var(--cg-text-2)", fontWeight: 500 }}>Sources:</span>
                   {citedEvidenceIds.map((id) => {
                     const item = evidenceById.get(id);
                     if (!item) return null;
@@ -607,7 +594,7 @@ export function RevInvestigationView({
                         key={id}
                         number={citedEvidenceIds.indexOf(id) + 1}
                         item={item}
-                        tone={dark ? "dark" : "light"}
+                        tone={tone}
                         variant="source"
                         onOpen={onOpenEvidence}
                       />
@@ -618,42 +605,33 @@ export function RevInvestigationView({
             </div>
           )}
           {(showHowChecked || showEvidenceButton) && (
-            <div className="flex flex-wrap items-start gap-x-5">
+            <div className="flex flex-wrap items-start gap-x-2" style={{ marginLeft: -6 }}>
               {showEvidenceButton && (
                 <button
                   type="button"
                   onClick={() => onOpenEvidence?.()}
                   disabled={!hasEvidence || !onOpenEvidence}
                   aria-expanded={evidenceOpen}
-                  className="inline-flex min-h-11 items-center gap-1.5"
-                  style={{
-                    fontSize: "0.74rem", fontWeight: 600,
-                    color: evidenceOpen ? (dark ? "#b4a8ff" : "#1F06AC") : muted,
-                    background: "transparent", border: "none",
-                    cursor: hasEvidence ? "pointer" : "not-allowed", padding: 0,
-                    opacity: hasEvidence ? 1 : 0.5,
-                  }}
+                  className="rev-cg-icon-btn"
+                  style={evidenceOpen ? { color: "var(--cg-text)", background: "var(--cg-a05)" } : undefined}
                 >
-                  <Database size={13} aria-hidden="true" />
+                  <Database size={14} aria-hidden="true" />
                   {evidenceCount ? `Evidence (${evidenceCount})` : hasEvidence ? "Evidence and limitations" : "No evidence records"}
                 </button>
               )}
               {showHowChecked && (
                 <details className="group min-w-0 [&[open]]:basis-full">
-                  <summary className="inline-flex min-h-9 items-center gap-1.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2" style={{
-                    cursor: "pointer", listStyle: "none",
-                    fontSize: "0.72rem", fontWeight: 600, color: muted,
-                  }}>
-                    <ChevronRight size={13} className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+                  <summary className="rev-cg-icon-btn" style={{ listStyle: "none", display: "inline-flex" }}>
+                    <ChevronRight size={14} className="transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
                     How I checked
                   </summary>
-                  <div style={{ padding: "2px 0 6px 19px", display: "flex", flexDirection: "column", gap: 9 }}>
+                  <div style={{ padding: "4px 0 6px 26px", display: "flex", flexDirection: "column", gap: 10, color: "var(--cg-text-2)" }}>
                     {steps.length > 0 && (
                       <div>
-                        <p style={{ ...DISCLOSURE_HEADING, color: muted }}>Checks that ran</p>
-                        <ul style={{ margin: 0, paddingLeft: 16 }}>
+                        <p style={{ ...DISCLOSURE_HEADING, color: "var(--cg-text)" }}>Checks that ran</p>
+                        <ul style={{ margin: 0, paddingLeft: "1.25em" }}>
                           {steps.map((step, index) => (
-                            <li key={textValue(step?.id) || index} style={{ ...DISCLOSURE_LINE, color: muted }}>
+                            <li key={textValue(step?.id) || index} style={{ ...DISCLOSURE_LINE, margin: "2px 0", minHeight: 0 }}>
                               {textValue(step?.label) || textValue(step?.tool) || "Unnamed check"} — {stepStatusWord(step?.status)}
                             </li>
                           ))}
@@ -661,14 +639,14 @@ export function RevInvestigationView({
                       </div>
                     )}
                     <div>
-                      <p style={{ ...DISCLOSURE_HEADING, color: muted }}>Period and currency</p>
-                      <p style={{ ...DISCLOSURE_LINE, color: muted }}>
+                      <p style={{ ...DISCLOSURE_HEADING, color: "var(--cg-text)" }}>Period and currency</p>
+                      <p style={DISCLOSURE_LINE}>
                         {investigation?.period?.start ? formatPeriod(investigation.period) : "Period unavailable"}
                         {" · "}
                         {currencies.length > 0 ? currencies.join(", ") : "Currency unavailable"}
                       </p>
                       {investigation?.period?.compared_to?.start && (
-                        <p style={{ ...DISCLOSURE_LINE, color: muted, marginTop: 2 }}>
+                        <p style={{ ...DISCLOSURE_LINE, marginTop: 2 }}>
                           Compared with {formatPeriod(investigation.period.compared_to)}
                           {textValue(investigation.period.compared_to.label) ? ` — ${investigation.period.compared_to.label}` : ""}
                         </p>
@@ -676,10 +654,10 @@ export function RevInvestigationView({
                     </div>
                     {coverageDisclosureData && (
                       <div>
-                        <p style={{ ...DISCLOSURE_HEADING, color: muted }}>Coverage and data state</p>
-                        <p style={{ ...DISCLOSURE_LINE, color: muted }}>{coverageDisclosureData.summary}</p>
+                        <p style={{ ...DISCLOSURE_HEADING, color: "var(--cg-text)" }}>Coverage and data state</p>
+                        <p style={DISCLOSURE_LINE}>{coverageDisclosureData.summary}</p>
                         {coverageDisclosureData.limits.map(limit => (
-                          <p key={limit} style={{ ...DISCLOSURE_LINE, color: muted, marginTop: 2 }}>{limit}</p>
+                          <p key={limit} style={{ ...DISCLOSURE_LINE, marginTop: 2 }}>{limit}</p>
                         ))}
                       </div>
                     )}

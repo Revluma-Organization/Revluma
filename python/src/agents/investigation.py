@@ -3485,9 +3485,9 @@ def _compose_narrative(*, message: str, intent: str, window: dict, facts: list[d
         + f"{UNTRUSTED_OPEN}\n"
         + f"{_neutralise_untrusted_markers(json.dumps(evidence_payload, default=str)[:12000])}\n"
         + f"{UNTRUSTED_CLOSE}\n\n"
-        + "Answer directly and use concise markdown. Use headings or bullets only when they make "
-        + "the finding easier to understand; do not force a report template or list every observation. "
-        + "Do not repeat the raw JSON."
+        + "Answer directly, formatted by the RESPONSE STYLE above. Use headings, lists or a table "
+        + "only when they make the finding easier to understand; do not force a report template or "
+        + "list every observation. Do not repeat the raw JSON."
     )
     try:
         timeout = deadline.operation_seconds("response_composition", 25.0) if deadline else 25.0
