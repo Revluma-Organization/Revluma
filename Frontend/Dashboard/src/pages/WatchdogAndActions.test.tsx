@@ -669,4 +669,44 @@ describe("Breakout Dashboard Actions, Watchdog, and Cart Recovery", () => {
       }),
     );
   });
+
+  it("never writes state after the screen unmounts mid-request", async () => {
+    // A merchant clicking Send recovery and then navigating away used to leave
+    // an in-flight promise that resolved into a torn-down tree: a React warning
+    // in the app, and `window is not defined` in the CI jsdom run.
+    let resolveAction: (value: unknown) => void = () => {};
+    vi.spyOn(api, "get").mockResolvedValue({
+      data: {
+        success: true,
+        data: {
+          stats: { total_abandoned: 1, total_recovered: 0, recovery_rate: 0 },
+          carts: [
+            {
+              id: "cart-2",
+              customer_name: "Maya Lin",
+              customer_email: "maya@example.com",
+              recovery_url: "https://shop.example.com/checkouts/recover/2",
+              cart_value: 145,
+              currency: "USD",
+              status: "abandoned",
+              abandoned_at: "2026-12-08T10:00:00.000Z",
+            },
+          ],
+        },
+      },
+    } as never);
+    vi.spyOn(api, "post").mockReturnValue(
+      new Promise((resolve) => { resolveAction = resolve; }) as never,
+    );
+
+    const view = render(<CartRecovery />);
+    await waitFor(() => expect(screen.getByText("Maya Lin")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /send recovery/i }));
+    view.unmount();
+
+    // Settle the request after teardown: no throw, no state write.
+    expect(() => resolveAction({ data: { success: true, data: { queued: true } } })).not.toThrow();
+    await Promise.resolve();
+    expect(document.body.textContent).not.toContain("Recovery outreach queued");
+  });
 });

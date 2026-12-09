@@ -9,6 +9,7 @@ import { CommandPalette } from "./CommandPalette";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { CopilotPanel } from "./CopilotPanel";
 import { ProductTour } from "./ProductTour";
+import { HelpPanel } from "./HelpPanel";
 import { useEffect, useMemo } from "react";
 import { useUI } from "@/store/ui";
 import { useRegisterCommands } from "@/store/commandRegistryStore";
@@ -25,12 +26,10 @@ const SECTION_TITLES: Record<string, string> = {
   "/dashboard/intelligence": "Intelligence",
   "/dashboard/watchdog": "Watchdog & Fixes",
   "/dashboard/cart-recovery": "Cart Recovery",
-  "/dashboard/campaigns": "Campaigns",
   "/dashboard/customers": "Customers",
-  "/dashboard/analytics": "Analytics",
+  "/dashboard/net-profit": "True Net Profit",
   "/dashboard/integrations": "Integrations",
   "/dashboard/payout-reports": "Payout Reports",
-  "/dashboard/beta": "Beta Features",
 };
 
 // Breadcrumb titles for the `?section=` overview views. These are anchors, not
@@ -145,6 +144,7 @@ export function DashboardLayout() {
       <NotificationsPanel />
       <CopilotPanel />
       <ProductTour />
+      <HelpPanel />
     </div>
     </WorkspaceSubscriptionContext.Provider>
   );

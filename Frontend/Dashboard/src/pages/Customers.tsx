@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Users, TrendingUp, Star, Inbox, Mail } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import { Users, Inbox, Mail, Loader2, RefreshCw } from "lucide-react";
 import { DESIGN_TOKENS } from "@/lib/DesignConstants";
 
 interface CustomerRow {
@@ -11,6 +12,14 @@ interface CustomerRow {
   orders_count: number;
   ltv: string;
   rfm_segment: string | null;
+  consent_email: boolean;
+}
+
+interface CustomersPayload {
+  store_id: string | null;
+  currency: string | null;
+  stats: { total_customers: number; active_subscribers: number };
+  customers: CustomerRow[];
 }
 
 const SEGMENT_STYLE: Record<string, { label: string; color: string; bg: string }> = {
@@ -24,31 +33,60 @@ const SEGMENT_STYLE: Record<string, { label: string; color: string; bg: string }
 const STAT_TILES = [
   { label: "Total Customers",    key: "total_customers",    icon: Users },
   { label: "Active Subscribers", key: "active_subscribers", icon: Mail },
-];
+] as const;
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const body = error.body as { error?: string } | null;
+    return body?.error || "Customers could not be loaded.";
+  }
+  return error instanceof Error ? error.message : "Customers could not be loaded.";
+}
 
 export default function Customers() {
-  const [stats, setStats] = useState<Record<string, string> | null>(null);
-  const [customers, setCustomers] = useState<CustomerRow[] | null>(null);
+  const [payload, setPayload] = useState<CustomersPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setStats({ total_customers: "0", active_subscribers: "0" });
-      setCustomers([]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await api.get<{ success: boolean; data: CustomersPayload }>("/dashboard/customers");
+      if (response.data?.success !== true || !response.data?.data) throw new Error("Customers could not be loaded.");
+      setPayload(response.data.data);
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setPayload(null);
+    } finally {
       setLoading(false);
-    }, 1500);
-    return () => clearTimeout(timer);
+    }
   }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const stats = payload?.stats;
+  const customers = payload?.customers ?? [];
+  const noStore = !loading && !error && payload?.store_id === null;
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-6">
-      {/* Page header */}
-      <PageHeader 
+      <PageHeader
         title="Customers"
         subtitle="View and manage your synced customer base."
+        actions={
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-bg-2 px-3 text-[0.78rem] font-medium text-t1 transition-colors hover:border-border-md disabled:opacity-60"
+          >
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+            Refresh
+          </button>
+        }
       />
 
-      {/* Stat tiles */}
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {STAT_TILES.map(({ label, key, icon: Icon }) => (
           <div key={key} className="glass-card p-5">
@@ -65,18 +103,30 @@ export default function Customers() {
               <div className="h-8 w-24 animate-pulse rounded-md bg-bg-4" />
             ) : (
               <div className="display text-[1.6rem] font-extrabold text-t1">
-                {stats?.[key] ?? "--"}
+                {(stats?.[key] ?? 0).toLocaleString()}
               </div>
             )}
           </div>
         ))}
       </section>
 
-      {/* Customers table */}
       <section className="glass-card p-5">
         <header className="mb-4">
           <h3 className="section-title">Customers</h3>
         </header>
+
+        {error && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-4 py-3 text-[0.8rem] text-t1">
+            {error}
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="font-semibold underline underline-offset-2 hover:text-[hsl(var(--accent))]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-left">
@@ -114,31 +164,38 @@ export default function Customers() {
                   </tr>
                 ))
               )}
-              {!loading && (!customers || customers.length === 0) && (
+              {!loading && !error && customers.length === 0 && (
                 <tr>
                   <td colSpan={5} className="py-20 text-center">
                     <div className={DESIGN_TOKENS.emptyState.container}>
                       <div className={DESIGN_TOKENS.emptyState.iconWrapper}>
                         <Inbox className={DESIGN_TOKENS.emptyState.icon} />
                       </div>
-                      <h4 className={DESIGN_TOKENS.emptyState.title}>No customers synced yet</h4>
+                      <h4 className={DESIGN_TOKENS.emptyState.title}>
+                        {noStore ? "No store connected yet" : "No customers synced yet"}
+                      </h4>
                       <p className={DESIGN_TOKENS.emptyState.description}>
-                        Once you connect your store, Revluma will import and automatically segment your customer data.
+                        {noStore
+                          ? "Connect your Shopify store and Revluma will import your customers."
+                          : "Once your store sync brings customer data across, Revluma will segment it here."}
                       </p>
-                      <button className="bg-[#007FFF] text-white font-semibold px-5 py-2.5 rounded-lg hover:bg-[#007FFF]/90 transition-colors mt-4 inline-flex">
-                        Connect your store
-                      </button>
+                      <Link
+                        to="/dashboard/integrations"
+                        className="mt-4 inline-flex items-center rounded-lg bg-[#007FFF] px-5 py-2.5 font-semibold text-white transition-colors hover:bg-[#007FFF]/90"
+                      >
+                        {noStore ? "Connect your store" : "Check your connection"}
+                      </Link>
                     </div>
                   </td>
                 </tr>
               )}
-              {!loading && customers && customers.length > 0 && customers.map((c) => {
+              {!loading && !error && customers.map((c) => {
                 const seg = c.rfm_segment ? SEGMENT_STYLE[c.rfm_segment] : null;
                 const initials = c.full_name
-                  .split(' ')
+                  .split(" ")
                   .filter(Boolean)
-                  .map((p) => p[0])
-                  .join('')
+                  .map((part) => part[0])
+                  .join("")
                   .slice(0, 2)
                   .toUpperCase();
                 return (

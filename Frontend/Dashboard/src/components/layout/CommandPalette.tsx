@@ -54,7 +54,7 @@ export function CommandPalette() {
   const { cmdOpen, setCmdOpen } = useUI();
   const theme = useThemeStore((s) => s.theme);
   const toggleTheme = useThemeStore((s) => s.toggleTheme);
-  const { setNotifOpen, startTour, openCopilotWithQuery } = useUI();
+  const { setNotifOpen, startTour, openCopilotWithQuery, setHelpOpen } = useUI();
   const { logout } = useAuth();
   const navigate = useNavigate();
 
@@ -109,14 +109,23 @@ export function CommandPalette() {
   const close = useCallback(() => setCmdOpen(false), [setCmdOpen]);
 
   const allCommands = useMemo<PaletteCommand[]>(() => {
-    const staticCmds = buildStaticCommands({ theme, toggleTheme, startTour, setNotifOpen, openCopilotWithQuery, openPalette: () => setCmdOpen(true), logout });
+    const staticCmds = buildStaticCommands({
+      theme, toggleTheme, startTour, setNotifOpen, openCopilotWithQuery,
+      openPalette: () => setCmdOpen(true),
+      openHelp: () => setHelpOpen(true),
+      // A real navigation to the mail handler: it opens the mail app where one
+      // exists and does nothing visible where it does not — the palette row
+      // for support carries the address itself, so it stays usable either way.
+      openMail: () => window.open("mailto:hello@getrevluma.com?subject=Revluma%20help", "_self"),
+      logout,
+    });
     // Dynamic (self-registered) commands take precedence over static ones with the same id,
     // so a page can override a built-in default when it wants a more specific action.
     const byId = new Map<string, PaletteCommand>();
     for (const c of [...staticCmds, ...storeCommands]) byId.set(c.id, c);
     for (const c of dynamicCommands) byId.set(c.id, c);
     return Array.from(byId.values());
-  }, [theme, toggleTheme, startTour, setNotifOpen, openCopilotWithQuery, logout, storeCommands, dynamicCommands]);
+  }, [theme, toggleTheme, startTour, setNotifOpen, openCopilotWithQuery, setHelpOpen, logout, storeCommands, dynamicCommands]);
 
   const commandById = useMemo(() => {
     const m = new Map<string, PaletteCommand>();

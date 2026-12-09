@@ -23,8 +23,12 @@ describe("payout report helpers", () => {
     ]))).toBe("194,149.65 SEK");
   });
 
-  it("is reachable from the workspace navigation", () => {
-    expect(MVP_NAV.some((item) => item.to === "/dashboard/payout-reports" && item.label === "Payout Reports")).toBe(true);
+  it("stays out of the workspace navigation until the payout scopes are approved", () => {
+    // Backend/src/utils/shopify.js strips read_shopify_payments_* in
+    // UNUSED_REMOVED_SCOPES, so a merchant connecting today can never grant the
+    // access the report needs. The route and API stay mounted for stores that
+    // already granted it; the rail must not advertise a dead promise.
+    expect(MVP_NAV.some((item) => item.to === "/dashboard/payout-reports")).toBe(false);
   });
 
   it("offers PDF, Word and Excel downloads with the server's file name", () => {

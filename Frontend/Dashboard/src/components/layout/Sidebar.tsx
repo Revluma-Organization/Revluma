@@ -68,7 +68,7 @@ function isNavItemActive(
 }
 
 export function Sidebar() {
-  const { sidebarCollapsed: collapsedPreference, setSidebarCollapsed, mobileSidebarOpen, setMobileSidebarOpen } = useUI();
+  const { sidebarCollapsed: collapsedPreference, setSidebarCollapsed, mobileSidebarOpen, setMobileSidebarOpen, setHelpOpen } = useUI();
   const theme = useThemeStore(state => state.theme);
   const toggleTheme = useThemeStore(state => state.toggleTheme);
   const { user, logout } = useAuth();
@@ -230,7 +230,7 @@ export function Sidebar() {
           {userOpen && !sidebarCollapsed && <div id="sidebar-user-menu" role="menu" className={cn("rv-side-pop absolute bottom-[calc(100%+8px)] left-0 right-0 z-20 overflow-hidden rounded-[18px] border p-1.5", side.pop)}>
             <AccountAction icon={Settings} label="Account settings" onClick={() => navigate("/dashboard/settings/profile")} />
             <AccountAction icon={CreditCard} label="Billing & plans" onClick={() => navigate("/dashboard/settings/billing")} />
-            <AccountAction icon={HelpCircle} label="Help & support" onClick={() => setUserOpen(false)} />
+            <AccountAction icon={HelpCircle} label="Help & support" onClick={() => { setUserOpen(false); setHelpOpen(true); }} />
             <div className={cn("mx-2 my-1 border-t", side.divider)} />
             <AccountAction icon={LogOut} label="Log out" onClick={() => void logout()} />
           </div>}

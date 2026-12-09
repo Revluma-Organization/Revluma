@@ -1,6 +1,6 @@
 import {
   LogOut, Moon, Sun, Compass, Bell, Sparkles, KeyRound, ShieldCheck,
-  CreditCard, UserCircle, Download, Search,
+  CreditCard, UserCircle, Download, Search, HelpCircle, Mail,
 } from "lucide-react";
 import { MVP_NAV } from "@/data/nav";
 import { SETTINGS_NAV } from "@/data/settingsNav";
@@ -14,6 +14,8 @@ interface StaticCommandDeps {
   setNotifOpen: (v: boolean) => void;
   openCopilotWithQuery: (q: string) => void;
   openPalette: () => void;
+  openHelp: () => void;
+  openMail: () => void;
   logout: () => void | Promise<void>;
 }
 
@@ -211,11 +213,46 @@ function buildSettingsPageCommands(): PaletteCommand[] {
     }));
 }
 
+/**
+ * Help. The palette is where a stuck merchant types a symptom, so it must be
+ * able to reach the same drawer the Topbar `?` opens — plus a plain mailto so
+ * the address itself is copyable from the results list.
+ */
+function buildHelpCommands(deps: StaticCommandDeps): PaletteCommand[] {
+  return [
+    {
+      id: "help-open-panel",
+      title: "Help & Support",
+      description: "Product tour, guides and a way to reach a human",
+      category: "help",
+      icon: HelpCircle,
+      keywords: ["help", "support", "guide", "docs", "tour", "contact", "stuck"],
+      aliases: ["how do i", "documentation", "faq", "get help"],
+      perform: ({ close }) => { deps.openHelp(); close(); },
+    },
+    {
+      id: "help-email-support",
+      title: "Email Revluma Support",
+      description: "Write to hello@getrevluma.com — opens your mail app",
+      category: "help",
+      icon: Mail,
+      keywords: ["email", "contact", "support", "human", "hello"],
+      aliases: ["mail support", "contact support"],
+      // The address is in the title, so it stays copyable even where the
+      // browser has no mail client registered. Opening the mail app is the
+      // caller's job (CommandPalette runs `perform`); this action names the
+      // destination and closes, never a silent no-op.
+      perform: ({ close }) => { deps.openMail(); close(); },
+    },
+  ];
+}
+
 export function buildStaticCommands(deps: StaticCommandDeps): PaletteCommand[] {
   return [
     ...buildPageCommands(),
     ...buildActionCommands(deps),
     ...buildSettingsCommands(),
     ...buildSettingsPageCommands(),
+    ...buildHelpCommands(deps),
   ];
 }

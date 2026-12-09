@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildStaticCommands } from "./staticCommands";
 import { SETTINGS_NAV } from "@/data/settingsNav";
 
-const deps = { theme: "light" as const, toggleTheme: vi.fn(), startTour: vi.fn(), setNotifOpen: vi.fn(), openCopilotWithQuery: vi.fn(), openPalette: vi.fn(), logout: vi.fn() };
+const deps = { theme: "light" as const, toggleTheme: vi.fn(), startTour: vi.fn(), setNotifOpen: vi.fn(), openCopilotWithQuery: vi.fn(), openPalette: vi.fn(), openMail: vi.fn(), openHelp: vi.fn(), logout: vi.fn() };
 
 function destinationOf(id: string) {
   const command = buildStaticCommands(deps).find((entry) => entry.id === id);
