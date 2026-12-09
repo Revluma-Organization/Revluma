@@ -29,11 +29,8 @@ interface Props {
 
 // Phase 5E: answer state, pills and disclosure wording now live in
 // revPresentation, shared with the workspace renderer. Behaviour unchanged.
-const DISCLOSURE_HEADING: CSSProperties = {
-  margin: "0 0 3px", fontSize: "0.64rem", fontWeight: 750,
-  textTransform: "uppercase", letterSpacing: "0.05em",
-};
-const DISCLOSURE_LINE: CSSProperties = { margin: 0, fontSize: "0.72rem", lineHeight: 1.55 };
+const DISCLOSURE_HEADING: CSSProperties = { margin: "0 0 3px", fontSize: "0.8125rem", fontWeight: 600 };
+const DISCLOSURE_LINE: CSSProperties = { margin: 0, fontSize: "0.8125rem", lineHeight: 1.55 };
 
 export function RevAnswerView({
   payload: original, streaming = false, evidenceOpen = false, onOpenEvidence, onFollowUp,
@@ -197,9 +194,9 @@ export function RevAnswerView({
       {!quiet && state !== "streaming" && state !== "verified" && (
         <div className="flex flex-wrap items-center gap-2">
           <span style={{
-            fontSize: "0.62rem", fontWeight: 750, letterSpacing: "0.04em",
-            textTransform: "uppercase", color: pill.fg, background: pill.bg,
-            padding: "3px 8px", borderRadius: 999,
+            fontSize: "0.75rem", fontWeight: 500, lineHeight: "1.125rem",
+            color: pill.fg, background: pill.bg,
+            padding: "1px 8px", borderRadius: 999,
           }}>
             {pill.label}
           </span>
@@ -221,14 +218,14 @@ export function RevAnswerView({
 
       {!streaming && !quiet && body && <RevVerifiedComparison text={body} dark={dark} strong={strong} muted={muted} border={border} />}
 
-      <div style={{ fontSize: "0.9rem", lineHeight: 1.65, color: strong }}>
-        {body && <RevMarkdown text={body} tone={dark ? "dark" : "light"} streaming={streaming} />}
+      <div style={{ color: strong }}>
+        {body && <RevMarkdown text={body} tone={dark ? "dark" : "light"} streaming={streaming} size="compact" />}
         {!quiet && sections.map(section => <section key={section.id ?? section.label} className="mt-3">
-          <h3 className="text-xs font-semibold mb-1">{section.label}</h3>
-          <RevMarkdown text={section.text} tone={dark ? "dark" : "light"} streaming={streaming} />
+          <h3 style={{ margin: "0 0 0.25em", fontSize: "0.9375rem", fontWeight: 600, lineHeight: 1.5 }}>{section.label}</h3>
+          <RevMarkdown text={section.text} tone={dark ? "dark" : "light"} streaming={streaming} size="compact" />
         </section>)}
         {!quiet && confidenceSentence && (
-          <p className="mt-2" style={{ margin: "0.5rem 0 0", fontSize: "0.9rem", lineHeight: 1.65 }}>{confidenceSentence}</p>
+          <p style={{ margin: "0.75em 0 0", fontSize: "0.9375rem", lineHeight: 1.6 }}>{confidenceSentence}</p>
         )}
         {!body && !sections.length && !facts.length && !comparisonFacts.length && !hypotheses.length && !unknowns.length && !recommendations.length && <p>No answer content was returned.</p>}
         {!quiet && factSections.map(({ label, entries }) => entries.length > 0 && <section key={label} className="mt-3">
@@ -405,13 +402,13 @@ export function RevAnswerView({
 
       {!quiet && recommendations.length > 0 && (
         <div className="flex flex-col gap-2" style={{ borderTop: `1px solid ${border}`, paddingTop: 10 }}>
-          <p style={{ margin: 0, fontSize: "0.68rem", fontWeight: 750, color: muted, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+          <p style={{ margin: 0, fontSize: "0.875rem", fontWeight: 600, color: strong }}>
             Recommended next steps
           </p>
           <p className="text-xs" style={{ color: muted }}>Recommendations only. Nothing was changed or sent.</p>
           {recommendations.map((recommendation, index) => (
             <div key={index} className="flex gap-2">
-              <Check size={13} color="#1F06AC" style={{ marginTop: 3, flexShrink: 0 }} />
+              <Check size={14} color={muted} style={{ marginTop: 3, flexShrink: 0 }} />
               <div>
                 <p style={{ margin: 0, fontSize: "0.8rem", fontWeight: 600, color: strong }}>
                   {textValue(recommendation.label)}
@@ -434,16 +431,11 @@ export function RevAnswerView({
               type="button"
               onClick={() => onFollowUp?.(followUp)}
               disabled={!onFollowUp}
-              className="inline-flex min-h-11 max-w-full items-center gap-1 text-left disabled:opacity-50"
-              style={{
-                fontSize: "0.74rem", color: dark ? "#b4a8ff" : "#1F06AC",
-                background: dark ? "rgba(31,6,172,0.18)" : "rgba(31,6,172,0.06)",
-                border: "1px solid rgba(31,6,172,0.16)",
-                borderRadius: 999, padding: "5px 11px", cursor: "pointer",
-              }}
+              className="rev-cg-pill"
+              style={{ fontSize: "0.8125rem", minHeight: 36, padding: "6px 12px" }}
             >
               {followUp}
-              <ArrowUpRight size={13} strokeWidth={1.8} aria-hidden="true" />
+              <ArrowUpRight size={14} strokeWidth={1.8} aria-hidden="true" style={{ flexShrink: 0, color: "var(--cg-text-3)" }} />
             </button>
           ))}
         </div>
@@ -464,7 +456,7 @@ export function RevAnswerView({
             className="inline-flex min-h-11 items-center gap-1.5"
             style={{
               fontSize: "0.74rem", fontWeight: 600,
-              color: evidenceOpen ? (dark ? "#b4a8ff" : "#1F06AC") : muted,
+              color: evidenceOpen ? strong : muted,
               background: "transparent", border: "none",
               cursor: hasEvidence ? "pointer" : "not-allowed", padding: 0,
               opacity: hasEvidence ? 1 : 0.5,

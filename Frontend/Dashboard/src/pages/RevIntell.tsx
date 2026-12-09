@@ -214,26 +214,9 @@ const MAX_QUESTION_LENGTH = 2000;
 // transport default, which would abort an honest long retry mid-answer.
 const RETRY_REQUEST_TIMEOUT_MS = 120_000;
 
-// Suggested opening questions for an empty conversation.
-//
-// `sub` is both the caption and the message sent to Rev, so each is written as a
-// question a merchant would actually ask. Icons are restricted to those already
-// imported from lucide-react above: an unimported identifier here is exactly the
-// defect that made this component throw "ReferenceError: STARTERS is not defined".
-//
-// Every question is answerable from data Revluma is authorized to read, per the
-// metric registry (python/src/intelligence/metric_registry.py). Deliberately
-// absent: anything about profit or margin, because no unit-cost field exists in
-// the schema and Rev must disclose that gap rather than answer a starter prompt
-// with an invented figure.
-const STARTERS = [
-  { label: "This week",  sub: "What changed in my business this week?", icon: TrendingUp,   color: "#1F06AC" },
-  { label: "Revenue",    sub: "Why did my revenue change?",             icon: Search,       color: "#2563EB" },
-  { label: "Products",   sub: "Which products are underperforming?",    icon: BarChart2,    color: "#0F172A" },
-  { label: "Carts",      sub: "Where are carts being abandoned?",       icon: ShoppingCart, color: "#1F06AC" },
-  { label: "Customers",  sub: "Which customers buy repeatedly?",        icon: Users,        color: "#2563EB" },
-  { label: "Priorities", sub: "What should I focus on first?",          icon: Zap,          color: "#0F172A" },
-];
+// Suggested opening questions come from buildStarters (lib/revStoreContext):
+// they follow the store's real connection and sync state, so a disconnected
+// store is never offered a revenue question Rev cannot answer.
 
 // Use the installed dialog primitive for focus trapping and background isolation.
 function ModalSurface({ children, onClose, hasDescription = false, returnFocusTo, ...props }: Omit<React.ComponentProps<typeof motion.div>, "children"> & {
@@ -350,19 +333,6 @@ function revTurnMessage(code: string | undefined | null, err: unknown): string {
 }
 
 
-// ── Orb components ────────────────────────────────────────────────────────────
-
-// The plasma orb animates itself; the hero adds only a slow float.
-function OrbHero({ size = 90 }: { size?: number }) {
-  const orb = Math.round(size * 1.35);
-  return (
-    <motion.div style={{ position: "relative", width: orb, height: orb, flexShrink: 0 }}
-      animate={{ y: [0, -4, 0] }} transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}>
-      <RevOrb size={orb} alt="Rev" />
-    </motion.div>
-  );
-}
-
 // ── Retry with an honest rate-limit countdown ─────────────────────────────────
 // A 429 / 5xx carries a real Retry-After: the control is disabled and counts
 // down rather than firing an immediate retry loop or fabricating progress. A
@@ -391,6 +361,35 @@ function RetryAfterButton({ seconds, onRetry, disabled, label, isDark }: {
 }
 
 // ── Message bubble ────────────────────────────────────────────────────────────
+
+/**
+ * ChatGPT's pre-answer state: a 12px pulsing dot while nothing has arrived,
+ * then the running check as shimmering secondary text (ShimmerText). The
+ * live region names what is actually running, never a timer-driven guess.
+ */
+function RevThinking({ steps, isDark }: { steps?: InvestigationStep[]; isDark: boolean }) {
+  const list = recordList<InvestigationStep>(steps);
+  const running = list.find(step => step.status === "running");
+  const label = running ? `${textValue(running.label) || "Checking your store"}\u2026` : list.length ? "Investigating your store evidence\u2026" : "";
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return (
+    <div role="status" aria-live="polite" aria-label="Rev is preparing a response" data-rev-thinking=""
+      className="flex min-h-7 items-center gap-2.5" data-tone={isDark ? "dark" : "light"}>
+      {label ? (
+        <span className="rev-cg-shimmer text-[0.9375rem] leading-7">{label}</span>
+      ) : (
+        <>
+          <span className="rev-cg-pulse-dot" aria-hidden="true" />
+          {slow && <span className="text-[0.875rem]" style={{ color: "var(--cg-text-3)" }}>Still working on it</span>}
+        </>
+      )}
+    </div>
+  );
+}
 
 function answerCopyText(message: Message): string {
   const payload = normaliseRevAnswer(message.payload ?? message.content);
@@ -430,25 +429,24 @@ function formatWorkDuration(ms: number): string {
  * with an accessible name and a native tooltip; 36px on fine pointers and the
  * 44px touch floor on coarse ones (see the workspace style block).
  */
-function DockButton({ label, onClick, disabled, active, pressed, isDark, t1, t2, children }: {
+function DockButton({ label, onClick, disabled, active, pressed, children }: {
   label: string; onClick: () => void; disabled?: boolean; active?: boolean; pressed?: boolean;
-  isDark: boolean; t1: string; t2: string; children: React.ReactNode;
+  isDark?: boolean; t1?: string; t2?: string; children: React.ReactNode;
 }) {
-  const accent = isDark ? "#b4a8ff" : "#1F06AC";
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-label={label} title={label}
       aria-pressed={pressed}
-      className="rev-dock-btn flex items-center justify-center rounded-lg transition-colors disabled:opacity-40"
-      style={{ color: active ? accent : t2, background: "transparent", fontFamily: "inherit" }}
-      onMouseEnter={e => { if (!active) e.currentTarget.style.color = t1; e.currentTarget.style.background = isDark ? "rgba(255,255,255,0.06)" : "rgba(16,24,40,0.05)"; }}
-      onMouseLeave={e => { if (!active) e.currentTarget.style.color = t2; e.currentTarget.style.background = "transparent"; }}>
+      className="rev-dock-btn rev-cg-icon-btn"
+      style={active ? { color: "var(--cg-text)" } : undefined}>
       {children}
     </button>
   );
 }
 
-function Bubble({ msg, latest = false, onCopy, onRetry, retryLabel, onSend, onOpenEvidence, evidenceOpen, actionsDisabled, onFeedback, speechSupported, speaking, onReadAloud, isDark, t1, t2 }: {
+function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSend, onOpenEvidence, evidenceOpen, actionsDisabled, onFeedback, speechSupported, speaking, onReadAloud, isDark, t1, t2 }: {
   msg: Message; onCopy: (t: string) => void;
+  /** Put a sent question back in the composer to edit and resend it. */
+  onEdit?: (text: string) => void;
   /** The newest Rev turn keeps its dock visible; older ones reveal on hover/focus (fine pointers only). */
   latest?: boolean;
   onRetry: () => void; onSend?: (text: string) => void;
@@ -472,27 +470,39 @@ function Bubble({ msg, latest = false, onCopy, onRetry, retryLabel, onSend, onOp
   if (!isRev && msg.voice) return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: "easeOut" }}
-      className="rev-turn rev-turn-user flex justify-end mb-4">
+      className="rev-turn rev-turn-user flex justify-end mb-5">
       <div data-rev-user-message="" data-rev-voice-question=""
-        className="flex max-w-[85%] items-start gap-2 rounded-2xl px-3.5 py-2 text-[0.8rem] leading-snug break-words [overflow-wrap:anywhere] sm:max-w-[70%]"
-        style={{ border: `1px solid ${isDark ? "#262626" : "#E4E1F7"}`, color: t2 }}>
-        <AudioLines size={13} className="mt-[2px] shrink-0" aria-hidden="true" style={{ color: isDark ? "#B4A8FF" : "#2B13CF" }} />
-        <span><span className="font-semibold" style={{ color: t1 }}>Asked by voice: </span>{typeof msg.content === "string" ? msg.content : ""}</span>
+        className="flex max-w-[85%] items-start gap-2 rounded-[18px] px-4 py-2 text-[0.875rem] leading-[1.5] break-words [overflow-wrap:anywhere] sm:max-w-[70%]"
+        style={{ border: "1px solid var(--cg-border)", color: "var(--cg-text-2)" }}>
+        <AudioLines size={14} className="mt-[3px] shrink-0" aria-hidden="true" />
+        <span><span className="font-semibold" style={{ color: "var(--cg-text)" }}>Asked by voice: </span>{typeof msg.content === "string" ? msg.content : ""}</span>
       </div>
     </motion.div>
   );
 
-  if (!isRev) return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: "easeOut" }}
-      className="rev-turn rev-turn-user flex flex-col items-end gap-2 mb-6">
-      {msg.imagePreview && <RevSentImage src={msg.imagePreview} isDark={isDark} />}
-      <div data-rev-user-message className="max-w-[85%] sm:max-w-[70%] px-4 py-2.5 rounded-3xl text-[0.94rem] leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
-        style={{ background: isDark ? "rgba(255,255,255,0.08)" : "#ECE9FB", color: t1 }}>
-        {typeof msg.content === "string" ? msg.content : ""}
-      </div>
-    </motion.div>
-  );
+  // User turn (ChatGPT): right-aligned bubble, --user-message-background-color
+  // (alpha-05 light / alpha-08 dark), 18px radius, 16/24 text, max 70%;
+  // Copy and Edit reveal under it on hover.
+  if (!isRev) {
+    const question = typeof msg.content === "string" ? msg.content : "";
+    return (
+      <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
+        className="rev-turn rev-turn-user flex flex-col items-end gap-1 mb-5">
+        {msg.imagePreview && <RevSentImage src={msg.imagePreview} isDark={isDark} />}
+        <div data-rev-user-message className="max-w-[85%] sm:max-w-[70%] rounded-[18px] px-4 py-2.5 text-[1rem] leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+          style={{ background: "var(--cg-user-bubble)", color: "var(--cg-text)" }}>
+          {question}
+        </div>
+        {question && (
+          <div className="rev-dock flex items-center gap-0.5 -mr-1.5" role="group" aria-label="Message actions">
+            <DockButton label="Copy message" onClick={() => onCopy(question)}><Copy size={16} /></DockButton>
+            {onEdit && <DockButton label="Edit message" onClick={() => onEdit(question)} disabled={actionsDisabled}><Pencil size={15} /></DockButton>}
+          </div>
+        )}
+      </motion.div>
+    );
+  }
 
   const stepCount = recordList<InvestigationStep>(msg.payload?.investigation?.steps ?? msg.steps).length;
   const copyAnswer = () => {
@@ -506,50 +516,39 @@ function Bubble({ msg, latest = false, onCopy, onRetry, retryLabel, onSend, onOp
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: "easeOut" }}
       data-latest={latest ? "true" : "false"}
-      className="rev-turn rev-turn-rev flex gap-3 mb-8 group">
+      className="rev-turn rev-turn-rev flex gap-3 mb-10 group">
       <div className="flex-1 min-w-0">
         {/* "Thought for Ns", honestly: measured on this device from send to
             final answer, shown only for live turns that ran checks. */}
         {!msg.isStreaming && !msg.hasError && !msg.cancelled && typeof msg.durationMs === "number" && stepCount > 0 && (
-          <p className="mb-2 flex items-center gap-1.5 text-[0.74rem]" style={{ color: t2 }} data-testid="rev-work-summary">
-            <CheckCircle2 size={13} aria-hidden="true" />
+          <p className="mb-3 flex items-center gap-1.5 text-[0.875rem]" style={{ color: "var(--cg-text-2)" }} data-testid="rev-work-summary">
+            <CheckCircle2 size={14} aria-hidden="true" />
             Worked for {formatWorkDuration(msg.durationMs)} · {stepCount} {stepCount === 1 ? "check" : "checks"}
           </p>
         )}
 
-        {msg.isStreaming && (
-          <RevDotLoader accessibleLabel="Rev is preparing a response" showHint={!msg.steps?.length} />
-        )}
-
-        {msg.isStreaming && !msg.payload && msg.steps && msg.steps.length > 0 && (
-          <div style={{ marginTop: 10 }}>
-            <InvestigationTimeline steps={msg.steps} streaming dark={isDark} />
-          </div>
+        {/* Before the first token (ChatGPT): a pulsing dot, then the live
+            status line as shimmering text once checks are running. */}
+        {msg.isStreaming && !msg.payload && (
+          <RevThinking steps={msg.steps} isDark={isDark} />
         )}
 
         {msg.cancelled && !msg.isStreaming && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
-            padding: "10px 12px", borderRadius: 12,
-            background: isDark ? "rgba(255,255,255,0.04)" : "#F9FAFB",
-            border: `1px solid ${isDark ? "rgba(255,255,255,0.08)" : "#EAECF0"}` }}>
-            <span style={{ fontSize: "0.82rem", color: t2 }}>Generation stopped.</span>
-            <button onClick={onRetry} disabled={actionsDisabled}
-              style={{ display: "inline-flex", alignItems: "center", gap: 5,
-                padding: "5px 12px", borderRadius: 999, fontSize: "0.76rem", fontWeight: 600,
-                background: "rgba(31,6,172,0.08)", color: isDark ? "#b4a8ff" : "#1F06AC",
-                border: "1px solid rgba(31,6,172,0.2)", cursor: "pointer", fontFamily: "inherit" }}>
-              <RefreshCcw size={11} />{retryLabel ?? "Regenerate"}
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <span style={{ fontSize: "0.9375rem", color: "var(--cg-text-2)" }}>Generation stopped.</span>
+            <button onClick={onRetry} disabled={actionsDisabled} className="rev-cg-pill" style={{ minHeight: 32, padding: "4px 12px" }}>
+              <RefreshCcw size={14} />{retryLabel ?? "Regenerate"}
             </button>
           </div>
         )}
 
         {msg.hasError && !msg.isStreaming && (
           <div role="alert" style={{ display: "flex", alignItems: "flex-start", gap: 10,
-            padding: "12px 14px", borderRadius: 12,
-            background: "rgba(220,38,38,0.06)", border: "1px solid rgba(220,38,38,0.18)" }}>
-            <AlertCircle size={15} color="#dc2626" style={{ flexShrink: 0, marginTop: 1 }} />
+            padding: "12px 16px", borderRadius: 16,
+            background: isDark ? "rgba(255,103,100,0.08)" : "rgba(224,46,42,0.05)", border: `1px solid ${isDark ? "rgba(255,103,100,0.25)" : "rgba(224,46,42,0.20)"}` }}>
+            <AlertCircle size={16} color="var(--cg-danger)" style={{ flexShrink: 0, marginTop: 3 }} />
             <div style={{ flex: 1 }}>
-              <p style={{ fontSize: "0.86rem", color: isDark ? "#fca5a5" : "#b91c1c", margin: "0 0 8px", fontWeight: 600 }}>
+              <p style={{ fontSize: "0.9375rem", lineHeight: 1.5, color: "var(--cg-text)", margin: "0 0 8px", fontWeight: 500 }}>
                 {typeof msg.content === "string" ? msg.content : "Rev encountered an issue."}
               </p>
               {/* A manual "Try again" is an honest recovery for transient failures
@@ -600,14 +599,14 @@ function Bubble({ msg, latest = false, onCopy, onRetry, retryLabel, onSend, onOp
         )}
 
         {!msg.isStreaming && !msg.hasError && !msg.cancelled && (
-          <div className="rev-dock flex flex-wrap items-center gap-0.5 mt-2 -ml-2" role="group" aria-label="Answer actions">
+          <div className="rev-dock flex flex-wrap items-center gap-0.5 mt-3 -ml-1.5" role="group" aria-label="Answer actions">
             <DockButton label="Copy" onClick={copyAnswer} isDark={isDark} t1={t1} t2={t2} active={copiedHere}>
-              {copiedHere ? <Check size={15} /> : <Copy size={15} />}
+              {copiedHere ? <Check size={16} /> : <Copy size={16} />}
             </DockButton>
             {isRev && speechSupported && (
               <DockButton label={speaking ? "Stop reading aloud" : "Read aloud"} onClick={() => onReadAloud(msg)}
                 active={speaking} isDark={isDark} t1={t1} t2={t2}>
-                {speaking ? <Square size={13} /> : <Volume2 size={15} />}
+                {speaking ? <Square size={14} /> : <Volume2 size={16} />}
               </DockButton>
             )}
             {isRev && msg.payload?.message_id && ([
@@ -618,12 +617,12 @@ function Bubble({ msg, latest = false, onCopy, onRetry, retryLabel, onSend, onOp
               return (
                 <DockButton key={rating} label={label} onClick={() => onFeedback(msg, rating)}
                   disabled={actionsDisabled} active={active} pressed={active} isDark={isDark} t1={t1} t2={t2}>
-                  <Icon size={15} fill={active ? "currentColor" : "none"} />
+                  <Icon size={16} fill={active ? "currentColor" : "none"} />
                 </DockButton>
               );
             }))}
             <DockButton label={retryLabel ?? "Retry"} onClick={onRetry} disabled={actionsDisabled} isDark={isDark} t1={t1} t2={t2}>
-              <RotateCcw size={15} />
+              <RotateCcw size={16} />
             </DockButton>
           </div>
         )}
@@ -643,7 +642,7 @@ function AttachMenu({ onFile, t1 }: {
     <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={onFile} />
     <DropdownMenu>
       <DropdownMenuTrigger asChild><button aria-label="Attach image" title="Attach image"
-        className="flex h-11 w-11 items-center justify-center rounded-lg" style={{ color: t1 }}><Plus size={17} /></button></DropdownMenuTrigger>
+        className="rev-composer-icon flex h-11 w-11 items-center justify-center rounded-full" style={{ color: "var(--cg-text)" }}><Plus size={20} strokeWidth={1.8} /></button></DropdownMenuTrigger>
       <DropdownMenuContent align="start">
         <DropdownMenuItem onSelect={() => fileRef.current?.click()} className="min-h-11"><ImageIcon size={15} className="mr-2" />Attach image (up to 5 MB)</DropdownMenuItem>
       </DropdownMenuContent>
@@ -746,9 +745,12 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
     onChange(event);
   };
   return (
-    <div className="rev-composer rounded-[26px] overflow-visible transition-shadow focus-within:ring-2 focus-within:ring-[#1F06AC]/20"
-      style={{ background: card, border: `1px solid ${over ? "#dc2626" : border}`,
-        boxShadow: isDark ? "0 10px 30px rgba(0,0,0,0.35)" : "0 1px 2px rgba(16,24,40,0.04), 0 10px 28px -12px rgba(16,24,40,0.14)" }}>
+    // ChatGPT composer (--composer-radius 24px, surface-elevated, the
+    // composer shadow with its 1px ring; no focus ring, the caret is the cue).
+    <div className="rev-composer rounded-[24px] overflow-visible transition-shadow"
+      data-over={over ? "true" : undefined}
+      style={{ background: "var(--cg-elevated)", color: "var(--cg-text)",
+        boxShadow: over ? "0 0 0 1px var(--cg-danger), 0 4px 8px -2px rgb(0 0 0 / 10%)" : "var(--cg-composer-shadow)" }}>
       {/* Attachment row (ChatGPT composer study): the thumbnail sits inside
           the box above the field and the composer grows to make room. */}
       <AnimatePresence initial={false}>
@@ -765,11 +767,11 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
         placeholder={dictating ? "Listening…" : placeholder} aria-label="Message Rev" rows={1} disabled={disabled}
         readOnly={dictating} aria-describedby={dictation.error ? dictationErrorId : undefined}
         maxLength={maxLength}
-        className="block w-full bg-transparent text-[0.95rem] outline-none focus-visible:!outline-none resize-none px-5 pt-4 pb-1 max-h-52 [scrollbar-width:thin] leading-relaxed"
-        style={{ color: t1, minHeight: 28 }} />
+        className="rev-composer-field block w-full bg-transparent text-[1rem] leading-6 outline-none focus-visible:!outline-none resize-none px-4 pt-3.5 pb-1 max-h-52 [scrollbar-width:thin]"
+        style={{ color: "var(--cg-text)", minHeight: 24 }} />
       {nearCap && (
-        <p className="m-0 px-5 pb-1 text-[0.68rem] tabular-nums" aria-live="polite"
-          style={{ color: over ? "#dc2626" : t2 }}>
+        <p className="m-0 px-4 pb-1 text-[0.75rem] tabular-nums" aria-live="polite"
+          style={{ color: over ? "var(--cg-danger)" : "var(--cg-text-3)" }}>
           {value.length} / {maxLength}{over ? " — shorten to send" : ""}
         </p>
       )}
@@ -793,14 +795,14 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
           activityRef={dictation.activityRef} starting={dictation.starting}
           onCancel={abandonDictation} onDone={finishDictation} isDark={isDark} t2={t2} />
       ) : (
-      <div className="flex items-center justify-between px-2.5 pb-2.5">
+      <div className="flex items-center justify-between px-2 pb-2">
         <AttachMenu onFile={onFile} t1={t1} />
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           {dictation.supported ? (
             <button type="button" onClick={startDictation} disabled={voiceBlocked}
               aria-label="Start voice input" title="Voice input"
-              className="h-11 w-11 flex items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6F66FF]"
-              style={{ color: t1 }}>
+              className="rev-composer-icon h-11 w-11 flex items-center justify-center rounded-full disabled:opacity-40"
+              style={{ color: "var(--cg-text)" }}>
               <Mic size={17} />
             </button>
           ) : (
@@ -808,8 +810,8 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
             // and explain why on click instead of a silent disabled icon.
             <button type="button" onClick={() => void dictation.start()} aria-disabled="true"
               aria-label="Voice input isn't supported in this browser" title="Voice input isn't supported in this browser"
-              className="h-11 w-11 flex items-center justify-center rounded-full opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6F66FF]"
-              style={{ color: t2 }}>
+              className="rev-composer-icon h-11 w-11 flex items-center justify-center rounded-full opacity-40"
+              style={{ color: "var(--cg-text-2)" }}>
               <Mic size={17} />
             </button>
           )}
@@ -818,35 +820,39 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
             <button type="button" onClick={onCall} disabled={Boolean(disabled) || thinking}
               onPointerEnter={prewarmRevOrb} onFocus={prewarmRevOrb} onTouchStart={prewarmRevOrb}
               aria-label="Start a voice call with Rev" title="Voice call"
-              className="h-11 w-11 flex items-center justify-center rounded-full transition-colors hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6F66FF]"
-              style={{ color: t1 }}>
+              className="rev-composer-icon h-11 w-11 flex items-center justify-center rounded-full disabled:opacity-40"
+              style={{ color: "var(--cg-text)" }}>
               <AudioLines size={18} />
             </button>
           ) : (
             <button type="button" onClick={onCall} aria-disabled="true"
               aria-label="Voice calls aren't supported in this browser" title="Voice calls aren't supported in this browser"
-              className="h-11 w-11 flex items-center justify-center rounded-full opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6F66FF]"
-              style={{ color: t2 }}>
+              className="rev-composer-icon h-11 w-11 flex items-center justify-center rounded-full opacity-40"
+              style={{ color: "var(--cg-text-2)" }}>
               <AudioLines size={18} />
             </button>
           ))}
           {thinking && onStop ? (
-            <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.9 }}
+            <button type="button"
               onClick={onStop} aria-label="Stop generating" title="Stop generating"
-              className="w-11 h-11 rounded-full flex items-center justify-center transition-all ml-1"
-              style={{ background: isDark ? "#F2F4F7" : "#101828", color: isDark ? "#101828" : "#fff" }}>
-              <Square size={12} fill="currentColor" />
-            </motion.button>
+              className="rev-send h-11 w-11 rounded-full flex items-center justify-center ml-1">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full" style={{ background: "var(--cg-text)", color: "var(--cg-surface)" }}>
+                <Square size={12} fill="currentColor" />
+              </span>
+            </button>
           ) : (
-            <motion.button whileHover={{ scale: 1.06 }} whileTap={{ scale: 0.9 }}
+            // ChatGPT send: a 36px solid circle in the text colour, which
+            // dims to alpha when there is nothing to send (44px hit area).
+            <button type="button"
               onClick={onSend} disabled={!value.trim() || thinking || disabled || sendDisabled}
               aria-label="Send message" title="Send message"
-              className="h-11 w-11 rounded-full flex items-center justify-center transition-all ml-1"
-              style={{ background: value.trim() && !thinking ? "#1F06AC" : (isDark ? "rgba(255,255,255,0.08)" : "#EEF0F4"),
-                color: value.trim() && !thinking ? "white" : t2,
-                boxShadow: value.trim() && !thinking ? "0 6px 16px -6px rgba(31,6,172,0.55)" : "none" }}>
-              <ArrowUp size={18} strokeWidth={2.2} />
-            </motion.button>
+              className="rev-send h-11 w-11 rounded-full flex items-center justify-center ml-1 disabled:cursor-default">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
+                style={{ background: value.trim() && !thinking ? "var(--cg-text)" : "var(--cg-a10)",
+                  color: value.trim() && !thinking ? "var(--cg-surface)" : "var(--cg-text-3)" }}>
+                <ArrowUp size={20} strokeWidth={2.2} />
+              </span>
+            </button>
           )}
         </div>
       </div>
@@ -1075,7 +1081,7 @@ function InvestigationHeader({
         </span>
         {investigating && (
           <span role="status" className="inline-flex items-center gap-1.5 text-xs font-semibold"
-            style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>
+            style={{ color: "var(--cg-link)" }}>
             <span aria-hidden="true" className="inline-block h-1.5 w-1.5 rounded-full animate-pulse"
               style={{ background: isDark ? "#b4a8ff" : "#1F06AC" }} />
             Investigating…
@@ -2560,12 +2566,12 @@ export default function RevIntell() {
   // Theme
   // Dark is neutral pure black (canvas #000, panels #0D0D0D, hairlines
   // #262626), matching the sidebar and Command Center. Never navy.
-  const bg   = isDark ? "#000000" : "#f7f8fc";
+  // Light follows ChatGPT (white canvas, #0d0d0d ink, #5d5d5d secondary).
+  const bg   = isDark ? "#000000" : "#ffffff";
   const card = isDark ? "#0D0D0D" : "#ffffff";
-  const bdr  = isDark ? "#262626" : "#e8eaf0";
-  const t1   = isDark ? "#F5F5F5" : "#1a1a2e";
-  const t2   = isDark ? "#A3A3A3" : "#64748b";
-  const t4   = t2;
+  const bdr  = isDark ? "#262626" : "rgba(13,13,13,0.10)";
+  const t1   = isDark ? "#F5F5F5" : "#0d0d0d";
+  const t2   = isDark ? "#A3A3A3" : "#5d5d5d";
 
   const inputProps = {
     inputRef, value: input, onChange: resize, onKeyDown: handleKey, onPaste: handlePaste,
@@ -2604,16 +2610,7 @@ export default function RevIntell() {
     <style>{`
       .rev-workspace :is(button,input):focus-visible, [data-rev-modal] :is(button,input):focus-visible { outline: 2px solid ${workspaceDesign.color.focus}; outline-offset: 3px; }
       @media (prefers-reduced-motion: reduce) { .rev-workspace *, [data-rev-modal], [data-rev-modal] * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
-      .rev-dock-btn { width: 36px; height: 36px; }
-      @media (pointer: coarse) { .rev-dock-btn { width: 44px; height: 44px; } }
-      /* ChatGPT-UI study §5 + adoption R2: the newest answer always shows its
-         dock; older answers reveal it on hover or keyboard focus, and only on
-         fine pointers, so touch users never lose the actions. */
-      @media (hover: hover) and (pointer: fine) {
-        .rev-turn-rev[data-latest="false"] .rev-dock { opacity: 0; transition: opacity 150ms ease; }
-        .rev-turn-rev[data-latest="false"]:hover .rev-dock,
-        .rev-turn-rev[data-latest="false"]:focus-within .rev-dock { opacity: 1; }
-      }
+      @media (pointer: coarse) { .rev-dock-btn { min-width: 44px; height: 44px; } }
       .rev-composer-dock { background: linear-gradient(to bottom, transparent, ${bg} 38%); }
       /* History rows: one compact line per conversation. Actions reveal on
          hover or keyboard focus for fine pointers (always shown on touch, and
@@ -2631,8 +2628,8 @@ export default function RevIntell() {
         .rev-history-row:has([aria-current="page"]) .rev-history-link { padding-right: 76px; }
       }
     `}</style>
-    <div className="rev-workspace relative flex overflow-hidden"
-      style={{ height: "calc(100dvh - var(--topbar-h, 64px))", margin: "-20px -20px 0", background: bg }}>
+    <div className="rev-workspace rev-cg relative flex overflow-hidden" data-tone={isDark ? "dark" : "light"}
+      style={{ height: "calc(100dvh - var(--topbar-h, 64px))", margin: "-20px -20px 0", background: bg, color: "var(--cg-text)" }}>
 
       <div className="flex flex-col flex-1 min-w-0 h-full">
 
@@ -2718,41 +2715,34 @@ export default function RevIntell() {
 
         {/* Welcome screen */}
         {!showThread && !convLoading && !convNotFound && !activeId && (
-          <div className="flex flex-col items-center justify-center min-h-full px-5 sm:px-6 pt-12 lg:pt-10 pb-10 max-w-3xl mx-auto w-full">
-            <motion.div initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className="mb-5">
-              <OrbHero size={76} />
-            </motion.div>
-            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.12, duration: 0.3 }} className="text-center mb-7">
-              <h2 className="text-[0.95rem] font-semibold mb-2 tracking-wide" style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>
-                Hello, {firstName}
-              </h2>
-              <h3 className="text-[1.6rem] sm:text-[1.95rem] font-bold tracking-[-0.02em] leading-tight mb-3 [text-wrap:balance]" style={{ color: t1 }}>
-                {storeContext.loadError
+          // ChatGPT start screen: one centred greeting line (28px, regular
+          // weight), the composer, then a row of outline prompt pills. No
+          // logo, no cards, no marketing copy.
+          <div className="flex flex-col items-center justify-center min-h-full px-4 sm:px-6 pt-10 pb-[10vh] max-w-[800px] mx-auto w-full" data-rev-start="">
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, ease: "easeOut" }} className="text-center mb-7 w-full">
+              <h1 className="m-0 text-[1.75rem] leading-[2.125rem] font-normal tracking-[-0.01em] [text-wrap:balance]" style={{ color: "var(--cg-text)" }}>
+                <span className="sr-only">Hello, {firstName}. </span>
+                <span>{storeContext.loadError
                   ? "I couldn't verify your store connection"
                   : storeContext.connected
                     ? `What do you want to know about ${storeLabel(storeContext)}?`
-                    : "How can I help your revenue today?"}
-              </h3>
-              <p className="text-[0.9rem] max-w-md mx-auto leading-relaxed [text-wrap:pretty]" style={{ color: t2 }}>
-                I explain your available store data, investigate findings,
-                and suggest next steps for you to review.
-              </p>
+                    : "How can I help your revenue today?"}</span>
+              </h1>
             </motion.div>
 
             {/* Data-health states. A confident answer built on an incomplete or
                 stale feed misleads the merchant, so say so before they ask. */}
             {storeContext.loaded && !storeContext.loadError && !storeContext.connected && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(220,38,38,0.07)", border: "1px solid rgba(220,38,38,0.25)" }}>
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: isDark ? "rgba(255,103,100,0.08)" : "rgba(224,46,42,0.05)", border: `1px solid ${isDark ? "rgba(255,103,100,0.25)" : "rgba(224,46,42,0.20)"}` }}>
                 <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#dc2626" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                     No store connected
                   </p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     Rev answers from your real Shopify data. Connect a store and finish the
                     first sync before asking about revenue, products or customers.
                   </p>
@@ -2762,19 +2752,19 @@ export default function RevIntell() {
 
             {storeContext.loaded && storeContext.loadError && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.28)" }}>
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#d97706" }} />
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#b45309" }} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                     Store connection couldn't be verified
                   </p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     This status check failed. It does not mean your Shopify store is disconnected.
                   </p>
                   <button type="button" onClick={() => void loadStoreContext()}
                     className="mt-2 rounded-md text-xs font-semibold underline underline-offset-2"
-                    style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>
+                    style={{ color: "var(--cg-link)" }}>
                     Retry connection check
                   </button>
                 </div>
@@ -2795,14 +2785,14 @@ export default function RevIntell() {
               const labels = (action.capabilities || []).map(capabilityLabel);
               return (
                 <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                  className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                  style={{ background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.28)" }}>
-                  <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#d97706" }} />
+                  className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                  style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                  <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#b45309" }} />
                   <div className="min-w-0 flex-1">
-                    <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                    <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                       {reconnect ? "Shopify needs you to reconnect" : "Shopify needs your approval"}
                     </p>
-                    <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                    <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                       {reconnect
                         ? `Shopify no longer accepts Revluma's access to ${storeLabel(storeContext)}, so Rev can only answer from data retrieved before that. Reconnecting restores it; everything else resumes automatically.`
                         : `Rev needs read access to ${labels.join(", ")} to answer questions about it. Revluma asks Shopify only for what is missing and resumes automatically once you approve.`}
@@ -2812,12 +2802,12 @@ export default function RevIntell() {
                     )}
                     {reconnect ? (
                       <Link to="/dashboard/integrations" className="mt-2 inline-block text-xs font-semibold underline underline-offset-2"
-                        style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>Reconnect in Integrations</Link>
+                        style={{ color: "var(--cg-link)" }}>Reconnect in Integrations</Link>
                     ) : (
                       <button type="button" disabled={authorizationStarting}
                         onClick={() => void requestCapabilities(action.capabilities || [])}
                         className="mt-2 rounded-md text-xs font-semibold underline underline-offset-2 disabled:opacity-60"
-                        style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>
+                        style={{ color: "var(--cg-link)" }}>
                         {authorizationStarting ? "Opening Shopify…" : "Review and approve in Shopify"}
                       </button>
                     )}
@@ -2828,10 +2818,10 @@ export default function RevIntell() {
 
             {authorizationNotice && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} role="status"
-                className="w-full mb-5 flex items-start gap-3 p-3 rounded-xl"
-                style={{ background: "rgba(5,150,105,0.07)", border: "1px solid rgba(5,150,105,0.25)" }}>
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
                 <CheckCircle2 size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#059669" }} />
-                <p className="text-[0.75rem] leading-snug flex-1" style={{ color: t2 }}>{authorizationNotice}</p>
+                <p className="text-[0.875rem] leading-5 flex-1" style={{ color: "var(--cg-text-2)" }}>{authorizationNotice}</p>
                 <button type="button" aria-label="Dismiss" onClick={() => setAuthorizationNotice(null)}
                   className="text-xs" style={{ color: t2 }}>×</button>
               </motion.div>
@@ -2847,14 +2837,14 @@ export default function RevIntell() {
             {!storeContext.dataHealth && (<>
             {storeContext.connected && isSyncIncomplete(storeContext) && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.28)" }}>
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#d97706" }} />
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#b45309" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                     {storeContext.lastSyncedAt ? "Store sync in progress" : "Initial sync in progress"}
                   </p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     {storeContext.lastSyncedAt
                       ? `${storeLabel(storeContext)} is syncing. Recent changes may not appear until it finishes.`
                       : `${storeLabel(storeContext)} is connected but its first sync has not completed. Answers may be incomplete until it finishes.`}
@@ -2865,50 +2855,50 @@ export default function RevIntell() {
 
             {isSyncNotStarted(storeContext) && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.28)" }}>
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#d97706" }} />
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#b45309" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>Initial sync hasn’t started</p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>Initial sync hasn’t started</p>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     {storeLabel(storeContext)} is connected, but no initial sync is recorded yet. Check setup in Integrations.
                   </p>
                   <Link to="/dashboard/integrations" className="mt-2 inline-block text-xs font-semibold underline underline-offset-2"
-                    style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>Open Integrations</Link>
+                    style={{ color: "var(--cg-link)" }}>Open Integrations</Link>
                 </div>
               </motion.div>
             )}
 
             {isSyncStatusUnknown(storeContext) && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.28)" }}>
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#d97706" }} />
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#b45309" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>Sync status couldn’t be verified</p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>Sync status couldn’t be verified</p>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     Your store remains connected, but Rev cannot confirm whether its data is current.
                   </p>
                   <Link to="/dashboard/integrations" className="mt-2 inline-block text-xs font-semibold underline underline-offset-2"
-                    style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>Review Integrations</Link>
+                    style={{ color: "var(--cg-link)" }}>Review Integrations</Link>
                 </div>
               </motion.div>
             )}
 
             {storeContext.connected && hasSyncFailure(storeContext) && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(220,38,38,0.07)", border: "1px solid rgba(220,38,38,0.25)" }}>
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: isDark ? "rgba(255,103,100,0.08)" : "rgba(224,46,42,0.05)", border: `1px solid ${isDark ? "rgba(255,103,100,0.25)" : "rgba(224,46,42,0.20)"}` }}>
                 <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#dc2626" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                     Store sync needs attention
                   </p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     {storeLabel(storeContext)} is connected, but the latest sync failed or finished with gaps. Some data may be incomplete.
                   </p>
                   <Link to="/dashboard/integrations" className="mt-2 inline-block text-xs font-semibold underline underline-offset-2"
-                    style={{ color: isDark ? "#b4a8ff" : "#1F06AC" }}>
+                    style={{ color: "var(--cg-link)" }}>
                     Review Integrations
                   </Link>
                 </div>
@@ -2917,14 +2907,14 @@ export default function RevIntell() {
 
             {storeContext.connected && !isSyncIncomplete(storeContext) && hasWebhookGap(storeContext) && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(217,119,6,0.08)", border: "1px solid rgba(217,119,6,0.28)" }}>
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#d97706" }} />
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "#b45309" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                     Incomplete webhook coverage
                   </p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     {storeContext.webhooksRegistered ?? 0} of {storeContext.webhooksRequired ?? 0} required
                     Shopify webhooks are registered, so recent changes may not appear yet.
                   </p>
@@ -2935,14 +2925,14 @@ export default function RevIntell() {
             {storeContext.connected && !isSyncIncomplete(storeContext) && !hasWebhookGap(storeContext)
               && isSyncStale(storeContext) && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                className="w-full mb-5 flex items-start gap-3 p-3.5 rounded-xl"
-                style={{ background: "rgba(31,6,172,0.06)", border: `1px solid ${bdr}` }}>
-                <AlertCircle size={17} className="mt-0.5 flex-shrink-0" style={{ color: "#1F06AC" }} />
+                className="w-full mb-4 flex items-start gap-3 px-4 py-3 rounded-2xl text-left"
+                style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+                <AlertCircle size={16} className="mt-0.5 flex-shrink-0" style={{ color: "var(--cg-text-2)" }} />
                 <div>
-                  <p className="text-[0.8rem] font-semibold mb-0.5" style={{ color: t1 }}>
+                  <p className="text-[0.875rem] font-semibold mb-0.5" style={{ color: "var(--cg-text)" }}>
                     Data may be out of date
                   </p>
-                  <p className="text-[0.75rem] leading-snug" style={{ color: t2 }}>
+                  <p className="text-[0.875rem] leading-5" style={{ color: "var(--cg-text-2)" }}>
                     The last successful sync of {storeLabel(storeContext)} was{" "}
                     {new Date(storeContext.lastSyncedAt as string).toLocaleString()}. Rev discloses
                     freshness with every answer.
@@ -2953,38 +2943,36 @@ export default function RevIntell() {
 
             </>)}
 
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.25 }} className="w-full mb-7">
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.06, duration: 0.24 }} className="w-full mb-4">
               <RevCallNotice call={call} isDark={isDark} t2={t2} />
-              <InputToolbar {...inputProps} placeholder="Ask me anything about your business..." />
+              <InputToolbar {...inputProps} placeholder="Ask Rev anything" />
             </motion.div>
 
-            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:grid-cols-3 gap-2.5 w-full">
-              {STARTERS.map((s, i) => (
-                <motion.button key={s.label}
-                  initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.28 + i * 0.04, duration: 0.24, ease: "easeOut" }}
+            <div className="flex w-full flex-wrap justify-center gap-2" role="group" aria-label="Suggested questions">
+              {starters.slice(0, 4).map((s, i) => (
+                <motion.button key={s.label} type="button"
+                  initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1 + i * 0.03, duration: 0.2, ease: "easeOut" }}
                   onClick={() => send(s.sub)}
                   disabled={findingLoading || Boolean(findingError)}
-                  className="group flex items-start gap-3 p-3.5 rounded-2xl text-left transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 active:scale-[0.98] disabled:opacity-50"
-                  style={{ background: card, border: `1px solid ${bdr}`, boxShadow: isDark ? "none" : "0 1px 2px rgba(16,24,40,0.04)" }}>
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl"
-                    style={{ background: isDark ? "rgba(180,168,255,0.1)" : "rgba(31,6,172,0.06)" }}>
-                    <s.icon size={16} style={{ color: isDark ? "#b4a8ff" : s.color }} />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-[0.78rem] font-semibold mb-0.5" style={{ color: t1 }}>{s.label}</span>
-                    <span className="block text-[0.72rem] leading-snug" style={{ color: t2 }}>{s.sub}</span>
-                  </span>
+                  title={s.sub}
+                  aria-label={s.sub}
+                  className="rev-cg-pill">
+                  <s.icon size={16} strokeWidth={1.8} aria-hidden="true" style={{ flexShrink: 0, color: "var(--cg-text-3)" }} />
+                  <span className="truncate">{s.sub}</span>
                 </motion.button>
               ))}
             </div>
+            <p className="mt-6 max-w-md text-center text-[0.8125rem] leading-5 [text-wrap:pretty]" style={{ color: "var(--cg-text-3)" }}>
+              Rev explains your store data, investigates findings and suggests next steps for you to review.
+            </p>
           </div>
         )}
 
         {/* Message thread */}
         {showThread && !convLoading && !convNotFound && !convError && (
-          <div className="w-full max-w-3xl mx-auto px-4 sm:px-6 pt-14 pb-6 lg:pt-8">
+          <div className="w-full max-w-[800px] mx-auto px-4 sm:px-5 pt-14 pb-8 lg:pt-8" data-rev-thread="">
             {messagesMore && <p role="status" className="mt-3 text-xs" style={{ color: t2 }}>Showing the most recent messages.</p>}
             <LoadMore available={messagesMore} loading={messagesMoreLoading} error={messagesMoreError} onLoad={() => activeId && void loadConversation(activeId, true)} label="Load older messages" />
             {!hasMessages && call.transcript.length === 0 && (
@@ -3003,6 +2991,15 @@ export default function RevIntell() {
               <RevLiveTranscriptLine key={item.key} entry={item.entry} isDark={isDark} t1={t1} t2={t2} />
             ) : ((msg: Message) => (
               <Bubble key={msg.id} msg={msg} onCopy={copy}
+                onEdit={text => {
+                  inputEditedRef.current = true; setInput(text);
+                  window.requestAnimationFrame(() => {
+                    const field = inputRef.current;
+                    if (!field) return;
+                    field.focus();
+                    try { field.setSelectionRange(text.length, text.length); } catch { /* not focusable yet */ }
+                  });
+                }}
                 latest={msg.id === latestRevId}
                 actionsDisabled={thinking}
                 onRetry={() => void handleRetry(msg)} onSend={send}
@@ -3016,17 +3013,10 @@ export default function RevIntell() {
                 isDark={isDark} t1={t1} t2={t2} />
             ))(item.message))}
             {danglingUserTurn && (
-              <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
-                padding: "10px 12px", borderRadius: 12, marginTop: 12,
-                background: isDark ? "rgba(255,255,255,0.04)" : "#F9FAFB",
-                border: `1px solid ${isDark ? "rgba(255,255,255,0.08)" : "#EAECF0"}` }}>
-                <span style={{ fontSize: "0.82rem", color: t2 }}>Rev didn’t answer this question yet.</span>
-                <button onClick={retryDanglingTurn}
-                  style={{ display: "inline-flex", alignItems: "center", gap: 5,
-                    padding: "5px 12px", borderRadius: 999, fontSize: "0.76rem", fontWeight: 600,
-                    background: "rgba(31,6,172,0.08)", color: isDark ? "#b4a8ff" : "#1F06AC",
-                    border: "1px solid rgba(31,6,172,0.2)", cursor: "pointer", fontFamily: "inherit" }}>
-                  <RefreshCcw size={11} />Generate response
+              <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 4 }}>
+                <span style={{ fontSize: "0.9375rem", color: "var(--cg-text-2)" }}>Rev didn’t answer this question yet.</span>
+                <button onClick={retryDanglingTurn} className="rev-cg-pill" style={{ minHeight: 32, padding: "4px 12px" }}>
+                  <RefreshCcw size={14} />Generate response
                 </button>
               </div>
             )}
@@ -3039,14 +3029,14 @@ export default function RevIntell() {
 
       {/* Sticky input — active conversation */}
       {(showThread || activeId) && !convLoading && !convNotFound && !convError && (
-        <div className="rev-composer-dock relative z-10 shrink-0 px-4 sm:px-6 pb-3 pt-3 -mt-6">
-          <div className="max-w-3xl mx-auto">
+        <div className="rev-composer-dock relative z-10 shrink-0 px-3 sm:px-5 pb-2 pt-3 -mt-6">
+          <div className="max-w-[800px] mx-auto">
             <RevCallNotice call={call} isDark={isDark} t2={t2} />
             {call.inCall
               ? <RevLiveCallBar call={call} isDark={isDark} card={card} border={bdr} t1={t1} t2={t2} />
-              : <InputToolbar {...inputProps} placeholder="Ask Rev anything..." disabled={thinking || findingLoading || Boolean(findingError)} />}
-            <p className="text-center text-[0.66rem] mt-2" style={{ color: t4 }}>
-              Rev reads your store data and never changes it. Check key numbers in Evidence.
+              : <InputToolbar {...inputProps} placeholder="Ask Rev anything" disabled={thinking || findingLoading || Boolean(findingError)} />}
+            <p className="text-center text-[0.75rem] leading-4 mt-2 px-2" style={{ color: "var(--cg-text-2)" }}>
+              Rev can make mistakes. It reads your store data and never changes it. Check key numbers in Evidence.
             </p>
           </div>
         </div>

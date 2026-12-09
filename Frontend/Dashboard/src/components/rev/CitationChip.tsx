@@ -36,8 +36,8 @@ interface Props {
 
 function PreviewRow({ label, value, t }: { label: string; value: string; t: ReturnType<typeof revTokens> }) {
   return (
-    <p style={{ margin: 0, fontSize: "0.68rem", lineHeight: 1.5, color: t.muted }}>
-      <strong style={{ color: t.strong, fontWeight: 650 }}>{label}.</strong> {value}
+    <p style={{ margin: 0, fontSize: "0.75rem", lineHeight: 1.5, color: t.muted }}>
+      <strong style={{ color: t.strong, fontWeight: 600 }}>{label}.</strong> {value}
     </p>
   );
 }
@@ -71,18 +71,21 @@ export function CitationChip({ number, item, tone, variant, onOpen }: Props) {
   const period = item.period?.start ? formatPeriod(item.period) : "";
   const value = formatEvidenceValue(item);
 
+  // ChatGPT inline citation pill: rounded-full, alpha-05 fill, secondary
+  // text at 12px; the hover card carries the detail.
+  const pillBg = tone === "dark" ? "rgba(255,255,255,0.10)" : "rgba(13,13,13,0.05)";
   const chipStyle = variant === "marker"
     ? {
-        fontSize: "0.62rem", fontWeight: 700, lineHeight: 1, marginLeft: 5,
-        color: t.accentFg, background: t.accentSoft,
-        border: `1px solid ${t.accentBorder}`, borderRadius: 6,
-        padding: "2px 5px", verticalAlign: "baseline" as const,
-        cursor: onOpen ? "pointer" : "default",
+        fontSize: "0.75rem", fontWeight: 500, lineHeight: "1.125rem", marginLeft: 4,
+        color: t.muted, background: open ? (tone === "dark" ? "#FFFFFF" : "#0D0D0D") : pillBg,
+        ...(open ? { color: tone === "dark" ? "#0D0D0D" : "#FFFFFF" } : {}),
+        border: "none", borderRadius: 9999,
+        padding: "0 7px", verticalAlign: "1px" as const, display: "inline-block",
+        cursor: onOpen ? "pointer" : "default", transition: "background-color 150ms ease, color 150ms ease",
       }
     : {
-        fontSize: "0.7rem", color: t.accentFg, background: "transparent",
-        border: "none", padding: 0, cursor: onOpen ? "pointer" : "default",
-        textDecoration: "underline" as const, textUnderlineOffset: 2,
+        fontSize: "0.8125rem", fontWeight: 500, lineHeight: "1.25rem", color: t.muted, background: pillBg,
+        border: "none", borderRadius: 9999, padding: "2px 10px", cursor: onOpen ? "pointer" : "default",
       };
 
   return (
@@ -107,7 +110,7 @@ export function CitationChip({ number, item, tone, variant, onOpen }: Props) {
       >
         {variant === "marker"
           ? number
-          : <><span aria-hidden="true" style={{ fontWeight: 750, marginRight: 3 }}>{number}.</span>{label}</>}
+          : <><span aria-hidden="true" style={{ fontWeight: 600, marginRight: 4 }}>{number}.</span>{label}</>}
       </button>
       {open && (
         <span
@@ -119,15 +122,15 @@ export function CitationChip({ number, item, tone, variant, onOpen }: Props) {
           style={{
             position: "absolute", bottom: "calc(100% + 6px)", left: 0, zIndex: 30,
             width: "min(280px, 78vw)", display: "flex", flexDirection: "column", gap: 4,
-            padding: "10px 12px", borderRadius: 10,
+            padding: "12px 14px", borderRadius: 16,
             background: t.overlay, border: `1px solid ${t.border}`, boxShadow: t.shadow,
             textAlign: "left",
           }}
         >
-          <span style={{ margin: 0, fontSize: "0.74rem", fontWeight: 700, color: t.strong, lineHeight: 1.35 }}>
+          <span style={{ margin: 0, fontSize: "0.8125rem", fontWeight: 600, color: t.strong, lineHeight: 1.4 }}>
             {label}
           </span>
-          <span style={{ fontSize: "0.78rem", fontWeight: 700, color: t.strong, overflowWrap: "anywhere" }}>
+          <span style={{ fontSize: "0.9375rem", fontWeight: 600, color: t.strong, overflowWrap: "anywhere" }}>
             {value}
           </span>
           <PreviewRow label="Source" value={source || "Not supplied"} t={t} />

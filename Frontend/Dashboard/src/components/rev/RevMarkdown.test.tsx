@@ -20,7 +20,8 @@ describe("RevMarkdown", () => {
     render(
       <RevMarkdown text={"## Revenue\n\nOrders **fell** by 12%.\n\n- One\n- Two"} />,
     );
-    expect(screen.getByText("Revenue").tagName).toBe("H3");
+    // ChatGPT keeps markdown heading levels: "##" is an <h2>.
+    expect(screen.getByText("Revenue").tagName).toBe("H2");
     expect(screen.getByText("fell").tagName).toBe("STRONG");
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });

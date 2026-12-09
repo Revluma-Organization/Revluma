@@ -29,7 +29,7 @@ describe('Task 223 truthful investigation lifecycle', () => {
     it(`keeps compact investigation text wrap-safe at ${width}px without invented percentages`, () => {
       window.innerWidth = width;
       const { container } = render(<InvestigationTimeline steps={steps} compact streaming />);
-      expect(container.querySelector('[role="status"]')).toHaveStyle({ fontSize: '0.76rem', margin: '0px' });
+      expect(container.querySelector('[role="status"]')).toHaveStyle({ fontSize: '0.9375rem', margin: '0px' });
       expect(screen.getByRole('status')).toHaveTextContent('Check recorded revenue');
       expect(screen.getByRole('status')).not.toHaveTextContent(/\d+%|\d+\/\d+/);
       expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
