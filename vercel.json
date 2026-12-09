@@ -21,6 +21,56 @@
       "permanent": true
     },
     {
+      "source": "/pages/about.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/pages/about",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/pages/blog.html",
+      "destination": "/updates",
+      "permanent": true
+    },
+    {
+      "source": "/pages/blog",
+      "destination": "/updates",
+      "permanent": true
+    },
+    {
+      "source": "/pages/docs.html",
+      "destination": "/#faq",
+      "permanent": false
+    },
+    {
+      "source": "/pages/docs",
+      "destination": "/#faq",
+      "permanent": false
+    },
+    {
+      "source": "/pages/docs_template.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/pages/docs_template",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/pages/cookieSettings.html",
+      "destination": "/pages/privacyPolicy#cookies",
+      "permanent": true
+    },
+    {
+      "source": "/pages/cookieSettings",
+      "destination": "/pages/privacyPolicy#cookies",
+      "permanent": true
+    },
+    {
       "source": "/features.html",
       "destination": "/",
       "permanent": true

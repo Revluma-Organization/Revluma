@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, DollarSign, Loader2, Save, TrendingDown } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatCurrency } from "@/lib/currency";
@@ -79,13 +79,17 @@ export default function NetProfit() {
   const [metaAdSpend, setMetaAdSpend] = useState("");
   const [googleAdSpend, setGoogleAdSpend] = useState("");
   const [otherAdSpend, setOtherAdSpend] = useState("");
+  const requestSeqRef = useRef(0);
 
   const load = useCallback(async (days: number) => {
+    const reqId = ++requestSeqRef.current;
     setLoading(true);
+    setNotice(null);
     try {
       const res = await api.get<{ success: boolean; data: NetProfitResponse }>("/dashboard/net-profit", {
-        params: { period_days: days },
+        period_days: days,
       });
+      if (reqId !== requestSeqRef.current) return;
       const payload = res.data?.data;
       if (payload) {
         setData(payload);
@@ -97,9 +101,12 @@ export default function NetProfit() {
         setError(null);
       }
     } catch (err) {
+      if (reqId !== requestSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Could not load net profit telemetry.");
     } finally {
-      setLoading(false);
+      if (reqId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
