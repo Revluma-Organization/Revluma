@@ -25,7 +25,7 @@ import { FeaturesSection } from "./components/features/FeaturesSection";
 import { HowItWorksSection } from "./components/how-it-works/HowItWorksSection";
 import { MeetRevSection } from "./components/meet-rev/MeetRevSection";
 import { FoundingSection } from "./components/founding/FoundingSection";
-import { ReviewsSection } from "./components/reviews/ReviewsSection";
+import { ProofSection } from "./components/reviews/ProofSection";
 import { FaqSection } from "./components/faq/FaqSection";
 import { PricingSection } from "./components/pricing/PricingSection";
 import { FinalCtaSection } from "./components/final-cta/FinalCtaSection";
@@ -61,7 +61,7 @@ export const SECTIONS: Record<string, () => ReactNode> = {
   "how-it-works": () => <HowItWorksSection />,
   "meet-rev": () => <MeetRevSection />,
   "founding-merchants": () => <FoundingSection />,
-  reviews: () => <ReviewsSection />,
+  proof: () => <ProofSection />,
   faq: () => <FaqSection />,
   pricing: () => <PricingSection />,
   "get-started": () => <FinalCtaSection />,

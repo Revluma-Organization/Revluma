@@ -37,6 +37,11 @@ import { explainWorkspaceError, isKnownWorkspaceCode, merchantMessage } from "@/
 import { workspaceDesign } from "@/lib/workspaceDesign";
 import { RevOrb } from "@/components/rev/RevOrb";
 import { RevDotLoader } from "@/components/rev/RevDotLoader";
+import { WakingRevIndicator } from "@/components/rev/WakingRevIndicator";
+import {
+  fetchRevReadiness, isColdStart, warmingFromEvent,
+  UNKNOWN_READINESS, type RevReadiness, type WarmingState,
+} from "@/lib/revReadiness";
 import { RevAnimatedTitle } from "@/components/rev/RevAnimatedTitle";
 import { RevComposerAttachment, RevSentImage } from "@/components/rev/RevImageAttachment";
 import { RevDictationBar } from "@/components/rev/RevDictationBar";
@@ -124,6 +129,12 @@ interface Message {
   sequence?:   number;
   /** Client clock when this live turn started (never set on rehydrated turns). */
   startedAt?:  number;
+  /**
+   * Set when the server told us this turn is waiting on a cold start of the
+   * reasoning service (Render free plan). Drives the "Waking Rev Intelligence…"
+   * state instead of an unexplained pulse.
+   */
+  warming?:    WarmingState | null;
   /** Measured wall time from send to final answer, live turns only ("Worked for Ns"). */
   durationMs?: number;
   /** Asked out loud during a live voice call (Rev's voice delegated it here). */
@@ -383,7 +394,14 @@ function RetryAfterButton({ seconds, onRetry, disabled, label, isDark }: {
  * then the running check as shimmering secondary text (ShimmerText). The
  * live region names what is actually running, never a timer-driven guess.
  */
-function RevThinking({ steps, isDark }: { steps?: InvestigationStep[]; isDark: boolean }) {
+function RevThinking({ steps, isDark, warming, startedAt }: {
+  steps?: InvestigationStep[]; isDark: boolean;
+  warming?: WarmingState | null; startedAt?: number;
+}) {
+  // The cold start is a different wait from "checking your store": nothing has
+  // been checked yet because the service that runs the checks is asleep. Show
+  // that state on its own rather than stacking two status lines.
+  if (warming) return <WakingRevIndicator warming={warming} startedAt={startedAt} isDark={isDark} />;
   const list = recordList<InvestigationStep>(steps);
   const running = list.find(step => step.status === "running");
   const label = running ? `${textValue(running.label) || "Checking your store"}\u2026` : list.length ? "Investigating your store evidence\u2026" : "";
@@ -567,7 +585,7 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
         {/* Before the first token (ChatGPT): a pulsing dot, then the live
             status line as shimmering text once checks are running. */}
         {msg.isStreaming && !msg.payload && (
-          <RevThinking steps={msg.steps} isDark={isDark} />
+          <RevThinking steps={msg.steps} isDark={isDark} warming={msg.warming} startedAt={msg.startedAt} />
         )}
 
         {msg.cancelled && !msg.isStreaming && (
@@ -1318,6 +1336,11 @@ export default function RevIntell() {
   } | null>(null);
 
   const [thinking,       setThinking]       = useState(false);
+  // Cold-start readiness (Render free plan): asked once when the workspace
+  // opens, and refreshed when a turn finishes, so the composer can warn about a
+  // wake before the merchant types rather than after they send.
+  const [readiness,      setReadiness]      = useState<RevReadiness>(UNKNOWN_READINESS);
+  const readinessRequestRef = useRef(0);
   // ChatGPT-style naming: a new conversation shows "New conversation" while
   // its title is generated after the first answer, then the title types in.
   // Generated titles are kept here so a history reload that raced the
@@ -2198,10 +2221,21 @@ export default function RevIntell() {
               if (!accepted) { accepted = true; announce("Your message was received."); }
             }
           },
-          onPlan: (plan) => {
-            if (plan.steps?.length) patch(message => ({ ...message, steps: plan.steps }));
+          onWarming: (event) => {
+            // The reasoning service is waking and this turn is waiting on it.
+            // One frame per turn, sent only when a wake is real, so a warm
+            // service never flashes this state.
+            patch(message => ({ ...message, warming: warmingFromEvent(event) }));
           },
-          onStep: upsertStep,
+          onPlan: (plan) => {
+            if (plan.steps?.length) patch(message => ({ ...message, steps: plan.steps, warming: null }));
+          },
+          onStep: (step) => {
+            // Python answered: the wake is behind us, so the normal
+            // investigation status replaces the cold-start line.
+            patch(message => (message.warming ? { ...message, warming: null } : message));
+            upsertStep(step);
+          },
           onEvidence: (evidence) => {
             patch(message => ({
               ...message,
@@ -2378,6 +2412,21 @@ export default function RevIntell() {
     if (callActive) endCall("hangup");
     clearCallTranscript();
   }, [activeId, callActive, endCall, clearCallTranscript]);
+
+  // ── Cold-start readiness ──────────────────────────────────────────────────
+  // One request when Rev opens. The backend answers ready / waking / sleeping
+  // and starts the wake itself when it is asleep; it never probes Python from
+  // this path, so reloading a warm workspace cannot extend Render's free hours.
+  const refreshReadiness = useCallback(async () => {
+    const request = ++readinessRequestRef.current;
+    const next = await fetchRevReadiness();
+    if (request === readinessRequestRef.current) setReadiness(next);
+  }, []);
+
+  useEffect(() => {
+    void refreshReadiness();
+    return () => { readinessRequestRef.current += 1; };
+  }, [refreshReadiness]);
 
   // ── Stop generation ───────────────────────────────────────────────────────
   const stopGeneration = useCallback(() => {

@@ -168,6 +168,8 @@ function snapshot(at = now()) {
   return {
     mode: isOnDemand() ? 'on_demand' : 'always_on',
     known_awake: isKnownAwake(at),
+    // A wake-up call is in flight right now (someone is waiting on it).
+    waking: Boolean(state.wakePromise),
     background_jobs_allowed: backgroundPythonAllowed(at),
     last_contact_at: state.lastContactAt ? new Date(state.lastContactAt).toISOString() : null,
     last_interactive_at: state.lastInteractiveAt ? new Date(state.lastInteractiveAt).toISOString() : null,

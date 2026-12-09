@@ -452,41 +452,96 @@ export const PRICING = {
   trial: "Starter and Premium include a 7-day free trial. No credit card required.",
 } as const;
 
-// Merchant feedback: real quotes supplied and approved by the founder
-// (2026-11-25), shown verbatim with the rating each merchant gave. They
-// describe what Revluma does today (connecting signals, explaining why,
-// prioritising) and make no metric, setup-time or automation claims.
-// No photos were supplied, so cards show initials.
-export const REVIEWS = {
-  eyebrow: "From our merchants",
-  headline: { lead: "What merchants say", accent: "about Revluma." },
-  description: "Feedback from Shopify merchants using Revluma early.",
-  items: [
+// Proof: what Revluma found on a real pilot store, measured before and after.
+//
+// Every figure below comes from the leak program's own reports in this repo,
+// and each one is reproducible with a read-only SQL probe:
+//   docs/mvp-execution/leak-program/GROUND-TRUTH-REGISTER.md      (16 leaks present)
+//   docs/mvp-execution/implementation/LEAK-PHASE-0-REPORT.md      (3 of 16 detected, 1.09 low)
+//   docs/mvp-execution/implementation/LEAK-PHASE-4-REPORT.md      (16 of 16 detected, 9 of 9 correct)
+//   docs/mvp-execution/STRATEGY-MEMO-2026-12.md                   (the "before" baseline)
+//
+// Rules this block must keep, because it is the page's only evidence:
+//  - The store is described, never named. Aggregates only: no domain, no
+//    merchant name, no store id. The docs set the same rule for themselves.
+//  - "Detected" means the finding was open on that store with the probe's own
+//    figures. It does not mean the merchant actioned it, and nothing here
+//    claims recovered revenue. Revluma surfaces leaks; it does not fix them.
+//  - Precision is stated as "correct", because that is what the register
+//    grades: findings re-derived against independent SQL, not merchant opinion.
+//  - No percent-improvement arithmetic: "3 of 16" and "16 of 16" are the
+//    measured counts, and the reader can do that sum.
+export const PROOF = {
+  eyebrow: "Proven on a real store",
+  headline: { lead: "A real store, audited", accent: "before and after." },
+  description:
+    "We audited a Shopify bookstore in our pilot program against 16 revenue leaks we could prove independently, in plain SQL, before writing a single detector. Then we built the detectors and ran the same audit again.",
+  store: {
+    label: "Pilot store",
+    detail: "Shopify bookstore · 1,027 active products · 28 reported days",
+  },
+  metrics: [
     {
-      id: "james",
-      name: "James Mitchell",
-      role: "Shopify Store Owner",
-      rating: 5,
-      quote:
-        "I always knew something was affecting our store's performance, but I couldn't pinpoint exactly where the problems were coming from. Revluma helped us connect the dots, understand what needed attention, and focus on the issues that actually mattered.",
+      id: "detected",
+      label: "Leaks found by Revluma",
+      before: "3 of 16",
+      after: "16 of 16",
+      note: "Sixteen leaks proven present from the store's own rows. The first pass found three; the detectors that shipped after found the rest.",
     },
     {
-      id: "sarah",
-      name: "Sarah Collins",
-      role: "E-commerce Operations Manager",
-      rating: 5,
-      quote:
-        "What stands out about Revluma is that it goes beyond showing numbers. It helps explain what's happening across the store, why certain issues deserve attention, and what we should investigate next. That's incredibly valuable when managing a growing business.",
+      id: "precision",
+      label: "Findings re-checked and correct",
+      before: "3 of 3",
+      after: "9 of 9",
+      note: "Every finding was re-derived against independent SQL before it counted. No false positives in either run.",
     },
     {
-      id: "daniel",
-      name: "Daniel Williams",
-      role: "Founder, DTC Brand",
-      rating: 5,
-      quote:
-        "Running an online store means constantly making decisions with limited time. Revluma gives us a clearer picture of where things are going wrong and helps us prioritize what to tackle first. It feels like having another layer of intelligence behind our operations.",
+      id: "money",
+      label: "Difference between reported and actual amounts",
+      before: "0",
+      after: "0",
+      note: "Where a leak carried a money figure, it matched the probe to the cent. Where the sample was too small to price, Revluma printed no number.",
     },
   ],
+  // The specific leaks, in the store's own numbers. These are counts and rates
+  // from the ground-truth register, not estimates.
+  examples: [
+    {
+      id: "abandoned",
+      leak: "Abandoned checkouts",
+      measured: "45 in 90 days, all with a known customer, none recovered",
+      worth: "Contactable cart value, published as an upper bound in the method, never as a loss",
+    },
+    {
+      id: "conversion",
+      leak: "Store conversion",
+      measured: "5,063 sessions, 5 orders: 0.099%",
+      worth: "No money figure claimed: the cause still had to be found",
+    },
+    {
+      id: "search",
+      leak: "Search traffic",
+      measured: "1,657 sessions, 2 carts, 0 orders",
+      worth: "No money figure claimed: 0.12% cart rate against 2.97% for the rest of the store",
+    },
+    {
+      id: "policy",
+      leak: "Refund policy",
+      measured: "61% of active variants are digital; the policy never mentions digital goods",
+      worth: "No money figure claimed: a support and chargeback risk, not a measured loss",
+    },
+  ],
+  // Provenance is part of the proof: a merchant can check the method, and a
+  // future reader can see exactly which run these numbers came from.
+  provenance: {
+    label: "How this was measured",
+    lines: [
+      "16 leaks verified in the store's own database with plain SQL that only reads, independent of the detectors being graded",
+      "Replayed before and after the detector release on 2026-12-05",
+      "Aggregates only. The merchant's identity, domain and customer data are never published",
+    ],
+  },
+  cta: { label: "Run the free 20-second scan", href: "/scan" },
 } as const;
 
 // Final CTA: closes the page by echoing the hero's promise. No user counts,

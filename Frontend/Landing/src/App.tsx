@@ -5,7 +5,7 @@ import { FeaturesSection } from "./components/features/FeaturesSection";
 import { HowItWorksSection } from "./components/how-it-works/HowItWorksSection";
 import { MeetRevSection } from "./components/meet-rev/MeetRevSection";
 import { FoundingSection } from "./components/founding/FoundingSection";
-import { ReviewsSection } from "./components/reviews/ReviewsSection";
+import { ProofSection } from "./components/reviews/ProofSection";
 import { FaqSection } from "./components/faq/FaqSection";
 import { PricingSection } from "./components/pricing/PricingSection";
 import { FinalCtaSection } from "./components/final-cta/FinalCtaSection";
@@ -28,7 +28,7 @@ export default function App() {
         <HowItWorksSection id="how-it-works" />
         <MeetRevSection id="meet-rev" />
         <FoundingSection id="founding-merchants" />
-        <ReviewsSection id="reviews" />
+        <ProofSection id="proof" />
         <FaqSection id="faq" />
         <PricingSection id="pricing" />
         <FinalCtaSection id="get-started" />

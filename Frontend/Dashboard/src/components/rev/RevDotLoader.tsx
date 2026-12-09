@@ -47,10 +47,17 @@ export function RevDotLoader({
   hint = "Still working on it",
   hintAfterMs = 8000,
   showHint = true,
+  announce = true,
 }: {
   size?: number;
   /** Screen-reader status text. */
   accessibleLabel?: string;
+  /**
+   * Own the live region. Set false when a parent is already a status region
+   * with its own label (the cold-start indicator): two nested `role="status"`
+   * elements make a screen reader announce the same wait twice.
+   */
+  announce?: boolean;
   /** Quiet caption shown when the wait runs long. */
   hint?: string;
   hintAfterMs?: number;
@@ -65,7 +72,11 @@ export function RevDotLoader({
   }, [showHint, hintAfterMs]);
 
   return (
-    <div role="status" aria-live="polite" aria-label={accessibleLabel} data-rev-dot-loader=""
+    <div
+      {...(announce
+        ? { role: "status", "aria-live": "polite" as const, "aria-label": accessibleLabel }
+        : { "aria-hidden": true })}
+      data-rev-dot-loader=""
       className="flex items-center gap-3 py-0.5">
       <svg aria-hidden="true" focusable="false" width={size} height={size}
         viewBox={`0 0 ${GRID} ${GRID}`} className="rv-dots shrink-0 text-brand">

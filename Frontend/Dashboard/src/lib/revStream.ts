@@ -426,11 +426,16 @@ export interface RevStorefrontReview {
 }
 
 export type RevStreamName =
-  | "accepted" | "meta" | "plan" | "step" | "evidence" | "final"
+  | "accepted" | "meta" | "warming" | "plan" | "step" | "evidence" | "final"
   | "error" | "cancelled";
 
 export interface RevStreamHandlers {
   onAccepted?: (data: unknown) => void;
+  /**
+   * The reasoning service is waking (Render free-plan cold start) and this turn
+   * is waiting for it. Sent at most once per turn, only when a wake is real.
+   */
+  onWarming?: (data: { reason: string; expected_max_ms?: number }) => void;
   onMeta?: (data: { conversation_id: string; correlation_id?: string; execution_id?: string }) => void;
   onPlan?: (data: {
     investigation_id?: string;
@@ -644,6 +649,12 @@ export async function streamRevAnswer({
             execution_id: typeof data.execution_id === "string" ? data.execution_id : undefined,
           });
         }
+        break;
+      case "warming":
+        handlers.onWarming?.({
+          reason: typeof data.reason === "string" && data.reason ? data.reason : "python_cold_start",
+          expected_max_ms: typeof data.expected_max_ms === "number" ? data.expected_max_ms : undefined,
+        });
         break;
       case "plan":
         handlers.onPlan?.({

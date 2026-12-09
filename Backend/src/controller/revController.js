@@ -1058,6 +1058,57 @@ exports.intelligenceHealth = async (req, res, next) => {
   }
 };
 
+// ── GET /api/v1/rev/readiness ────────────────────────────────────────────────
+// What the Rev workspace asks when it opens, so a cold start can be explained
+// before a merchant has typed anything. It never probes Python and so never
+// wakes it (checkPythonHealth({ wake: false }) is the same guard the readiness
+// probes use): it reports only what this process already knows.
+//
+//   ready    — Python answered recently; an answer will start immediately.
+//   waking   — someone is using Rev and the shared wake-up call is in flight.
+//   sleeping — on-demand mode (Render free plan) and Python is idle. Opening
+//              Rev is the moment to wake it, so this response fires prewarm()
+//              and the client shows the warming state while it happens.
+//   always_on— not on-demand mode; no cold start to report.
+//
+// The client must treat "ready" as a hint, never a promise: if the 12-minute
+// trust window is wrong, the first token is simply a little slower and the
+// stream's own `warming` frame covers it.
+exports.getReadiness = async (req, res, next) => {
+  try {
+    const pythonPresence = require('../services/pythonPresence');
+    const snapshot = pythonPresence.snapshot();
+    const onDemand = pythonPresence.isOnDemand();
+    const knownAwake = pythonPresence.isKnownAwake();
+    let state = 'always_on';
+    if (onDemand) {
+      if (knownAwake) state = 'ready';
+      else if (snapshot.waking) state = 'waking';
+      else state = 'sleeping';
+    }
+    // Opening Rev is real use. Prewarm only when it is actually asleep, so a
+    // page reload against a warm service cannot extend Render's free hours.
+    if (state === 'sleeping') {
+      try {
+        pythonPresence.markInteractiveUse();
+        pythonPresence.prewarm();
+      } catch { /* never block the workspace on a wake attempt */ }
+    }
+    res.set('Cache-Control', 'private, no-store');
+    return res.status(200).json({
+      success: true,
+      data: {
+        state,
+        on_demand: onDemand,
+        known_awake: knownAwake,
+        last_contact_at: snapshot.last_contact_at,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // ── DELETE /api/v1/rev/conversation/:id ──────────────────────────────────────
 
 exports.deleteConversation = async (req, res, next) => {
@@ -2514,6 +2565,22 @@ exports.chatStream = async (req, res, next) => {
         correlationId, executionId, errorType: restorationError.name,
       });
       throw restorationError;
+    }
+
+    // Cold start, and the merchant is about to wait for it. mlService's
+    // presence gate calls ensureAwake() before it opens the Python stream, and
+    // on a Render free-plan service that is up to ~90s of silence. Say so,
+    // once, before the wait begins: the client renders "Waking Rev
+    // Intelligence..." from this frame instead of an unexplained pause. Only
+    // emitted when a wake is actually needed, so a warm service never shows it.
+    const pythonPresence = require('../services/pythonPresence');
+    if (pythonPresence.isOnDemand() && !pythonPresence.isKnownAwake()) {
+      sse.send('warming', {
+        conversation_id: activeConvId,
+        // What the merchant is waiting for, not how long it will take.
+        reason: 'python_cold_start',
+        expected_max_ms: Number(process.env.PYTHON_WAKE_TIMEOUT_MS) || 90000,
+      });
     }
 
     const streamed = await mlService.streamInvestigation({
