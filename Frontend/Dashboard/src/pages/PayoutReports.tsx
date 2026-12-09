@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  AlertCircle, CheckCircle2, Clock, Download, FileText, Loader2, Mail, RefreshCw, Save, ShieldCheck, XCircle,
+  AlertCircle, CheckCircle2, ChevronDown, Clock, Download, FileSpreadsheet, FileText, FileType2, Loader2, Mail, RefreshCw, Save, ShieldCheck, XCircle,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -13,9 +16,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ApiError } from "@/lib/api";
 import { listAutomationStores, type AutomationStore } from "@/lib/betaAutomation";
 import {
-  EMPTY_PROFILE, downloadPayoutReport, emailPayoutReport, generatePayoutReport, getPayoutProfile, listPayoutReports,
+  EMPTY_PROFILE, PAYOUT_REPORT_FORMATS, downloadPayoutReport, emailPayoutReport, generatePayoutReport, getPayoutProfile, listPayoutReports,
   monthLabel, netSummary, savePayoutProfile,
-  type PayoutReportMonth, type PayoutReportProfile, type PayoutReportProblem,
+  type PayoutReportFormat, type PayoutReportMonth, type PayoutReportProfile, type PayoutReportProblem,
 } from "@/lib/payoutReports";
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -89,15 +92,15 @@ function ProfileForm({ storeId, canManage, initial, onSaved }: {
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <Label htmlFor="pr-legal">Legal company name</Label>
-          <Input id="pr-legal" className="mt-1.5" value={form.legal_name} disabled={disabled} onChange={(e) => set("legal_name", e.target.value)} placeholder="Sveto AB" />
+          <Input id="pr-legal" className="mt-1.5" value={form.legal_name} disabled={disabled} onChange={(e) => set("legal_name", e.target.value)} placeholder="Acme Trading Ltd" />
         </div>
         <div>
-          <Label htmlFor="pr-org">Organisation number</Label>
-          <Input id="pr-org" className="mt-1.5" value={form.org_number ?? ""} disabled={disabled} onChange={(e) => set("org_number", e.target.value || null)} />
+          <Label htmlFor="pr-org">Company registration number</Label>
+          <Input id="pr-org" className="mt-1.5" value={form.org_number ?? ""} disabled={disabled} onChange={(e) => set("org_number", e.target.value || null)} placeholder="Optional" />
         </div>
         <div>
-          <Label htmlFor="pr-vat">VAT number</Label>
-          <Input id="pr-vat" className="mt-1.5" value={form.vat_number ?? ""} disabled={disabled} onChange={(e) => set("vat_number", e.target.value || null)} />
+          <Label htmlFor="pr-vat">VAT / tax number</Label>
+          <Input id="pr-vat" className="mt-1.5" value={form.vat_number ?? ""} disabled={disabled} onChange={(e) => set("vat_number", e.target.value || null)} placeholder="Optional" />
         </div>
         <div>
           <Label htmlFor="pr-address">Address (one line per row)</Label>
@@ -119,7 +122,7 @@ function ProfileForm({ storeId, canManage, initial, onSaved }: {
             <SelectTrigger className="mt-1.5"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="en">English</SelectItem>
-              <SelectItem value="sv">Swedish</SelectItem>
+              <SelectItem value="sv">Swedish (Svenska)</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -211,10 +214,10 @@ export default function PayoutReports() {
     }
   }
 
-  async function download(month: PayoutReportMonth) {
+  async function download(month: PayoutReportMonth, format: PayoutReportFormat) {
     if (!month.report) return;
     setBusy(`dl-${month.period}`);
-    try { await downloadPayoutReport(storeId, month.report); } catch (e) { toast.error(errorMessage(e, "The PDF could not be downloaded.")); } finally { setBusy(null); }
+    try { await downloadPayoutReport(storeId, month.report, format); } catch (e) { toast.error(errorMessage(e, "The report could not be downloaded.")); } finally { setBusy(null); }
   }
 
   async function email(month: PayoutReportMonth) {
@@ -236,7 +239,7 @@ export default function PayoutReports() {
           </div>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-t1">Payout reports</h1>
-            <p className="mt-1 text-sm text-t3">A monthly PDF for your accountant: every Shopify Payments payout, with the sales, refunds and fees behind it.</p>
+            <p className="mt-1 text-sm text-t3">A monthly report for your accountant in PDF, Word or Excel: every Shopify Payments payout, with the sales, refunds and fees behind it.</p>
           </div>
         </div>
       </header>
@@ -280,7 +283,7 @@ export default function PayoutReports() {
                   <div className="text-sm">
                     <p className="font-semibold text-t1">{profile.legal_name}</p>
                     <p className="text-t3">
-                      {[profile.org_number && `Org. no. ${profile.org_number}`, profile.vat_number && `VAT ${profile.vat_number}`].filter(Boolean).join(" · ") || "No organisation or VAT number"}
+                      {[profile.org_number && `Reg. no. ${profile.org_number}`, profile.vat_number && `VAT ${profile.vat_number}`].filter(Boolean).join(" · ") || "No registration or VAT number"}
                       {profile.auto_email ? ` · E-mailed monthly to ${profile.recipients.join(", ")}` : " · Monthly e-mail off"}
                     </p>
                   </div>
@@ -311,9 +314,30 @@ export default function PayoutReports() {
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             {r && (
-                              <Button size="sm" onClick={() => void download(month)} disabled={busy !== null}>
-                                {busy === `dl-${month.period}` ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />} Download PDF
-                              </Button>
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button size="sm" disabled={busy !== null} aria-label={`Download ${monthLabel(month.period)}`}>
+                                    {busy === `dl-${month.period}` ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Download className="mr-1.5 h-4 w-4" />} Download
+                                    <ChevronDown className="ml-1 h-3.5 w-3.5 opacity-70" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="w-60">
+                                  <DropdownMenuLabel className="text-xs font-normal text-t3">{r.report_number} · same figures in every format</DropdownMenuLabel>
+                                  <DropdownMenuSeparator />
+                                  {PAYOUT_REPORT_FORMATS.map((f) => {
+                                    const Icon = f.format === "xlsx" ? FileSpreadsheet : f.format === "docx" ? FileType2 : FileText;
+                                    return (
+                                      <DropdownMenuItem key={f.format} onSelect={() => void download(month, f.format)} className="cursor-pointer gap-2.5 py-2">
+                                        <Icon className="h-4 w-4 shrink-0 text-t3" />
+                                        <span className="flex flex-col">
+                                          <span className="text-sm font-medium text-t1">{f.label}</span>
+                                          <span className="text-xs text-t3">{f.description}</span>
+                                        </span>
+                                      </DropdownMenuItem>
+                                    );
+                                  })}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
                             )}
                             {r && canManage && profile.recipients.length > 0 && (
                               <Button size="sm" variant="outline" onClick={() => void email(month)} disabled={busy !== null} aria-label={`E-mail ${monthLabel(month.period)}`}>

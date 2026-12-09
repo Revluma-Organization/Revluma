@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDecimal, monthLabel, netSummary, type PayoutReportSummary } from "./payoutReports";
+import { PAYOUT_REPORT_FORMATS, dispositionFileName, formatDecimal, monthLabel, netSummary, type PayoutReportSummary } from "./payoutReports";
 import { MVP_NAV } from "@/data/nav";
 
 const report = (totals: PayoutReportSummary["totals"]): PayoutReportSummary => ({
@@ -25,5 +25,13 @@ describe("payout report helpers", () => {
 
   it("is reachable from the workspace navigation", () => {
     expect(MVP_NAV.some((item) => item.to === "/dashboard/payout-reports" && item.label === "Payout Reports")).toBe(true);
+  });
+
+  it("offers PDF, Word and Excel downloads with the server's file name", () => {
+    expect(PAYOUT_REPORT_FORMATS.map((f) => f.format)).toEqual(["pdf", "docx", "xlsx"]);
+    expect(dispositionFileName(`attachment; filename="Payout-report_matsilver-se_MS-2026-11.xlsx"; filename*=UTF-8''Payout-report_matsilver-se_MS-2026-11.xlsx`))
+      .toBe("Payout-report_matsilver-se_MS-2026-11.xlsx");
+    expect(dispositionFileName('attachment; filename="a.docx"')).toBe("a.docx");
+    expect(dispositionFileName(null)).toBeNull();
   });
 });

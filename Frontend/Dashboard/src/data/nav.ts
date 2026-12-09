@@ -68,8 +68,9 @@ export const NAV: NavItem[] = [
   },
   {
     group: "Workspace", label: "Payout Reports", to: "/dashboard/payout-reports", icon: Receipt,
+    badge: { text: "New", tone: "new" },
     description: "Monthly Shopify Payments payout reports for your accountant",
-    keywords: ["payouts", "accountant", "bookkeeping", "pdf", "bank", "shopify payments", "reconciliation", "underlag"],
+    keywords: ["payouts", "accountant", "bookkeeping", "pdf", "word", "excel", "docx", "xlsx", "bank", "shopify payments", "reconciliation", "statement"],
   },
   {
     group: "Workspace", label: "Integrations", to: "/dashboard/integrations", icon: Plug,
@@ -103,7 +104,7 @@ const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",
   "/dashboard/watchdog": "Real-time storefront watchdog and verified 1-click fix receipts",
   "/dashboard/cart-recovery": "Live abandoned checkouts, recovery triggers, and checkout links",
-  "/dashboard/payout-reports": "Monthly payout PDFs for your accountant",
+  "/dashboard/payout-reports": "Monthly payout reports in PDF, Word and Excel",
   "/dashboard/integrations": "Manage Shopify connection and synchronization",
 };
 
