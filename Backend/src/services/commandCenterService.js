@@ -20,6 +20,8 @@ const normalizePeriodDays = typeof repoNormalizePeriodDays === 'function'
 const { buildOperationalActivity: buildOperationalActivityFeed, validateOperationalActivity } = require('./operationalActivity');
 const { fetchOperationalActivityBundle } = require('./operationalActivityRepository');
 const { buildVerifiedValueLedger } = require('./verifiedValueLedgerService');
+const { getOrganizationFirstLeakReceipt } = require('./firstLeakReceiptService');
+const { getOrganizationNetProfit } = require('./netProfitService');
 
 const CONTRACT_VERSION = 'command-center-v1';
 const iso = value => value instanceof Date ? value.toISOString() : (typeof value === 'string' ? value : null);
@@ -912,12 +914,16 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
   const resolvedCurrency = (primaryProfile && typeof primaryProfile.currency_code === 'string' ? primaryProfile.currency_code : null)
     || (typeof object(snapshot?.metadata).revenue_currency === 'string' ? object(snapshot.metadata).revenue_currency : null);
 
-  const [storeMoneyAtRisk, verifiedValueLedger] = await Promise.all([
+  const [storeMoneyAtRisk, verifiedValueLedger, firstLeakReceipt, netProfitData] = await Promise.all([
     Promise.resolve(moneyAtRiskFor(scopedFindings, primaryStore)),
     buildVerifiedValueLedger(prisma, organizationId, {
       storeId: primaryStore?.id || null,
       currency: resolvedCurrency,
     }).catch(() => null),
+    getOrganizationFirstLeakReceipt(organizationId, { db: prisma, rebuildIfMissing: false }).catch(() => null),
+    primaryStore
+      ? getOrganizationNetProfit(organizationId, { periodDays: healthPeriod || 7 }, { db: prisma, store: primaryStore }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   return {
@@ -966,6 +972,14 @@ async function getCommandCenter({ prisma, organizationId, storeId = null, period
     // Deduplicated money at risk for the selected store (finding contract v2).
     money_at_risk: storeMoneyAtRisk,
     verified_value_ledger: verifiedValueLedger,
+    first_leak_receipt: firstLeakReceipt,
+    net_profit_summary: netProfitData ? {
+      period_days: netProfitData.period_days,
+      currency: netProfitData.currency,
+      truth_status: netProfitData.truth_status,
+      ...(netProfitData.summary || {}),
+      losing_money_skus_count: Array.isArray(netProfitData.losing_money_skus) ? netProfitData.losing_money_skus.length : 0,
+    } : null,
     priority_selection: {
       method_version: priorityFinding.PRIORITY_METHOD_VERSION,
       eligible_count: priority.candidates.length,

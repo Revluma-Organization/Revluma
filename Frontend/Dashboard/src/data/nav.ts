@@ -33,6 +33,12 @@ export const NAV: NavItem[] = [
     keywords: ["performance", "revenue", "sales", "orders", "conversion", "aov", "trend"],
   },
   {
+    group: "Core", label: "True Net Profit", to: "/dashboard/net-profit", icon: BarChart3,
+    badge: { text: "COGS", tone: "new" },
+    description: "True contribution margin using Shopify unitCost, shipping & ad spend",
+    keywords: ["net profit", "margin", "cogs", "unit cost", "ad spend", "profitability", "sku"],
+  },
+  {
     group: "Intelligence", label: "Rev Intell", to: "/dashboard/rev-intell", icon: Sparkles,
     badge: { text: "AI", tone: "new" },
     description: "Your autonomous AI business intelligence advisor",
@@ -90,6 +96,7 @@ const MVP_ROUTES = new Set([
   "/dashboard/overview",
   "/dashboard/brief",
   "/dashboard/performance",
+  "/dashboard/net-profit",
   "/dashboard/rev-intell",
   "/dashboard/watchdog",
   "/dashboard/cart-recovery",
@@ -101,6 +108,7 @@ const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/overview": "Store health, priority findings, and next steps",
   "/dashboard/brief": "What happened today, and what it means",
   "/dashboard/performance": "Revenue, orders and what is driving the change",
+  "/dashboard/net-profit": "True contribution margin, unitCost coverage, and SKU profitability",
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",
   "/dashboard/watchdog": "Real-time storefront watchdog and verified 1-click fix receipts",
   "/dashboard/cart-recovery": "Live abandoned checkouts, recovery triggers, and checkout links",

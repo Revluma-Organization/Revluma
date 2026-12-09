@@ -61,7 +61,7 @@ function nextConnectionCursor(connection, previousCursor, rootName) {
   return connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
 }
 
-async function fetchConnection(store, query, rootName, fetchPage = shopifyGraphql, { onPage } = {}) {
+async function fetchConnection(store, query, rootName, fetchPage = shopifyGraphql, { onPage, variables = {} } = {}) {
   const nodes = [];
   const sourceIds = new Set();
   let cursor = null;
@@ -71,7 +71,7 @@ async function fetchConnection(store, query, rootName, fetchPage = shopifyGraphq
     if (++pages > MAX_SYNC_PAGES) {
       throw Object.assign(new Error(`shopify_${rootName}_pagination_limit_exceeded`), { code: 'SHOPIFY_PAGINATION_LIMIT_EXCEEDED' });
     }
-    const data = await fetchPage(store, query, { first: PAGE_SIZE, after: cursor });
+    const data = await fetchPage(store, query, { first: PAGE_SIZE, after: cursor, ...variables });
     const connection = data[rootName];
     if (!connection) throw new Error(`shopify_${rootName}_response_missing`);
     const nextCursor = nextConnectionCursor(connection, cursor, rootName);
@@ -297,10 +297,14 @@ async function verifyOrderReadScope(store, graphql = shopifyGraphql) {
 
 // `selection` is one of orderMoney.ORDER_FIELD_TIERS (money, tax, duties,
 // shipping lines, ship-to country).
-function ordersQuery(selection) {
+function ordersQuery(selection, { withFilter = false } = {}) {
+  const vars = withFilter ? '($first: Int!, $after: String, $query: String)' : '($first: Int!, $after: String)';
+  const args = withFilter
+    ? '(first: $first, after: $after, query: $query, sortKey: CREATED_AT, reverse: true)'
+    : '(first: $first, after: $after, sortKey: CREATED_AT, reverse: true)';
   return `
-    query Orders($first: Int!, $after: String) {
-      orders(first: $first, after: $after, sortKey: CREATED_AT, reverse: true) {
+    query Orders${vars} {
+      orders${args} {
         nodes {
           id name checkoutToken cartToken createdAt updatedAt processedAt closedAt cancelledAt cancelReason
           displayFinancialStatus displayFulfillmentStatus discountCodes
@@ -329,12 +333,22 @@ function ordersQuery(selection) {
   `;
 }
 
-async function syncOrders(store) {
+async function syncOrders(store, { createdAfterIso = null, createdBeforeIso = null } = {}) {
   await verifyOrderReadScope(store);
+  const filters = [];
+  if (createdAfterIso) filters.push(`created_at:>='${createdAfterIso}'`);
+  if (createdBeforeIso) filters.push(`created_at:<'${createdBeforeIso}'`);
+  const queryFilter = filters.length ? filters.join(' ') : null;
   // A field Shopify rejects (e.g. no access to addresses) drops one tier
   // instead of failing the order sync; the rejection is logged as an error.
   const { result: orders } = await withOrderFieldFallback(
-    (selection) => fetchConnection(store, ordersQuery(selection), 'orders'),
+    (selection) => fetchConnection(
+      store,
+      ordersQuery(selection, { withFilter: Boolean(queryFilter) }),
+      'orders',
+      shopifyGraphql,
+      queryFilter ? { variables: { query: queryFilter } } : {},
+    ),
     { logger, storeId: store.id, context: 'order_sync' },
   );
   // Check all records before any writes, so a truncated child cannot produce a
@@ -550,7 +564,99 @@ async function releaseActiveSyncLeases({ reason = 'shutdown' } = {}) {
   return { released: results.filter(r => r.status === 'fulfilled').length, total: entries.length };
 }
 
-async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
+async function runBackgroundDeepBackfill(store, { cutoffIso, fastPassDurationMs = null, skipCustomers = false } = {}) {
+  const backfillKey = `shopify:backfill:${store.id}`;
+  let backfillLease = null;
+  try {
+    backfillLease = await coordination.acquireLease(backfillKey, {
+      ttlSeconds: SYNC_LEASE_TTL_SECONDS,
+      purpose: 'store_backfill',
+    });
+  } catch {
+    return { skipped: true, reason: 'coordination_unavailable' };
+  }
+  if (!backfillLease) return { skipped: true, reason: 'already_running' };
+  const stopBackfillHeartbeat = coordination.startHeartbeat(backfillLease, {
+    ttlSeconds: SYNC_LEASE_TTL_SECONDS,
+    intervalMs: SYNC_LEASE_HEARTBEAT_MS,
+  });
+
+  try {
+    if (skipCustomers) {
+      try {
+        await beginAttempt(store.id, 'customers');
+        const customers = await syncCustomers(store);
+        await recordSuccess(store.id, 'customers', { discovered: customers, inserted: customers, paginationComplete: true });
+      } catch (err) {
+        const deniedCustomers = err?.code === 'SHOPIFY_GRAPHQL_ERROR'
+          && Array.isArray(err.shopifyErrors)
+          && err.shopifyErrors.some((item) => Array.isArray(item.codes) && item.codes.includes('ACCESS_DENIED') && /customers field/i.test(String(item.message || '')));
+        if (deniedCustomers) {
+          await recordDegraded(store.id, 'customers', 'SHOPIFY_CUSTOMERS_ACCESS_DENIED').catch(() => null);
+        } else {
+          logger.warn('shopify_backfill_customers_failed', { store_id: store.id, error_type: err?.code || err?.name });
+        }
+      }
+    }
+
+    if (cutoffIso) {
+      try {
+        const olderOrders = await syncOrders(store, { createdBeforeIso: cutoffIso });
+        logger.info('shopify_backfill_historical_orders_completed', { store_id: store.id, count: olderOrders });
+      } catch (err) {
+        logger.warn('shopify_backfill_historical_orders_failed', { store_id: store.id, error_type: err?.code || err?.name });
+      }
+    }
+
+    if (process.env.AUTHORIZED_RESOURCE_SYNC_ENABLED !== 'false') {
+      try {
+        const { authorizedResourceIds } = require('./authorizedResourceCatalog');
+        const { syncAuthorizedResources, FAST_PASS_AUTHORIZED_RESOURCE_IDS } = require('./authorizedDataService');
+        const fastSet = new Set(FAST_PASS_AUTHORIZED_RESOURCE_IDS);
+        const extendedIds = authorizedResourceIds().filter((id) => !fastSet.has(id));
+        if (extendedIds.length) {
+          await syncAuthorizedResources(store, { resourceIds: extendedIds, concurrency: 3 });
+        }
+      } catch (err) {
+        logger.warn('shopify_backfill_extended_resources_failed', { store_id: store.id, error_type: err?.code || err?.name });
+      }
+    }
+
+    await rfmSync({ storeId: store.id, correlationId: `shopify-backfill-${store.id}-${Date.now()}` }).catch(() => null);
+
+    try {
+      const { certifyAndRecord } = require('./intelligenceShopifyCoverageProducer');
+      await certifyAndRecord(prisma, store).catch(() => null);
+    } catch { /* non-fatal */ }
+
+    if (store.organization_id) {
+      try {
+        const { evaluateOrganizationFindings } = require('./intelligenceFindingsAggregator');
+        const { persistVerifiedFindings, clearUnobservedFindings } = require('./intelligenceFindingsRepository');
+        const evaluated = await evaluateOrganizationFindings(prisma, store.organization_id);
+        await persistVerifiedFindings(prisma, store.organization_id, evaluated.findings);
+        await clearUnobservedFindings(prisma, store.organization_id, evaluated);
+      } catch { /* non-fatal */ }
+
+      try {
+        const { buildFirstLeakReceipt } = require('./firstLeakReceiptService');
+        await buildFirstLeakReceipt(prisma, store.organization_id, store, {
+          phase: 'complete',
+          fastPassDurationMs,
+          backfillPendingDomains: [],
+          persist: true,
+        });
+      } catch { /* non-fatal */ }
+    }
+
+    return { completed: true };
+  } finally {
+    stopBackfillHeartbeat();
+    await coordination.releaseLease(backfillLease).catch(() => null);
+  }
+}
+
+async function syncShopifyStore(store, { reconcileWebhooks = true, twoPhase = false } = {}) {
   const syncJobId = crypto.randomUUID();
   let lease;
   try {
@@ -717,38 +823,54 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
       }
     }
 
-    setupStage = 'customer_sync';
-    await beginAttempt(store.id, 'customers');
-    logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'started' });
+    const fastPassWindowDays = 60;
+    const sixtyDaysCutoffIso = twoPhase
+      ? new Date(Date.now() - fastPassWindowDays * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+
     let customers = 0;
     let customerSyncLimited = false;
-    try {
-      customers = await syncCustomers(store);
-      await recordSuccess(store.id, 'customers', { discovered: customers, inserted: customers, paginationComplete: true });
-      logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'completed', count: customers });
-    } catch (error) {
-      // Customer access is optional for the observation-first MVP. Only an
-      // explicit Shopify customers-field access denial can be downgraded;
-      // network failures, malformed data and database failures remain fatal.
-      const deniedCustomers = error.code === 'SHOPIFY_GRAPHQL_ERROR' &&
-        Array.isArray(error.shopifyErrors) &&
-        error.shopifyErrors.some(item =>
-          Array.isArray(item.codes) && item.codes.includes('ACCESS_DENIED') &&
-          /customers field/i.test(String(item.message || '')));
-      if (!deniedCustomers) throw error;
-      await recordDegraded(store.id, 'customers', 'SHOPIFY_CUSTOMERS_ACCESS_DENIED');
-      customerSyncLimited = true;
-      logger.warn('shopify_customer_sync_permission_limited', {
-        store_id: store.id, stage: setupStage, reason: 'SHOPIFY_CUSTOMERS_ACCESS_DENIED',
-      });
+    if (!twoPhase) {
+      setupStage = 'customer_sync';
+      await beginAttempt(store.id, 'customers');
+      logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'started' });
+      try {
+        customers = await syncCustomers(store);
+        await recordSuccess(store.id, 'customers', { discovered: customers, inserted: customers, paginationComplete: true });
+        logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'completed', count: customers });
+      } catch (error) {
+        // Customer access is optional for the observation-first MVP. Only an
+        // explicit Shopify customers-field access denial can be downgraded;
+        // network failures, malformed data and database failures remain fatal.
+        const deniedCustomers = error.code === 'SHOPIFY_GRAPHQL_ERROR' &&
+          Array.isArray(error.shopifyErrors) &&
+          error.shopifyErrors.some(item =>
+            Array.isArray(item.codes) && item.codes.includes('ACCESS_DENIED') &&
+            /customers field/i.test(String(item.message || '')));
+        if (!deniedCustomers) throw error;
+        await recordDegraded(store.id, 'customers', 'SHOPIFY_CUSTOMERS_ACCESS_DENIED');
+        customerSyncLimited = true;
+        logger.warn('shopify_customer_sync_permission_limited', {
+          store_id: store.id, stage: setupStage, reason: 'SHOPIFY_CUSTOMERS_ACCESS_DENIED',
+        });
+      }
+    } else {
+      logger.info('shopify_setup_stage', { store_id: store.id, stage: 'customer_sync', outcome: 'deferred_to_deep_backfill' });
     }
 
     setupStage = 'order_sync';
-    logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'started' });
+    logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'started', fast_pass_60d: twoPhase });
     await beginAttempt(store.id, 'orders');
-    const orders = await syncOrders(store);
-    await recordSuccess(store.id, 'orders', { discovered: orders, inserted: orders, paginationComplete: true });
-    logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'completed', count: orders });
+    const orders = await syncOrders(store, sixtyDaysCutoffIso ? { createdAfterIso: sixtyDaysCutoffIso } : {});
+    await recordSuccess(store.id, 'orders', { discovered: orders, inserted: orders, paginationComplete: !twoPhase });
+    if (twoPhase) {
+      await mergeCheckpoint(store.id, 'orders', {
+        fast_pass_60d: true,
+        fast_pass_cutoff_iso: sixtyDaysCutoffIso,
+        history_backfill_pending: true,
+      }).catch(() => null);
+    }
+    logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'completed', count: orders, fast_pass_60d: twoPhase });
 
     // Inventory & Locations first pass: non-fatal, ledgered, degraded on
     // ACCESS_DENIED (merchant must re-consent for newly-requested scopes).
@@ -793,6 +915,19 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
       source_unavailable: checkoutReport.unavailable,
     });
     logger.info('shopify_setup_stage', { store_id: store.id, stage: setupStage, outcome: 'completed', count: abandoned });
+
+    // Best-effort automatic Web Pixel activation during Fast Pass / sync when
+    // write_pixels is granted so storefront + checkout telemetry starts immediately.
+    try {
+      const { connectPixel, pixelStatus } = require('./pixelConnectionService');
+      const currentPixel = await pixelStatus(prisma, store).catch(() => null);
+      if (currentPixel && currentPixel.can_connect && !['active', 'awaiting_events'].includes(currentPixel.state)) {
+        await connectPixel(prisma, store).catch(() => null);
+      }
+    } catch {
+      // Non-fatal: Web Pixel remains toggleable on Integrations & Overview.
+    }
+
     // Products, orders and abandoned checkouts are required by the current
     // onboarding contract. An explicit product permission limitation remains
     // partial; any other product failure prevents a completion claim.
@@ -893,6 +1028,79 @@ async function syncShopifyStore(store, { reconcileWebhooks = true } = {}) {
         reason: findingsError?.code || findingsError?.name || 'evaluation_deferred',
       });
     }
+
+    const fastPassDurationMs = Math.max(0, Date.now() - syncStartedAt.getTime());
+    if (store.organization_id) {
+      try {
+        const { buildFirstLeakReceipt } = require('./firstLeakReceiptService');
+        const receipt = await buildFirstLeakReceipt(prisma, store.organization_id, store, {
+          phase: twoPhase ? 'fast_pass_ready' : 'complete',
+          fastPassDurationMs,
+          backfillPendingDomains: twoPhase ? ['customers', 'historical_orders', 'extended_resources', 'rfm'] : [],
+          persist: true,
+        });
+        if (receipt?.top_leaks?.length) {
+          const { emitFlowTrigger } = require('./shopifyFlowService');
+          const topLeak = receipt.top_leaks[0];
+          if (['critical', 'high'].includes(topLeak.severity)) {
+            await emitFlowTrigger(store, 'revenue_leak_detected', {
+              finding_id: topLeak.id,
+              leak_type: topLeak.type,
+              severity: topLeak.severity,
+              title: topLeak.title,
+              exposed_amount: topLeak.impact_amount || 0,
+              currency: topLeak.currency || receipt.currency || 'USD',
+              action_url: `https://getrevluma.com${topLeak.action_url || '/dashboard/overview'}`,
+            }, { db: prisma }).catch(() => null);
+          }
+        }
+      } catch (receiptError) {
+        logger.warn('shopify_first_leak_receipt_deferred', {
+          store_id: store.id,
+          reason: receiptError?.code || receiptError?.name || 'receipt_error',
+        });
+      }
+    }
+
+    if (twoPhase) {
+      setImmediate(() => {
+        runBackgroundDeepBackfill(store, {
+          cutoffIso: sixtyDaysCutoffIso,
+          fastPassDurationMs,
+          skipCustomers: true,
+        }).catch((err) => {
+          logger.warn('shopify_background_deep_backfill_failed', {
+            store_id: store.id,
+            error_type: err?.code || err?.name || 'backfill_error',
+          });
+        });
+      });
+      logger.info('shopify_fast_pass_completed', {
+        store_id: store.id,
+        orders,
+        abandoned,
+        fast_pass_duration_ms: fastPassDurationMs,
+        deep_backfill_scheduled: true,
+      });
+      return {
+        success: true,
+        phase: 'fast_pass_ready',
+        fastPassDurationMs,
+        deepBackfillScheduled: true,
+        jobId: syncJobId,
+        status: partialSync ? 'partial' : 'completed',
+        customers: 0,
+        orders,
+        abandoned,
+        rfm: false,
+        customerSyncLimited,
+        authorizedResources,
+        webhookSetupComplete: !webhookSetupError,
+        webhookSetupErrorCode: webhookSetupError?.code || null,
+        products: productsError ? { status: productsError.degraded === 'permission_denied' ? 'degraded' : 'failed', error_type: productsError.code || productsError.name || 'product_sync_error' } : { status: 'ok' },
+      };
+    }
+
     const rfm = await rfmSync({ storeId: store.id, correlationId: `shopify-sync-${store.id}-${Date.now()}` });
     if (!rfm.success) logger.warn('shopify_rfm_sync_deferred', { store_id: store.id, code: rfm.error?.code });
 
@@ -1050,6 +1258,7 @@ module.exports = {
   syncOrders,
   syncProducts,
   syncShopifyStore,
+  runBackgroundDeepBackfill,
   syncLeaseKey,
   releaseActiveSyncLeases,
   SYNC_LEASE_TTL_SECONDS,

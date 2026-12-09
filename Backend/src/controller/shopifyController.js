@@ -321,8 +321,15 @@ exports.launchShopify = async (req, res, next) => {
           // Best-effort cookie bootstrap; dashboard will fall back to login if needed.
         }
       }
-      const targetUrl = new URL('/dashboard', origin);
+      const isEmbeddedLaunch = req.query?.embedded === '1' || (typeof req.query?.host === 'string' && req.query.host.trim().length > 0);
+      const targetUrl = new URL(isEmbeddedLaunch ? '/embedded/overview' : '/dashboard', origin);
       targetUrl.searchParams.set('shop', normalizedShop);
+      if (isEmbeddedLaunch) {
+        targetUrl.searchParams.set('embedded', '1');
+        if (typeof req.query?.host === 'string' && req.query.host.trim()) {
+          targetUrl.searchParams.set('host', req.query.host.trim());
+        }
+      }
       return res.redirect(targetUrl.toString());
     }
 
@@ -577,7 +584,7 @@ exports.sessionExchange = async (req, res, next) => {
           }
           const { reconcileShopifyWebhooks } = require('../services/shopifyWebhookService');
           await reconcileShopifyWebhooks(store).catch(() => null);
-          await syncShopifyStore(store, { reconcileWebhooks: false });
+          await syncShopifyStore(store, { reconcileWebhooks: false, twoPhase: !store.last_synced_at });
         } catch (bgError) {
           logger.warn('shopify_session_exchange_background_sync_failed', {
             store_id: store.id,
@@ -1203,7 +1210,7 @@ exports.shopifyCallback = async (req, res, next) => {
     logStage('started', { store_id: store.id });
     // The response reports authorization/recovery progress, never initial-sync
     // completion. The sync owns its distributed lock and durable lifecycle.
-    syncShopifyStore(store, { reconcileWebhooks: false }).catch((error) => {
+    syncShopifyStore(store, { reconcileWebhooks: false, twoPhase: !store.last_synced_at }).catch((error) => {
       logger.error('shopify_sync_failed', {
         store_id: store?.id,
         error_type: error?.code || error?.name || 'sync_error',

@@ -7,6 +7,7 @@ import { PriorityQueueCard } from "@/components/command-center/PriorityQueueCard
 import { KpiStrip, type PulseMetric } from "@/components/command-center/KpiStrip";
 import { PulsePanel, resolvePulseRows } from "@/components/command-center/PulsePanel";
 import { VerifiedValueLedgerCard } from "@/components/command-center/VerifiedValueLedgerCard";
+import { FirstLeakReceiptCard } from "@/components/command-center/FirstLeakReceiptCard";
 import { resolveStoreHealth } from "@/lib/storeHealth";
 import { resolveOrdersKpi } from "@/components/command-center/ordersKpi";
 import { pulse } from "@/components/command-center/tokens";
@@ -251,6 +252,9 @@ export default function Overview() {
             ledger={data.verified_value_ledger}
             onMutated={() => void refetch(true)}
           />
+
+          {/* ── Band 2c: First Leak Receipt (Two-Phase Fast Pass Onboarding) ── */}
+          <FirstLeakReceiptCard receipt={data.first_leak_receipt} />
 
           {/* ── Bands 3–4: list and detail ──────────────────────────────────
               The queue is the work surface, so it takes the wide column and is

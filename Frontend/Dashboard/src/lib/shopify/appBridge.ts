@@ -74,8 +74,10 @@ export function readShopifyContext(search?: string): ShopifyEmbeddedContext {
   const shop = queryShop || storedShop;
   const host = queryHost || storedHost;
   const hasAppBridge = Boolean(getShopifyGlobal()?.idToken);
+  const embeddedPath = typeof window !== "undefined" && window.location.pathname.startsWith("/embedded");
   const embedded = Boolean(
     queryEmbedded ||
+      embeddedPath ||
       (queryShop && (queryHost || idToken)) ||
       (hasAppBridge && isInIframe()) ||
       (storedEmbedded && isInIframe()),
@@ -86,6 +88,13 @@ export function readShopifyContext(search?: string): ShopifyEmbeddedContext {
 
 export function persistShopifyContext(ctx: Pick<ShopifyEmbeddedContext, "embedded" | "shop" | "host">): void {
   if (typeof window === "undefined") return;
+  const apiKey = (import.meta.env.VITE_SHOPIFY_API_KEY as string | undefined)?.trim();
+  if (apiKey) {
+    const meta = document.querySelector('meta[name="shopify-api-key"]');
+    if (meta && !meta.getAttribute("content")) {
+      meta.setAttribute("content", apiKey);
+    }
+  }
   try {
     if (ctx.embedded) sessionStorage.setItem(SESSION_KEYS.embedded, "1");
     if (ctx.shop) sessionStorage.setItem(SESSION_KEYS.shop, ctx.shop);

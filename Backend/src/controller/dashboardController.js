@@ -742,3 +742,113 @@ exports.updateWatchdogCogs = async (req, res, next) => {
     next(error);
   }
 };
+
+exports.getFirstLeakReceipt = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { getOrganizationFirstLeakReceipt } = require('../services/firstLeakReceiptService');
+    const data = await getOrganizationFirstLeakReceipt(orgId, { db: prisma, rebuildIfMissing: true });
+    return res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+exports.getNetProfit = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { getOrganizationNetProfit } = require('../services/netProfitService');
+    const data = await getOrganizationNetProfit(orgId, { periodDays: req.query?.period_days }, { db: prisma });
+    return res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+exports.updateNetProfitCosts = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { updateOrganizationNetProfitCosts } = require('../services/netProfitService');
+    const data = await updateOrganizationNetProfitCosts(orgId, req.body, { db: prisma });
+    if (data?.store?.id) {
+      await prisma.audit_logs.create({
+        data: {
+          organization_id: orgId,
+          user_id: req.user.id,
+          entity_type: 'net_profit_costs',
+          entity_id: data.store.id,
+          action: 'net_profit_costs_updated',
+          context: {
+            shipping_per_order: data.costs_config?.shipping_per_order ?? null,
+            payment_fee_pct: data.costs_config?.payment_fee_pct ?? null,
+            ad_spend_configured: data.summary?.ad_spend_configured ?? false,
+          },
+        },
+      }).catch(() => {});
+    }
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    if (error?.status) {
+      return res.status(error.status).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
+};
+
+exports.getShopifyFlow = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { getOrganizationFlowStatus } = require('../services/shopifyFlowService');
+    const data = await getOrganizationFlowStatus(orgId, { db: prisma });
+    return res.status(200).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+exports.updateShopifyFlow = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { updateOrganizationFlowConfig } = require('../services/shopifyFlowService');
+    const data = await updateOrganizationFlowConfig(orgId, req.body, { db: prisma });
+    if (data?.store?.id) {
+      await prisma.audit_logs.create({
+        data: {
+          organization_id: orgId,
+          user_id: req.user.id,
+          entity_type: 'shopify_flow',
+          entity_id: data.store.id,
+          action: 'shopify_flow_updated',
+          context: { enabled: data.config?.enabled, high_value_cart_threshold: data.config?.high_value_cart_threshold },
+        },
+      }).catch(() => {});
+    }
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    if (error?.status) {
+      return res.status(error.status).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
+};
+
+exports.sendTestShopifyFlow = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const orgId = req.orgMembership?.organizationId || (await getUserOrganization(req.user.id, req.user.tenantId))?.id;
+    if (!orgId) return res.status(400).json({ success: false, error: 'No organization found for account.' });
+    const { sendTestFlowTrigger } = require('../services/shopifyFlowService');
+    const triggerKey = String(req.body?.trigger_key || 'revenue_leak_detected');
+    const result = await sendTestFlowTrigger(orgId, triggerKey, { db: prisma });
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    if (error?.status) {
+      return res.status(error.status).json({ success: false, error: error.message, error_code: error.code });
+    }
+    next(error);
+  }
+};

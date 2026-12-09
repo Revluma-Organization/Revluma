@@ -49,7 +49,7 @@ function App() {
   }, [automationPreviewPath]);
 
   useEffect(() => {
-    if (automationPreviewPath || !location.pathname.startsWith('/dashboard/')) return;
+    if (automationPreviewPath || (!location.pathname.startsWith('/dashboard/') && !location.pathname.startsWith('/embedded/'))) return;
     trackPageView(location.pathname);
   }, [location.pathname, automationPreviewPath]);
 
@@ -197,6 +197,14 @@ function App() {
             <Route path="/dashboard/secure-account" element={<SecureAccount />} />
             <Route
               path="/dashboard/*"
+              element={
+                <ProtectedRoute>
+                  <DashboardRoutes />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/embedded/*"
               element={
                 <ProtectedRoute>
                   <DashboardRoutes />

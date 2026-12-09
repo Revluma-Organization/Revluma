@@ -53,6 +53,19 @@
   </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="shopify-api-key" content="" />
+  <script>
+(function () {
+  var path = window.location.pathname || "";
+  var search = window.location.search || "";
+  var isEmbedded = path.indexOf("/embedded") === 0 || search.indexOf("embedded=1") !== -1 || search.indexOf("host=") !== -1;
+  if (!isEmbedded) return;
+  var s = document.createElement("script");
+  s.src = "https://cdn.shopify.com/shopifycloud/app-bridge.js";
+  s.async = false;
+  document.head.appendChild(s);
+})();
+  </script>
   <!-- TODO: Set the document title to the name of your application -->
   <title>Dashboard - Revluma </title>
   <link rel="icon" href="/assets/images/Revluma-icon.png" />

@@ -12,8 +12,25 @@ function getDefaultDb() {
 }
 
 const COGS_SETTINGS_GROUP = 'margin_cogs_ledger';
+const SHOPIFY_UNIT_COSTS_GROUP = 'shopify_unit_costs';
 const SHIELD_STATE_SETTINGS_GROUP = 'discount_shield_state';
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function mergeEffectiveCogsConfig(manualConfig, shopifyUnitCosts) {
+  const manual = manualConfig && typeof manualConfig === 'object' ? manualConfig : {};
+  const shopify = shopifyUnitCosts && typeof shopifyUnitCosts === 'object' ? shopifyUnitCosts : {};
+  const shopifyBySku = shopify.by_sku && typeof shopify.by_sku === 'object' ? shopify.by_sku : {};
+  const manualSkus = manual.sku_costs && typeof manual.sku_costs === 'object' ? manual.sku_costs : {};
+  return {
+    default_cogs_pct: manual.default_cogs_pct ?? null,
+    sku_costs: { ...shopifyBySku, ...manualSkus },
+    manual_sku_costs: manualSkus,
+    shopify_unit_cost_skus: Object.keys(shopifyBySku).length,
+    shopify_unit_cost_items: Number(shopify.item_count || Object.keys(shopify.by_inventory_item_id || {}).length || 0),
+    shopify_unit_costs_synced_at: shopify.synced_at || null,
+    updated_at: manual.updated_at || shopify.synced_at || null,
+  };
+}
 
 function sanitizeCogsInput(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -192,7 +209,7 @@ async function getOrganizationDiscountShield(organizationId, options = {}, deps 
       ? db.store_settings.findMany({
           where: {
             store_id: store.id,
-            settings_group: { in: [COGS_SETTINGS_GROUP, SHIELD_STATE_SETTINGS_GROUP] },
+            settings_group: { in: [COGS_SETTINGS_GROUP, SHOPIFY_UNIT_COSTS_GROUP, SHIELD_STATE_SETTINGS_GROUP] },
           },
           select: { settings_group: true, settings: true },
         }).catch(() => [])
@@ -206,7 +223,9 @@ async function getOrganizationDiscountShield(organizationId, options = {}, deps 
   ]);
 
   const settingsMap = new Map((settingsRows || []).map((r) => [r.settings_group, r.settings]));
-  const cogsConfig = settingsMap.get(COGS_SETTINGS_GROUP) || { default_cogs_pct: null, sku_costs: {} };
+  const rawManualCogs = settingsMap.get(COGS_SETTINGS_GROUP) || { default_cogs_pct: null, sku_costs: {} };
+  const rawShopifyUnitCosts = settingsMap.get(SHOPIFY_UNIT_COSTS_GROUP) || null;
+  const cogsConfig = mergeEffectiveCogsConfig(rawManualCogs, rawShopifyUnitCosts);
   const cachedShieldState = settingsMap.get(SHIELD_STATE_SETTINGS_GROUP) || {};
 
   let liveNodes = Array.isArray(cachedShieldState?.live_nodes) ? cachedShieldState.live_nodes : null;
@@ -265,6 +284,10 @@ async function getOrganizationDiscountShield(organizationId, options = {}, deps 
     cogs_config: {
       default_cogs_pct: cogsConfig?.default_cogs_pct ?? null,
       sku_costs: cogsConfig?.sku_costs || {},
+      manual_sku_costs: cogsConfig?.manual_sku_costs || {},
+      shopify_unit_cost_skus: cogsConfig?.shopify_unit_cost_skus || 0,
+      shopify_unit_cost_items: cogsConfig?.shopify_unit_cost_items || 0,
+      shopify_unit_costs_synced_at: cogsConfig?.shopify_unit_costs_synced_at || null,
       updated_at: cogsConfig?.updated_at || null,
     },
     ...analysis,
@@ -288,7 +311,9 @@ async function updateOrganizationCogsConfig(organizationId, body, deps = {}) {
 
 module.exports = {
   COGS_SETTINGS_GROUP,
+  SHOPIFY_UNIT_COSTS_GROUP,
   SHIELD_STATE_SETTINGS_GROUP,
+  mergeEffectiveCogsConfig,
   sanitizeCogsInput,
   getOrganizationDiscountShield,
   updateOrganizationCogsConfig,

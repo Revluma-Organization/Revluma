@@ -992,6 +992,10 @@ async function processCommerceWebhook({ provider, store, topic, payload, occurre
       eventId: eventReference || null,
     });
   }
+  if (provider === 'shopify' && normalizedTopic === 'flow/action') {
+    const { handleInboundFlowAction } = require('./shopifyFlowService');
+    return handleInboundFlowAction(payload, { store, db: prisma });
+  }
   if (normalizedTopic === 'themes/publish' || normalizedTopic === 'theme.publish') {
     const { handleThemePublishedWebhook } = require('./watchdogRealtimeService');
     return handleThemePublishedWebhook({
@@ -1024,6 +1028,27 @@ async function processCommerceWebhook({ provider, store, topic, payload, occurre
   }
   if (normalizedTopic.includes('checkouts/') || normalizedTopic.includes('cart.')) {
     const cart = await upsertAbandonedCart(store, payload);
+    if (cart && cart.status === 'abandoned') {
+      setImmediate(() => {
+        try {
+          const { emitFlowTrigger, getOrganizationFlowStatus } = require('./shopifyFlowService');
+          getOrganizationFlowStatus(store.organization_id, { db: prisma, store }).then((flowStatus) => {
+            const threshold = Number(flowStatus?.config?.high_value_cart_threshold ?? 150);
+            const val = Number(cart.total || 0);
+            if (flowStatus?.config?.enabled && flowStatus?.config?.triggers?.high_value_cart_unrecovered !== false && val >= threshold) {
+              return emitFlowTrigger(store, 'high_value_cart_unrecovered', {
+                cart_id: cart.id,
+                checkout_value: val,
+                currency: cart.currency || 'USD',
+                recovery_url: cart.checkout_url || '',
+                has_marketing_consent: Boolean(cart.consent_email || cart.consent_sms),
+              }, { db: prisma });
+            }
+            return null;
+          }).catch(() => null);
+        } catch { /* non-fatal */ }
+      });
+    }
     return { action: 'cart_upserted', cartId: cart?.id || null };
   }
   if (normalizedTopic.includes('orders/cancelled') || normalizedTopic.includes('orders/delete') ||
