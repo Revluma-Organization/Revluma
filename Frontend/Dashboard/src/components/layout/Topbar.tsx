@@ -13,7 +13,7 @@ export interface Crumb { label: string; to?: string }
 export function Topbar({ section = 'Overview', crumbs, lightWorkspace = false }: { section?: string; crumbs?: Crumb[]; lightWorkspace?: boolean }) {
   // Default trail is Dashboard / <section>; Settings passes Settings / <page>.
   const trail: Crumb[] = crumbs ?? [{ label: 'Dashboard', to: '/dashboard/overview' }, { label: section }];
-  const { mobileSidebarOpen, setMobileSidebarOpen, setCmdOpen, setNotifOpen, notifOpen, startTour } = useUI();
+  const { mobileSidebarOpen, setMobileSidebarOpen, setCmdOpen, setNotifOpen, notifOpen, startTour, setHelpOpen } = useUI();
   const [unreadCount, setUnreadCount] = useState<number | null>(null);
 
   useEffect(() => {
@@ -119,8 +119,10 @@ export function Topbar({ section = 'Overview', crumbs, lightWorkspace = false }:
 
         {/* Help */}
         <button
+          onClick={() => setHelpOpen(true)}
           className="hidden h-[34px] w-[34px] items-center justify-center rounded-md border border-border bg-glass/[0.035] text-t1 transition-colors hover:border-border-md sm:flex"
           aria-label="Help"
+          title="Help & support"
         >
           <HelpCircle className="h-3.5 w-3.5" />
         </button>

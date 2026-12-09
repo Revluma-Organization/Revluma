@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useThemeStore } from "@/store/themeStore";
 import { Topbar } from "./Topbar";
+import { useUI } from "@/store/ui";
 
 vi.mock("../WorkspaceSelection", () => ({ WorkspaceSelection: () => null }));
 
@@ -36,5 +37,14 @@ describe("Topbar theme", () => {
     const trail = document.querySelector('nav[aria-label="Breadcrumb"]')!;
     expect(trail.querySelector('a[href="/dashboard/settings"]')).toHaveTextContent("Settings");
     expect(trail.querySelector('[aria-current="page"]')).toHaveTextContent("Profile");
+  });
+
+  it("wires the help button to the help drawer instead of a dead control", () => {
+    useUI.setState({ helpOpen: false });
+    vi.spyOn(api, "get").mockResolvedValue({ ok: true, status: 200, data: { data: { count: 0 } } } as never);
+    render(<MemoryRouter><Topbar section="Overview" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    expect(useUI.getState().helpOpen).toBe(true);
+    useUI.setState({ helpOpen: false });
   });
 });

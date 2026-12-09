@@ -61,9 +61,19 @@ describe("Landing-language sidebar and responsive navigation", () => {
   });
   it("preserves all MVP navigation destinations", () => {
     renderSidebar();
-    expect(screen.getByRole("link", { name: "Command Center" })).toHaveAttribute("href", "/dashboard/overview");
-    expect(screen.getByRole("link", { name: /Rev Intell/ })).toHaveAttribute("href", "/dashboard/rev-intell");
-    expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("href", "/dashboard/integrations");
+    for (const [name, href] of [
+      ["Command Center", "/dashboard/overview"],
+      ["Today's Brief", "/dashboard/brief"],
+      ["Store Performance", "/dashboard/performance"],
+      ["True Net Profit", "/dashboard/net-profit"],
+      ["Rev Intell", "/dashboard/rev-intell"],
+      ["Watchdog & Fixes", "/dashboard/watchdog"],
+      ["Cart Recovery", "/dashboard/cart-recovery"],
+      ["Customers", "/dashboard/customers"],
+      ["Integrations", "/dashboard/integrations"],
+    ] as const) {
+      expect(screen.getByRole("link", { name: new RegExp(name) })).toHaveAttribute("href", href);
+    }
   });
   it("does not offer Signals as a destination", () => {
     renderSidebar();
@@ -166,6 +176,27 @@ describe("Landing-language sidebar and responsive navigation", () => {
     expect(screen.getByRole("menuitem", { name: "Billing & plans" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /team/i })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Log out" })).toBeInTheDocument();
+  });
+  it("opens the real help drawer from the account menu", () => {
+    useUI.setState({ helpOpen: false });
+    renderSidebar();
+    fireEvent.click(screen.getByRole("button", { name: "Open account menu" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Help & support" }));
+    // The drawer is mounted by DashboardLayout; the sidebar's job is to ask for
+    // it and close the menu, never to leave the click doing nothing.
+    expect(useUI.getState().helpOpen).toBe(true);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    useUI.setState({ helpOpen: false });
+  });
+  it("only lists destinations that render a real page", () => {
+    renderSidebar();
+    // Campaigns, Analytics and Beta Features were placeholder cards behind an
+    // alert(); Payout Reports needs Shopify Payments scopes the OAuth request
+    // strips. None of them may appear as a promise in the rail.
+    for (const name of ["Campaigns", "Analytics", "Beta Features", "Payout Reports"]) {
+      expect(screen.queryByRole("link", { name: new RegExp(name) })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("link", { name: "Customers" })).toHaveAttribute("href", "/dashboard/customers");
   });
   it("theme control describes the action instead of an unlabelled icon", () => {
     renderSidebar();

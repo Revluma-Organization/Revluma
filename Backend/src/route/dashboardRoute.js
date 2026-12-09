@@ -14,6 +14,7 @@ router.get('/chart', authenticateToken, dashboardController.getChart);
 router.get('/activity', authenticateToken, dashboardController.getActivity);
 
 router.get('/cart-recovery', authenticateToken, dashboardController.getCartRecovery);
+router.get('/customers', authenticateToken, dashboardController.getCustomers);
 router.post('/cart-recovery/:id/action', authenticateToken, dashboardController.triggerCartRecoveryAction);
 router.get('/watchdog', authenticateToken, dashboardController.getWatchdog);
 router.post('/watchdog/probe-atc', authenticateToken, attachOrgMembership, dashboardController.probeWatchdogAtc);

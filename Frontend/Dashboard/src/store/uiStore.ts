@@ -13,6 +13,8 @@ interface UIState {
   tourOpen: boolean;
   tourStep: number;
   tourDismissed: boolean;
+  /** The Help drawer: product tour, key docs and a real way to reach support. */
+  helpOpen: boolean;
   dateRange: DateRange;
   activeModal: string | null;
 }
@@ -29,6 +31,7 @@ interface UIActions {
   startTour: () => void;
   endTour: () => void;
   setTourStep: (n: number) => void;
+  setHelpOpen: (v: boolean) => void;
   setDateRange: (v: DateRange) => void;
   setActiveModal: (v: string | null) => void;
 }
@@ -47,6 +50,7 @@ export const useUIStore = create<UIStore>()(
       tourOpen: false,
       tourStep: 0,
       tourDismissed: false,
+      helpOpen: false,
       dateRange: 'Last 30 days',
       activeModal: null,
 
@@ -60,6 +64,7 @@ export const useUIStore = create<UIStore>()(
       startTour: () => set({ tourOpen: true, tourStep: 0 }),
       endTour: () => set({ tourOpen: false, tourDismissed: true }),
       setTourStep: (n) => set({ tourStep: n }),
+      setHelpOpen: (v) => set({ helpOpen: v }),
       setDateRange: (v) => set({ dateRange: v }),
       setActiveModal: (v) => set({ activeModal: v })
     }),

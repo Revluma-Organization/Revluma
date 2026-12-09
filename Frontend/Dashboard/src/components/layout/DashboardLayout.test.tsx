@@ -34,3 +34,11 @@ describe('DashboardLayout pricing modal', () => {
     expect(source.default).not.toMatch(/OnboardingPaywallModal|Unlock full revenue potential/);
   });
 });
+
+describe("DashboardLayout help wiring", () => {
+  it("mounts the help drawer alongside the tour and notification panel", async () => {
+    const source = await import("./DashboardLayout.tsx?raw");
+    expect(source.default).toContain("<HelpPanel />");
+    expect(source.default).toContain("<ProductTour />");
+  });
+});

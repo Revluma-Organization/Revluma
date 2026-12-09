@@ -1,6 +1,6 @@
 import {
-  LayoutGrid, Sparkles, ShoppingCart, Mail, Users,
-  BarChart3, Plug, Layers, FileText, TrendingUp, Receipt, Radio, type LucideIcon,
+  LayoutGrid, Sparkles, ShoppingCart, Users,
+  BarChart3, Plug, FileText, TrendingUp, Radio, type LucideIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -57,41 +57,24 @@ export const NAV: NavItem[] = [
     keywords: ["watchdog", "telemetry", "pixel", "fixes", "rollback", "ledger"],
   },
   {
-    group: "Operations", label: "Campaigns", to: "/dashboard/campaigns", icon: Mail,
-    
-    description: "Email and SMS marketing campaigns",
-    keywords: ["mail", "email", "sms", "marketing", "automations", "workflows"],
-  },
-  {
     group: "Intelligence", label: "Customers", to: "/dashboard/customers", icon: Users,
     description: "Customer profiles and segments",
     keywords: ["users", "clients", "segments", "rfm", "contacts"],
   },
   {
-    group: "Intelligence", label: "Analytics", to: "/dashboard/analytics", icon: BarChart3,
-    description: "Deep dive into store performance",
-    keywords: ["reports", "revenue", "stats", "metrics", "charts"],
-  },
-  {
-    group: "Workspace", label: "Payout Reports", to: "/dashboard/payout-reports", icon: Receipt,
-    badge: { text: "New", tone: "new" },
-    description: "Monthly Shopify Payments payout reports for your accountant",
-    keywords: ["payouts", "accountant", "bookkeeping", "pdf", "word", "excel", "docx", "xlsx", "bank", "shopify payments", "reconciliation", "statement"],
-  },
-  {
     group: "Workspace", label: "Integrations", to: "/dashboard/integrations", icon: Plug,
-    description: "Connect Shopify, WooCommerce, and more",
-    keywords: ["shopify", "woocommerce", "connect", "store", "apps", "plugins"],
-  },
-  {
-    group: "Workspace", label: "Beta Features", to: "/dashboard/beta", icon: Layers,
-    badge: { text: "Beta", tone: "beta" },
-    description: "Early access to new Revluma features",
-    keywords: ["experimental", "labs", "preview"],
+    description: "Connect Shopify and manage the store connection",
+    keywords: ["shopify", "connect", "store", "apps", "plugins", "sync", "pixel"],
   },
 ];
 
-// MVP visibility only. Legacy pages and routes remain preserved.
+// MVP visibility only. Every entry below has a mounted, working page.
+//
+// Payout Reports is intentionally absent: Backend/src/utils/shopify.js strips
+// read_shopify_payments_* in UNUSED_REMOVED_SCOPES, so a new merchant could
+// never grant the access the report needs. The page and its API stay mounted
+// for stores that already granted the scope, but the rail does not promise a
+// feature the OAuth request cannot deliver until those scopes are approved.
 const MVP_ROUTES = new Set([
   "/dashboard/overview",
   "/dashboard/brief",
@@ -100,7 +83,7 @@ const MVP_ROUTES = new Set([
   "/dashboard/rev-intell",
   "/dashboard/watchdog",
   "/dashboard/cart-recovery",
-  "/dashboard/payout-reports",
+  "/dashboard/customers",
   "/dashboard/integrations",
 ]);
 
@@ -112,8 +95,8 @@ const MVP_DESCRIPTIONS: Record<string, string> = {
   "/dashboard/rev-intell": "Investigate available store evidence with Rev",
   "/dashboard/watchdog": "Real-time storefront watchdog and verified 1-click fix receipts",
   "/dashboard/cart-recovery": "Live abandoned checkouts, recovery triggers, and checkout links",
-  "/dashboard/payout-reports": "Monthly payout reports in PDF, Word and Excel",
-  "/dashboard/integrations": "Manage Shopify connection and synchronization",
+  "/dashboard/customers": "Synced customers, lifetime value and RFM segments",
+  "/dashboard/integrations": "Manage the Shopify connection and synchronization",
 };
 
 export const MVP_NAV: NavItem[] = NAV

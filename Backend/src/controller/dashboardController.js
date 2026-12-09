@@ -852,3 +852,65 @@ exports.sendTestShopifyFlow = async (req, res, next) => {
     next(error);
   }
 };
+
+/**
+ * GET /api/v1/dashboard/customers
+ *
+ * The Customers screen used to run a 1500 ms timer and then render a hardcoded
+ * zero. This is the real read: the organization's synced customers (Shopify
+ * webhook + sync pipeline), newest-value first, with the counts the stat tiles
+ * show. Amounts are strings in the store's own currency so the client never
+ * re-rounds money.
+ */
+exports.getCustomers = async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 200);
+    const org = await getUserOrganization(req.user.id, req.user.tenantId);
+    const storeIds = org ? await getOrgStoreIds(org.id) : [];
+    if (!storeIds.length) {
+      return res.status(200).json({ success: true, data: {
+        store_id: null, currency: null,
+        stats: { total_customers: 0, active_subscribers: 0 },
+        customers: [],
+      } });
+    }
+
+    const [customers, total, subscribed] = await Promise.all([
+      prisma.customers.findMany({
+        where: { store_id: { in: storeIds } },
+        orderBy: [
+          { ltv: 'desc' },
+          { orders_count: 'desc' },
+          { created_at: 'desc' },
+        ],
+        take: limit,
+        select: {
+          id: true, store_id: true, email: true, full_name: true,
+          orders_count: true, ltv: true, ltv_currency: true,
+          rfm_segment: true, consent_email: true,
+        },
+      }),
+      prisma.customers.count({ where: { store_id: { in: storeIds } } }),
+      prisma.customers.count({ where: { store_id: { in: storeIds }, consent_email: true } }),
+    ]);
+
+    const currency = await getStoreCurrency(storeIds);
+    return res.status(200).json({ success: true, data: {
+      store_id: customers[0]?.store_id || storeIds[0],
+      currency,
+      stats: { total_customers: total, active_subscribers: subscribed },
+      customers: customers.map((customer) => ({
+        id: customer.id,
+        full_name: customer.full_name || customer.email || 'Customer',
+        email: customer.email,
+        orders_count: Number(customer.orders_count) || 0,
+        // ltv is stored per customer; a mixed-currency workspace gets no sign
+        // rather than an amount in a currency the customer never paid in.
+        ltv: money(customer.ltv, customer.ltv_currency || currency),
+        rfm_segment: customer.rfm_segment || null,
+        consent_email: customer.consent_email === true,
+      })),
+    } });
+  } catch (error) { next(error); }
+};
