@@ -8,6 +8,7 @@
 // Any cursor, shape, API, or database failure prevents stale-record deletion
 // and produces a failed/degraded ledger state rather than a partial success.
 
+const { randomUUID } = require('crypto');
 const { prisma } = require('../configs/database');
 const logger = require('../utils/logger');
 const {
@@ -43,6 +44,7 @@ const INVENTORY_ITEMS_QUERY = `query RevlumaInventoryItems($first: Int!, $after:
     nodes {
       id sku tracked requiresShipping
       measurement { weight { value unit } }
+      unitCost { amount currencyCode }
       createdAt updatedAt
       inventoryLevels(first: 100) {
         nodes {
@@ -56,6 +58,27 @@ const INVENTORY_ITEMS_QUERY = `query RevlumaInventoryItems($first: Int!, $after:
     pageInfo { hasNextPage endCursor }
   }
 }`;
+
+const INVENTORY_ITEMS_QUERY_NO_COST = `query RevlumaInventoryItems($first: Int!, $after: String) {
+  inventoryItems(first: $first, after: $after) {
+    nodes {
+      id sku tracked requiresShipping
+      measurement { weight { value unit } }
+      createdAt updatedAt
+      inventoryLevels(first: 100) {
+        nodes {
+          location { id }
+          quantities(names: ["available", "on_hand", "committed", "incoming", "reserved", "damaged", "safety_stock", "quality_control"]) { name quantity }
+          updatedAt
+        }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+const UNIT_COST_SETTINGS_GROUP = 'shopify_unit_costs';
 
 const INVENTORY_LEVELS_PAGE_QUERY = `query RevlumaInventoryItemLevels($id: ID!, $first: Int!, $after: String) {
   node(id: $id) {
@@ -231,11 +254,91 @@ async function syncLocations(store, db = prisma) {
   return { count: rows.length, deleted, pagesCompleted: fetched.pagesCompleted };
 }
 
+function extractUnitCostRecord(node, ext) {
+  const rawAmount = node?.unitCost?.amount;
+  if (rawAmount === null || rawAmount === undefined || rawAmount === '') return null;
+  const amount = Number(rawAmount);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  const currency = node?.unitCost?.currencyCode ? String(node.unitCost.currencyCode).toUpperCase() : null;
+  return {
+    inventory_item_external_id: ext,
+    sku: node?.sku ? String(node.sku).trim() : null,
+    amount: Math.round(amount * 100) / 100,
+    currency,
+  };
+}
+
+async function persistShopifyUnitCosts(db, storeId, records) {
+  if (!records.length || !db?.store_settings?.findFirst) return { persisted: 0 };
+  const bySku = {};
+  const byInventoryItemId = {};
+  let detectedCurrency = null;
+  for (const r of records) {
+    if (!detectedCurrency && r.currency) detectedCurrency = r.currency;
+    byInventoryItemId[r.inventory_item_external_id] = {
+      amount: r.amount,
+      currency: r.currency,
+      sku: r.sku,
+    };
+    if (r.sku) {
+      bySku[r.sku] = r.amount;
+    }
+  }
+  const payload = {
+    source: 'shopify_inventory_item_unit_cost',
+    currency: detectedCurrency,
+    item_count: Object.keys(byInventoryItemId).length,
+    sku_count: Object.keys(bySku).length,
+    by_sku: bySku,
+    by_inventory_item_id: byInventoryItemId,
+    synced_at: new Date().toISOString(),
+  };
+  try {
+    const existing = await db.store_settings.findFirst({
+      where: { store_id: storeId, settings_group: UNIT_COST_SETTINGS_GROUP },
+      select: { id: true },
+    });
+    const now = new Date();
+    if (existing?.id && typeof db.store_settings.update === 'function') {
+      await db.store_settings.update({
+        where: { id: existing.id },
+        data: { settings: payload, updated_at: now },
+      });
+    } else if (typeof db.store_settings.create === 'function') {
+      await db.store_settings.create({
+        data: {
+          id: randomUUID(),
+          store_id: storeId,
+          settings_group: UNIT_COST_SETTINGS_GROUP,
+          settings: payload,
+          created_at: now,
+          updated_at: now,
+        },
+      });
+    }
+    return { persisted: records.length, skuCount: Object.keys(bySku).length };
+  } catch (err) {
+    logger.warn('shopify_unit_costs_persist_failed', { store_id: storeId, error_type: err?.code || err?.name });
+    return { persisted: 0 };
+  }
+}
+
 async function syncInventory(store, db = prisma) {
   await beginAttempt(store.id, 'inventory', db);
-  const fetched = await fetchAll(store, INVENTORY_ITEMS_QUERY, 'inventoryItems');
+  let fetched;
+  try {
+    fetched = await fetchAll(store, INVENTORY_ITEMS_QUERY, 'inventoryItems');
+  } catch (err) {
+    const isUnitCostDenied = err?.code === 'SHOPIFY_GRAPHQL_ERROR'
+      && Array.isArray(err.shopifyErrors)
+      && err.shopifyErrors.some((item) => /unitCost/i.test(String(item.message || '')));
+    if (!isUnitCostDenied) throw err;
+    logger.warn('shopify_inventory_unit_cost_denied_fallback', { store_id: store.id });
+    fetched = await fetchAll(store, INVENTORY_ITEMS_QUERY_NO_COST, 'inventoryItems');
+  }
   const itemRows = [];
   const levelRows = [];
+  const unitCostRecords = [];
   let nestedPages = 0;
 
   // Finish ALL source reads before any writes. An item is not eligible for
@@ -244,6 +347,8 @@ async function syncInventory(store, db = prisma) {
     const ext = requireSourceId(node?.id, 'SHOPIFY_INVENTORY_ITEM_ID_MISSING', 'inventory_item_id_missing');
     const levels = await fetchAllInventoryLevels(store, node.id, node.inventoryLevels);
     nestedPages += levels.pagesCompleted;
+    const unitCost = extractUnitCostRecord(node, ext);
+    if (unitCost) unitCostRecords.push(unitCost);
     itemRows.push({
       store_id: store.id,
       external_id: ext,
@@ -317,6 +422,10 @@ async function syncInventory(store, db = prisma) {
     deletedItems = result.count;
   }
 
+  if (unitCostRecords.length) {
+    await persistShopifyUnitCosts(db, store.id, unitCostRecords);
+  }
+
   const insertedItems = itemRows.filter(row => !existingItems.has(row.external_id)).length;
   const insertedLevels = levelKeys.filter(key => !existingLevelKeys.has(key)).length;
   const pagesCompleted = fetched.pagesCompleted + nestedPages;
@@ -325,6 +434,7 @@ async function syncInventory(store, db = prisma) {
     inserted: insertedItems + insertedLevels,
     updated: (itemRows.length - insertedItems) + (levelRows.length - insertedLevels),
     deleted: deletedItems + deletedLevels,
+    unit_costs_synced: unitCostRecords.length,
     paginationComplete: fetched.complete,
     pagesCompleted,
   };
@@ -372,11 +482,15 @@ module.exports = {
   syncLocations,
   syncInventory,
   externalId,
+  UNIT_COST_SETTINGS_GROUP,
   _internal: {
     fetchAll,
     fetchAllInventoryLevels,
     mapLevelRow,
+    extractUnitCostRecord,
+    persistShopifyUnitCosts,
     INVENTORY_ITEMS_QUERY,
+    INVENTORY_ITEMS_QUERY_NO_COST,
     INVENTORY_LEVELS_PAGE_QUERY,
     LOCATIONS_QUERY,
   },

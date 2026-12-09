@@ -230,6 +230,62 @@ export type VerifiedValueLedger = {
   cleared_findings: number;
 };
 
+export type FirstLeakReceipt = {
+  version: string;
+  store_id: string;
+  shop_domain: string | null;
+  shop_name: string | null;
+  primary_domain_host: string | null;
+  phase: "fast_pass_ready" | "backfilling" | "complete";
+  generated_at: string;
+  fast_pass_duration_ms: number | null;
+  backfill_pending_domains: string[];
+  pixel_status: string;
+  currency: string | null;
+  mixed_currency: boolean;
+  window_60d: {
+    orders_count: number;
+    net_sales: number | null;
+    discounts_given: number | null;
+    abandoned_carts_count: number;
+    abandoned_carts_value: number | null;
+    unit_cost_skus_synced: number;
+    unit_cost_items_synced: number;
+  };
+  net_profit_headline: {
+    truth_status: string;
+    net_revenue: number;
+    cogs_coverage_pct: number;
+    contribution_margin_before_ads: number | null;
+    true_net_profit: number | null;
+    net_margin_pct: number | null;
+    losing_money_skus_count: number;
+  } | null;
+  top_leaks: Array<{
+    id: string;
+    type: string;
+    title: string;
+    severity: string;
+    summary: string | null;
+    impact_amount: number | null;
+    currency: string | null;
+    action_url: string;
+  }>;
+  open_findings_count: number;
+};
+
+export type NetProfitSummaryChip = {
+  period_days: number;
+  currency: string | null;
+  truth_status: string;
+  net_revenue?: number;
+  cogs_coverage_pct?: number;
+  contribution_margin_before_ads?: number | null;
+  true_net_profit?: number | null;
+  net_margin_pct?: number | null;
+  losing_money_skus_count?: number;
+};
+
 export type CommandCenterData = {
   contract_version: "command-center-v1"; read_only: true; retrieved_at: string;
   context: {
@@ -264,6 +320,8 @@ export type CommandCenterData = {
   };
   integration: IntegrationState | null;
   verified_value_ledger?: VerifiedValueLedger | null;
+  first_leak_receipt?: FirstLeakReceipt | null;
+  net_profit_summary?: NetProfitSummaryChip | null;
   briefing: {
     headline: string; summary: string; tone: "default" | "attention" | "neutral";
     observation: string | null; implication: string | null; evidence_quality: string;

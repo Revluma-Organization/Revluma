@@ -500,6 +500,30 @@ async function _evaluateStoreWatchdogWithDb({
         merged.delivery_receipts = dispatch.receipts;
       }
       dispatches.push({ incident_id: merged.id, type: merged.type, ...dispatch });
+
+      try {
+        const { emitFlowTrigger } = require('./shopifyFlowService');
+        const isCheckoutSpike = [
+          INCIDENT_TYPES.PAYMENT_GATEWAY_SPIKE,
+          INCIDENT_TYPES.SHIPPING_STEP_SPIKE,
+          INCIDENT_TYPES.THEME_PUBLISH_REGRESSION,
+        ].includes(merged.type);
+        const triggerKey = isCheckoutSpike ? 'checkout_error_spike' : 'revenue_leak_detected';
+        await emitFlowTrigger(store, triggerKey, {
+          incident_id: merged.id,
+          incident_type: merged.type,
+          leak_type: merged.type,
+          severity: merged.severity,
+          title: merged.title,
+          error_rate_pct: Number(merged.evidence?.recent_error_rate_pct ?? merged.evidence?.error_rate_pct ?? 0),
+          exposed_amount: Number(merged.evidence?.impact_amount ?? merged.evidence?.estimated_monthly_bleed ?? 0),
+          shop_domain: store.shop_domain,
+          action_url: `https://getrevluma.com${merged.action_url || '/dashboard/watchdog'}`,
+          detected_at: merged.detected_at,
+        }, { db }).catch(() => null);
+      } catch {
+        // Flow trigger dispatch never fails Watchdog evaluation
+      }
     }
 
     nextIncidentsMap.set(merged.dedupe_key, merged);

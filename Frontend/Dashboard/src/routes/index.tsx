@@ -7,6 +7,7 @@ import RevIntell from "../pages/RevIntell";
 import Integrations from "../pages/Integrations";
 import CartRecovery from "../pages/CartRecovery";
 import Watchdog from "../pages/Watchdog";
+import NetProfit from "../pages/NetProfit";
 import Customers from "../pages/Customers";
 import NotFound from "../pages/NotFound";
 import PlaceholderPage from "../pages/PlaceholderPage";
@@ -36,7 +37,7 @@ export function DashboardRoutes() {
     <Routes>
       <Route path="checkout" element={<Checkout />} />
       <Route element={<DashboardLayout />}>
-        <Route index element={<Navigate to="/dashboard/overview" replace />} />
+        <Route index element={<Navigate to="overview" replace />} />
         <Route path="overview"      element={<Overview />} />
         {/* Brief and performance were bands inside the Command Center; they are
             now their own screens. Their own routes rather than `?section=`
@@ -45,6 +46,7 @@ export function DashboardRoutes() {
             bookmarkable URL and its own place in the sidebar. */}
         <Route path="brief"         element={<TodaysBrief />} />
         <Route path="performance"   element={<StorePerformance />} />
+        <Route path="net-profit"    element={<NetProfit />} />
         <Route path="rev-intell"     element={<RevIntell />} />
         <Route path="rev-intell/:conversationId" element={<RevIntell />} />
         <Route path="integrations"  element={<Integrations />} />

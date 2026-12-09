@@ -1,0 +1,129 @@
+# Shopify Flow Trigger Extension for Revluma (Works with Shopify Flow)
+# Three real-time triggers allowing Grow / Advanced / Plus merchants to route
+# Revluma intelligence to Slack, Klaviyo, customer/order tags, or fulfillment holds.
+
+api_version = "2026-10"
+
+[[extensions]]
+type = "flow_trigger"
+name = "Revluma: Revenue Leak Detected"
+handle = "revluma-revenue-leak-detected"
+description = "Fires when Revluma detects a high-impact revenue or net-margin leak."
+
+[extensions.settings]
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "finding_id"
+  name = "Finding ID"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "leak_type"
+  name = "Leak Type"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "severity"
+  name = "Severity"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "title"
+  name = "Leak Title"
+
+  [[extensions.settings.fields]]
+  type = "number_decimal"
+  key = "exposed_amount"
+  name = "Exposed Amount"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "currency"
+  name = "Currency"
+
+  [[extensions.settings.fields]]
+  type = "url"
+  key = "action_url"
+  name = "Fix Action URL"
+
+[[extensions]]
+type = "flow_trigger"
+name = "Revluma: Checkout Error Spike"
+handle = "revluma-checkout-error-spike"
+description = "Fires when live pixel or Watchdog probes detect a checkout or post-theme Add-to-Cart spike."
+
+[extensions.settings]
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "incident_id"
+  name = "Incident ID"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "incident_type"
+  name = "Incident Type"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "severity"
+  name = "Severity"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "title"
+  name = "Incident Title"
+
+  [[extensions.settings.fields]]
+  type = "number_decimal"
+  key = "error_rate_pct"
+  name = "Error Rate (%)"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "shop_domain"
+  name = "Shop Domain"
+
+  [[extensions.settings.fields]]
+  type = "url"
+  key = "action_url"
+  name = "Watchdog Incident URL"
+
+[[extensions]]
+type = "flow_trigger"
+name = "Revluma: High-Value Cart Unrecovered"
+handle = "revluma-high-value-cart-unrecovered"
+description = "Fires when a high-value abandoned checkout stays unrecovered past threshold."
+
+[extensions.settings]
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "cart_id"
+  name = "Cart ID"
+
+  [[extensions.settings.fields]]
+  type = "number_decimal"
+  key = "checkout_value"
+  name = "Checkout Value"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "currency"
+  name = "Currency"
+
+  [[extensions.settings.fields]]
+  type = "single_line_text_field"
+  key = "customer_email"
+  name = "Customer Email"
+
+  [[extensions.settings.fields]]
+  type = "url"
+  key = "recovery_url"
+  name = "Checkout Recovery URL"
+
+  [[extensions.settings.fields]]
+  type = "boolean"
+  key = "has_marketing_consent"
+  name = "Marketing Consent Granted"

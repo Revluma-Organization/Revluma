@@ -1,0 +1,46 @@
+# Shopify CLI app configuration for Revluma Embedded App + App Bridge v4 +
+# Managed Install + Shopify Flow Triggers (Built for Shopify Readiness).
+#
+# Deploy via:
+#   npx shopify app deploy --config shopify.app.embedded.toml
+
+client_id = "REPLACE_WITH_APP_CLIENT_ID"
+name = "Revluma"
+application_url = "https://getrevluma.com/embedded/overview"
+embedded = true
+
+[access_scopes]
+# Active read scopes + write_pixels + reversible Move 4/5 action & Flow trigger scopes.
+scopes = "read_checkouts,read_content,read_customer_events,read_customers,read_discounts,read_draft_orders,read_inventory,read_legal_policies,read_locations,read_marketing_events,read_merchant_managed_fulfillment_orders,read_online_store_navigation,read_orders,read_products,read_reports,read_returns,read_shipping,read_themes,write_pixels,write_discounts,write_products,write_flow_triggers"
+# Shopify Managed Install + App Bridge v4 OAuth 2.0 Token Exchange (/api/v1/shopify/session-exchange).
+use_legacy_install_flow = false
+
+[auth]
+redirect_urls = [
+  "https://api.getrevluma.com/api/v1/shopify/callback",
+  "https://getrevluma.com/embedded/overview",
+]
+
+[network_access]
+allowed_sources = [
+  "https://api.getrevluma.com",
+]
+
+[webhooks]
+api_version = "2026-10"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/customers/data_request"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/redact"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/customers/redact"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["shop/redact"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/shopify/shop/redact"
+
+  [[webhooks.subscriptions]]
+  topics = ["app/uninstalled", "app_subscriptions/update", "orders/create", "orders/updated", "orders/cancelled", "checkouts/create", "checkouts/update", "products/update", "themes/publish"]
+  uri = "https://api.getrevluma.com/api/v1/webhooks/commerce/shopify"

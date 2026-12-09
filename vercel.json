@@ -140,6 +140,32 @@
       ]
     },
     {
+      "source": "/embedded",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, private"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors https://*.myshopify.com https://admin.shopify.com;"
+        }
+      ]
+    },
+    {
+      "source": "/embedded/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, no-cache, must-revalidate, private"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors https://*.myshopify.com https://admin.shopify.com;"
+        }
+      ]
+    },
+    {
       "source": "/assets/videos/(.*)\\.mp4",
       "headers": [
         {
@@ -181,6 +207,14 @@
     },
     {
       "source": "/dashboard/:path*",
+      "destination": "/dashboard/index"
+    },
+    {
+      "source": "/embedded",
+      "destination": "/dashboard/index"
+    },
+    {
+      "source": "/embedded/:path*",
       "destination": "/dashboard/index"
     }
   ]

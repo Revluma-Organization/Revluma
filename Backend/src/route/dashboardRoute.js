@@ -25,6 +25,12 @@ router.post('/watchdog/test-alert', authenticateToken, attachOrgMembership, requ
 router.get('/watchdog/discount-shield', authenticateToken, attachOrgMembership, dashboardController.getWatchdogDiscountShield);
 router.post('/watchdog/discount-shield/scan', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.scanWatchdogDiscountShield);
 router.put('/watchdog/discount-shield/cogs', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateWatchdogCogs);
+router.get('/first-leak-receipt', authenticateToken, attachOrgMembership, dashboardController.getFirstLeakReceipt);
+router.get('/net-profit', authenticateToken, attachOrgMembership, dashboardController.getNetProfit);
+router.put('/net-profit/costs', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateNetProfitCosts);
+router.get('/shopify-flow', authenticateToken, attachOrgMembership, dashboardController.getShopifyFlow);
+router.put('/shopify-flow', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.updateShopifyFlow);
+router.post('/shopify-flow/test', authenticateToken, attachOrgMembership, requireRole('owner', 'admin'), dashboardController.sendTestShopifyFlow);
 
 router.get('/operations', authenticateToken, require('../controller/operationalOverviewController').getOperationalOverview);
 

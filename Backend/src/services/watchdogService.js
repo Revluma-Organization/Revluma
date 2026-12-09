@@ -11,6 +11,7 @@ const {
 } = require('./watchdogRealtimeService');
 const { maskChannelsForResponse } = require('./watchdogAlertDelivery');
 const { getOrganizationDiscountShield } = require('./discountShieldService');
+const { getOrganizationFlowStatus } = require('./shopifyFlowService');
 
 const PIXEL_ERROR_EVENT_TYPES = new Set([
   'CHECKOUT_EXTENSION_ERROR',
@@ -403,6 +404,7 @@ async function getOrganizationWatchdog(organizationId, deps = {}) {
       last_evaluated_at: rawWatchdogState?.last_evaluated_at || null,
       channels: maskChannelsForResponse(rawChannelConfig),
     },
+    shopify_flow: await getOrganizationFlowStatus(organizationId, { db, store: primaryStore }).catch(() => null),
   };
 }
 

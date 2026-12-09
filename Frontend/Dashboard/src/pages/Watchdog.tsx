@@ -22,6 +22,7 @@ import { formatCurrency } from "@/lib/currency";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { WatchdogChannelsCard, type WatchdogChannelSummary } from "@/components/watchdog/WatchdogChannelsCard";
 import { DiscountMarginShieldCard, type DiscountShieldData } from "@/components/watchdog/DiscountMarginShieldCard";
+import { ShopifyFlowConnectorCard, type FlowStatusData } from "@/components/watchdog/ShopifyFlowConnectorCard";
 import { cn } from "@/lib/utils";
 
 interface WatchdogIncident {
@@ -128,6 +129,7 @@ interface WatchdogSummary {
     last_evaluated_at: string | null;
     channels: WatchdogChannelSummary | null;
   };
+  shopify_flow?: FlowStatusData | null;
 }
 
 const INCIDENT_TYPE_LABEL: Record<string, string> = {
@@ -573,6 +575,9 @@ export default function Watchdog() {
         shield={data?.discount_shield}
         onRefresh={load}
       />
+
+      {/* Works with Shopify Flow Trigger & Template Connector */}
+      <ShopifyFlowConnectorCard managed flowStatus={data?.shopify_flow ?? null} />
 
       {/* Split Panel: Verified Fix Ledger + Active Findings */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
