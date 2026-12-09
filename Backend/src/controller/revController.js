@@ -821,6 +821,30 @@ exports.getConversation = async (req, res, next) => {
 
 const FEEDBACK_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_FEEDBACK_RATINGS = ['up', 'down'];
+// Thumbs-down follow-up ("Tell us more"): one reason chip and an optional
+// comment, only ever explaining a "down". A plain rating write clears them,
+// so a changed mind never leaves a stale reason behind.
+const VALID_FEEDBACK_REASONS = ['incorrect', 'instructions', 'not_helpful', 'too_long', 'too_short', 'other'];
+const MAX_FEEDBACK_COMMENT = 1000;
+
+function feedbackDetails(body, rating) {
+  const hasReason = body?.reason !== undefined && body?.reason !== null;
+  const hasComment = body?.comment !== undefined && body?.comment !== null;
+  if (!hasReason && !hasComment) return { reason: null, comment: null };
+  if (rating !== 'down') return { error: 'A reason or comment can only accompany a "down" rating.' };
+  if (hasReason && !VALID_FEEDBACK_REASONS.includes(body.reason)) {
+    return { error: `reason must be one of: ${VALID_FEEDBACK_REASONS.join(', ')}.` };
+  }
+  if (hasComment && typeof body.comment !== 'string') return { error: 'comment must be a string.' };
+  // Strip control characters except line breaks and tabs; keep the merchant's words.
+  const comment = hasComment
+    ? body.comment.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim()
+    : '';
+  if (comment.length > MAX_FEEDBACK_COMMENT) {
+    return { error: `comment must be at most ${MAX_FEEDBACK_COMMENT} characters.` };
+  }
+  return { reason: hasReason ? body.reason : null, comment: comment || null };
+}
 
 exports.submitMessageFeedback = async (req, res, next) => {
   try {
@@ -839,6 +863,13 @@ exports.submitMessageFeedback = async (req, res, next) => {
           code: 'VALIDATION_ERROR',
           message: 'A valid message_id and rating ("up", "down" or null) are required.',
         },
+      });
+    }
+    const details = feedbackDetails(req.body, rating);
+    if (details.error) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'VALIDATION_ERROR', message: details.error },
       });
     }
 
@@ -887,14 +918,20 @@ exports.submitMessageFeedback = async (req, res, next) => {
     }
 
     await prisma.$executeRaw`
-      INSERT INTO conversation_message_feedback (organization_id, message_id, user_id, rating)
-      VALUES (${org.id}::uuid, ${messageId}::uuid, ${req.user.id}::uuid, ${rating})
+      INSERT INTO conversation_message_feedback (organization_id, message_id, user_id, rating, reason, comment)
+      VALUES (${org.id}::uuid, ${messageId}::uuid, ${req.user.id}::uuid, ${rating}, ${details.reason}, ${details.comment})
       ON CONFLICT (message_id, user_id)
-      DO UPDATE SET rating = EXCLUDED.rating, updated_at = NOW()
+      DO UPDATE SET rating = EXCLUDED.rating, reason = EXCLUDED.reason,
+                    comment = EXCLUDED.comment, updated_at = NOW()
     `;
     return res.status(200).json({
       success: true,
-      data: { message_id: messageId, rating },
+      data: {
+        message_id: messageId,
+        rating,
+        ...(details.reason ? { reason: details.reason } : {}),
+        ...(details.comment ? { comment: details.comment } : {}),
+      },
     });
   } catch (error) {
     next(error);

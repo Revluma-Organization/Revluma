@@ -119,7 +119,7 @@ describe("evidence ledger", () => {
     expect(within(ledger).getByText("Recorded order value")).toBeInTheDocument();
     expect(within(ledger).getByText("$1,250.00")).toBeInTheDocument();
     expect(within(ledger).getByText(/Shopify orders/)).toBeInTheDocument();
-    expect(within(ledger).getByText(/01 Oct 2026 - 31 Oct 2026/)).toBeInTheDocument();
+    expect(within(ledger).getByText(/01 Oct 2026 – 31 Oct 2026/)).toBeInTheDocument();
   });
 
   it("badges a record Verified only with clean validation, form and value", () => {
@@ -357,7 +357,7 @@ describe("answer tail", () => {
       investigation: investigation({ steps: [{ id: "s1", tool: "revenue_observations", label: "Reviewing recorded revenue", status: "completed" }] }),
     })} onOpenEvidence={() => {}} />);
     const footer = screen.getByRole("contentinfo", { name: "About this answer" });
-    expect(within(footer).getByText(/Based on recorded store data for 01 Oct 2026 - 31 Oct 2026/)).toBeInTheDocument();
+    expect(within(footer).getByText(/Based on recorded store data for 01 Oct 2026 – 31 Oct 2026/)).toBeInTheDocument();
     expect(within(footer).getByText("How I checked")).toBeInTheDocument();
   });
 

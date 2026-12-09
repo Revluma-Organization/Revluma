@@ -317,3 +317,168 @@
 .rev-md table { overflow-wrap: normal; word-break: normal; }
 .rev-md th, .rev-md td[data-numeric="true"], .rev-md td[data-align="right"] { white-space: nowrap; }
 .rev-md td { min-width: 6.5rem; }
+
+/* ── Parity pass 2 (docs/rev-intell-chatgpt-ui-study.md §9) ─────────────── */
+
+/* Primary / secondary pill buttons (ChatGPT inline edit: Cancel ghost-outline,
+   Send solid in the text colour; Button md radius full). */
+.rev-btn-primary, .rev-btn-secondary {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 36px; padding: 0 14px; border-radius: 9999px; cursor: pointer;
+  font: 500 0.875rem/1 var(--cg-font-sans); transition: opacity 150ms ease, background-color 150ms ease;
+}
+.rev-btn-primary { border: 0; background: var(--cg-text); color: var(--cg-surface); }
+.rev-btn-primary:hover:not(:disabled) { opacity: 0.85; }
+.rev-btn-primary:disabled { opacity: 0.35; cursor: default; }
+.rev-btn-secondary { border: 1px solid var(--cg-border-strong); background: transparent; color: var(--cg-text); }
+.rev-btn-secondary:hover { background: var(--cg-a04); }
+.rev-btn-primary:focus-visible, .rev-btn-secondary:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 2px; }
+@media (pointer: coarse) { .rev-btn-primary, .rev-btn-secondary { min-height: 44px; } }
+
+/* Inline message editor: the bubble widens into a full-width tonal box. */
+.rev-message-editor {
+  width: 100%; display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 12px 12px 16px; border-radius: 24px; background: var(--cg-user-bubble);
+}
+.rev-message-editor-field {
+  width: 100%; resize: none; border: 0; outline: none; background: transparent;
+  color: var(--cg-text); font: 400 1rem/1.5rem var(--cg-font-sans); max-height: 320px;
+}
+
+/* Quoted passage: above the composer (grey block) and above a sent question. */
+.rev-composer-quote {
+  display: flex; align-items: flex-start; gap: 8px; margin: 10px 10px 0; padding: 8px 8px 8px 12px;
+  border-radius: 16px; background: var(--cg-a05); color: var(--cg-text-2);
+}
+.rev-composer-quote-text {
+  flex: 1; min-width: 0; margin: 0; font: 400 0.875rem/1.375rem var(--cg-font-sans);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line;
+}
+.rev-composer-quote-x {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 28px; height: 28px; border-radius: 9999px; border: 0; background: transparent;
+  color: var(--cg-text-2); cursor: pointer;
+}
+.rev-composer-quote-x:hover { background: var(--cg-ghost-hover); color: var(--cg-text); }
+.rev-composer-quote-x:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+.rev-sent-quote {
+  display: flex; align-items: flex-start; gap: 6px; max-width: 85%;
+  color: var(--cg-text-2); font: 400 0.875rem/1.375rem var(--cg-font-sans);
+}
+@media (min-width: 640px) { .rev-sent-quote { max-width: 70%; } }
+.rev-sent-quote p {
+  margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line;
+}
+
+/* "Ask Rev" over a highlighted passage (portaled, fixed to the viewport). */
+.rev-ask-selection {
+  position: fixed; z-index: 60; display: inline-flex; align-items: center; gap: 6px;
+  height: 36px; padding: 0 14px 0 12px; border-radius: 9999px; border: 0; cursor: pointer;
+  background: var(--cg-elevated); color: var(--cg-text);
+  box-shadow: var(--cg-composer-shadow); font: 500 0.875rem/1 var(--cg-font-sans); white-space: nowrap;
+}
+.rev-ask-selection:hover { background: var(--cg-surface-3); }
+.rev-ask-selection:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 2px; }
+
+/* Thumbs-down follow-up card. */
+.rev-feedback-panel {
+  margin-top: 8px; padding: 14px 16px 14px; border-radius: 16px; border: 1px solid var(--cg-border);
+  max-width: 560px;
+}
+.rev-feedback-chip {
+  min-height: 32px; padding: 4px 12px; border-radius: 9999px; cursor: pointer;
+  border: 1px solid var(--cg-border); background: transparent; color: var(--cg-text);
+  font: 400 0.8125rem/1.25rem var(--cg-font-sans); transition: background-color 150ms ease, border-color 150ms ease;
+}
+.rev-feedback-chip:hover { background: var(--cg-a04); }
+.rev-feedback-chip[aria-checked="true"] { background: var(--cg-text); color: var(--cg-surface); border-color: var(--cg-text); }
+.rev-feedback-chip:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+@media (pointer: coarse) { .rev-feedback-chip { min-height: 40px; } }
+.rev-feedback-comment {
+  display: block; width: 100%; margin-top: 10px; padding: 8px 12px; resize: vertical; min-height: 44px;
+  border-radius: 12px; border: 1px solid var(--cg-border); background: transparent; outline: none;
+  color: var(--cg-text); font: 400 0.875rem/1.375rem var(--cg-font-sans);
+}
+.rev-feedback-comment:focus { border-color: var(--cg-border-strong); }
+.rev-feedback-comment::placeholder { color: var(--cg-text-3); }
+
+/* Dialog shell (shortcuts): surface-elevated, radius 24, hairline + shadow. */
+.rev-dialog {
+  border-radius: 24px; background: var(--cg-elevated); color: var(--cg-text);
+  box-shadow: 0 0 0 1px var(--cg-border), 0 24px 48px -12px rgb(0 0 0 / 0.35);
+  font-family: var(--cg-font-sans);
+}
+.rev-dialog-x {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
+  border-radius: 9999px; border: 0; background: transparent; color: var(--cg-text-2); cursor: pointer;
+}
+.rev-dialog-x:hover { background: var(--cg-ghost-hover); color: var(--cg-text); }
+.rev-dialog-x:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+.rev-kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px;
+  padding: 0 6px; border-radius: 6px; background: var(--cg-a05); box-shadow: inset 0 -1px 0 var(--cg-a10);
+  color: var(--cg-text-2); font: 500 0.75rem/1 var(--cg-font-sans);
+}
+
+/* Composer prediction: the suggested next message is the placeholder; a
+   small "Tab" key accepts it (tap on touch). */
+.rev-suggestion-accept {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px;
+  border-radius: 9999px; border: 0; background: var(--cg-a05); color: var(--cg-text-2); cursor: pointer;
+  font: 500 0.75rem/1 var(--cg-font-sans); white-space: nowrap;
+}
+.rev-suggestion-accept:hover { background: var(--cg-ghost-hover); color: var(--cg-text); }
+.rev-suggestion-accept:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: 1px; }
+.rev-suggestion-accept kbd { font: inherit; padding: 2px 5px; border-radius: 4px; background: var(--cg-a08); }
+
+/* Conversation outline (ChatGPT, Jun 2026): short lines at the right middle;
+   hover or keyboard focus expands them into the list of questions. */
+.rev-outline {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%); z-index: 15;
+  display: none; max-height: 70%;
+}
+@media (min-width: 1024px) { .rev-outline { display: block; } }
+.rev-outline-list {
+  list-style: none; margin: 0; padding: 8px 4px; display: flex; flex-direction: column; align-items: flex-end;
+  gap: 2px; max-height: 60dvh; overflow-y: auto; scrollbar-width: none; border-radius: 16px;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+.rev-outline-item {
+  display: flex; align-items: center; justify-content: flex-end; gap: 10px; width: 100%;
+  min-height: 12px; padding: 2px 4px; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
+  color: var(--cg-text-2); text-align: start;
+}
+.rev-outline-line {
+  order: 2; flex-shrink: 0; width: 14px; height: 2px; border-radius: 2px; background: var(--cg-a20);
+  transition: width 150ms ease, background-color 150ms ease;
+}
+.rev-outline-item[aria-current="true"] .rev-outline-line { width: 20px; background: var(--cg-text); }
+.rev-outline-label {
+  order: 1; display: none; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 400 0.8125rem/1.25rem var(--cg-font-sans);
+}
+.rev-outline:hover .rev-outline-list, .rev-outline:focus-within .rev-outline-list {
+  background: var(--cg-elevated); box-shadow: var(--cg-composer-shadow); padding: 8px;
+}
+.rev-outline:hover .rev-outline-label, .rev-outline:focus-within .rev-outline-label { display: block; }
+.rev-outline:hover .rev-outline-item, .rev-outline:focus-within .rev-outline-item { min-height: 32px; padding: 4px 8px; }
+.rev-outline-item:hover { background: var(--cg-ghost-hover); color: var(--cg-text); }
+.rev-outline-item[aria-current="true"] { color: var(--cg-text); }
+.rev-outline-item:focus-visible { outline: 2px solid var(--cg-ring); outline-offset: -2px; }
+
+/* Feedback / shortcut toast (bottom centre, like ChatGPT's "Thanks for your feedback"). */
+.rev-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 220;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 9999px;
+  background: var(--cg-text); color: var(--cg-surface); font: 500 0.875rem/1.25rem var(--cg-font-sans);
+  box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.35);
+}
+@media (pointer: coarse) { .rev-suggestion-accept kbd { display: none; } }
+
+/* Keyboard focus inside the chat uses the chat's blue ring, not the dashboard accent
+   (index.css F-6). The shortcut search shows focus on its field, like the composer. */
+.rev-cg :focus-visible { outline-color: var(--cg-ring); }
+.rev-cg ::selection { background: color-mix(in srgb, var(--cg-ring) 25%, transparent); }
+.rev-dialog-search { border: 1px solid transparent; }
+.rev-dialog-search:focus-within { border-color: var(--cg-border-strong); }
+.rev-dialog-search input:focus-visible { outline: none; }

@@ -179,6 +179,11 @@ function CheckRow({
   );
 }
 
+/** "high" → "High": sentence case, never all caps (writing contract). */
+function sentenceCase(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1).toLowerCase() : value;
+}
+
 export function RevStorefrontScanCard({
   storefrontReview, dark = false, compact = false, onFollowUp,
 }: Props) {
@@ -568,10 +573,9 @@ export function RevStorefrontScanCard({
                         background: item.priority === "high" ? "#FEF3F2" : "#FFFAEB",
                         padding: "1px 6px",
                         borderRadius: 999,
-                        textTransform: "uppercase",
                       }}
                     >
-                      #{item.rank ?? idx + 1} {item.priority || "action"}
+                      #{item.rank ?? idx + 1} {sentenceCase(item.priority || "action")}
                     </span>
                     {item.surface && (
                       <span style={{ fontSize: "0.66rem", fontWeight: 600, color: muted }}>{item.surface}</span>

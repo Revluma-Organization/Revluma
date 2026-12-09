@@ -12,7 +12,7 @@ import { deriveMetricCards } from "@/lib/revVisuals";
 import { InvestigationTimeline } from "@/components/rev/InvestigationTimeline";
 import type { EvidenceItem, RevAnswerPayload, RevFact, RevHypothesis, RevRecommendation, SpecialistsSummary, InvestigationStep } from "@/lib/revStream";
 
-import { ANSWER_STATE_PILL, answerConfidence, answerSections, coverageDisclosure, coverageText, coveredBy, deriveAnswerState, formatPeriod, freshnessText, normaliseRevAnswer, recordList, stepStatusWord, stringList, textValue } from "@/lib/revPresentation";
+import { answerStatePill, answerConfidence, answerSections, coverageDisclosure, coverageText, coveredBy, deriveAnswerState, formatPeriod, freshnessText, normaliseRevAnswer, recordList, stepStatusWord, stringList, textValue } from "@/lib/revPresentation";
 import { responseModeOf, type RevResponseMode } from "@/lib/revStream";
 
 interface Props {
@@ -40,7 +40,7 @@ export function RevAnswerView({
   const payload = useMemo(() => normaliseRevAnswer(original) ?? original, [original]);
   const metricCards = useMemo(() => deriveMetricCards(payload), [payload]);
   const state = useMemo(() => deriveAnswerState(payload, streaming), [payload, streaming]);
-  const pill = ANSWER_STATE_PILL[state];
+  const pill = answerStatePill(state, dark);
   const strong = dark ? "#F2F4F7" : "#101828";
   const muted = dark ? "#98A2B3" : "#667085";
   const border = dark ? "rgba(255,255,255,0.09)" : "#EAECF0";

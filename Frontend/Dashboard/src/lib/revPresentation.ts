@@ -263,9 +263,9 @@ export function formatPeriod(period?: EvidencePeriod): string {
   const start = humanDate(period?.start);
   const end = humanDate(period?.end);
   if (start && end) {
-    return `${start} - ${end}${timezone ? ` (${timezone})` : " (timezone not supplied)"}`;
+    return `${start} – ${end}${timezone ? ` (${timezone})` : " (timezone not supplied)"}`;
   }
-  const bounds = `${formatTimestamp(period?.start)} - ${formatTimestamp(period?.end)}`;
+  const bounds = `${formatTimestamp(period?.start)} – ${formatTimestamp(period?.end)}`;
   if (timezone) return `${bounds} (${timezone})`;
   return bounds.includes("timezone not supplied") ? bounds : `${bounds} (timezone not supplied)`;
 }
@@ -318,6 +318,19 @@ export const ANSWER_STATE_PILL: Record<AnswerState, { label: string; fg: string;
   unavailable: { label: "Evidence unavailable", fg: "#475467", bg: "#F2F4F7" },
   streaming: { label: "Investigating", fg: "#1F06AC", bg: "rgba(31,6,172,0.08)" },
 };
+
+/** Dark-canvas pills: tinted, never a light chip on black. */
+export const ANSWER_STATE_PILL_DARK: Record<AnswerState, { label: string; fg: string; bg: string }> = {
+  verified: { label: "Evidence verified", fg: "#40C977", bg: "rgba(64,201,119,0.14)" },
+  partial: { label: "Partial evidence", fg: "#FDB022", bg: "rgba(253,176,34,0.12)" },
+  unverified: { label: "Evidence unverified", fg: "#FDB022", bg: "rgba(253,176,34,0.12)" },
+  unavailable: { label: "Evidence unavailable", fg: "#AFAFAF", bg: "rgba(255,255,255,0.08)" },
+  streaming: { label: "Investigating", fg: "#B4A8FF", bg: "rgba(180,168,255,0.12)" },
+};
+
+export function answerStatePill(state: AnswerState, dark = false) {
+  return (dark ? ANSWER_STATE_PILL_DARK : ANSWER_STATE_PILL)[state];
+}
 
 export function deriveAnswerState(payload: RevAnswerPayload, streaming: boolean): AnswerState {
   if (streaming) return "streaming";

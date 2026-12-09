@@ -1,9 +1,11 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { Download } from "lucide-react";
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { revTokens, type RevTone } from "@/lib/revTokens";
 import { describeTableChart, type TableChartSpec } from "@/lib/revVisuals";
+import { chartFileName, chartPngBlob, downloadBlob } from "@/lib/revChartExport";
 
 /**
  * Chart view of a table Rev already printed (ChatGPT-UI study §9). The data
@@ -21,6 +23,20 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
   const gradientId = useId().replace(/:/g, "");
   const [seriesIndex, setSeriesIndex] = useState(0);
   const series = spec.series[seriesIndex] ?? spec.series[0];
+  const plotRef = useRef<HTMLDivElement>(null);
+  const [exportState, setExportState] = useState<"idle" | "working" | "error">("idle");
+  const downloadPng = async () => {
+    const svg = plotRef.current?.querySelector<SVGSVGElement>("svg.recharts-surface, svg");
+    if (!svg || exportState === "working") return;
+    setExportState("working");
+    try {
+      const blob = await chartPngBlob(svg, dark ? "#000000" : "#FFFFFF");
+      downloadBlob(blob, chartFileName(series?.label));
+      setExportState("idle");
+    } catch {
+      setExportState("error");
+    }
+  };
 
   const data = useMemo(() => {
     const points = spec.rows
@@ -45,8 +61,9 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
 
   return (
     <figure data-rev-table-chart style={{ margin: 0, border: `1px solid ${t.border}`, borderRadius: 16, padding: "16px 16px 12px", background: "transparent" }}>
-      {spec.series.length > 1 && (
-        <div role="group" aria-label="Chart column" className="mb-2 flex flex-wrap gap-1">
+      <div className="mb-2 flex items-start justify-between gap-2">
+      {spec.series.length > 1 ? (
+        <div role="group" aria-label="Chart column" className="flex flex-wrap gap-1">
           {spec.series.map((entry, index) => (
             <button
               key={entry.column}
@@ -64,8 +81,19 @@ export default function RevTableChart({ spec, tone = "light" }: { spec: TableCha
             </button>
           ))}
         </div>
+      ) : <span />}
+        <button type="button" onClick={() => void downloadPng()} disabled={exportState === "working"}
+          aria-label="Download chart as PNG" title="Download PNG" data-rev-chart-download=""
+          className="rev-cg-icon-btn -mr-1.5 -mt-1.5 shrink-0" style={{ color: t.muted }}>
+          <Download size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {exportState === "error" && (
+        <p role="alert" style={{ margin: "0 0 6px", fontSize: "0.75rem", color: t.muted }}>
+          The chart image could not be created in this browser. Copy the table instead.
+        </p>
       )}
-      <div aria-hidden="true" style={{ width: "100%", height }}>
+      <div ref={plotRef} aria-hidden="true" style={{ width: "100%", height }}>
         <ResponsiveContainer width="100%" height="100%">
           {spec.kind === "bar" ? (
             <BarChart data={data} layout="vertical" margin={{ top: 0, right: 56, bottom: 0, left: 0 }} barCategoryGap={8}>

@@ -1198,6 +1198,10 @@ model conversation_message_feedback {
   message_id            String                @db.Uuid
   user_id               String                @db.Uuid
   rating                String
+  /// Thumbs-down reason chip (incorrect, instructions, not_helpful, too_long, too_short, other).
+  reason                String?
+  /// Optional thumbs-down comment, at most 1000 characters.
+  comment               String?
   created_at            DateTime              @default(now()) @db.Timestamptz(6)
   updated_at            DateTime              @default(now()) @db.Timestamptz(6)
   conversation_messages conversation_messages @relation(fields: [message_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
