@@ -92,7 +92,7 @@ _LINE_ITEM_SQL = """
     JOIN orders o ON o.id = oi.order_id AND o.store_id = oi.store_id
     JOIN stores s ON s.id = oi.store_id
     WHERE s.organization_id = :org_id AND s.status IN ('active', 'connected', 'syncing')
-      AND oi.order_id = ANY(:order_ids::uuid[])
+      AND oi.order_id = ANY(CAST(:order_ids AS uuid[]))
 """
 
 _RELATION_SQL = """

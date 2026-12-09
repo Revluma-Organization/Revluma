@@ -116,7 +116,7 @@ SELECT i.abandoned_cart_id, i.id, i.external_line_item_id, i.external_product_id
 FROM abandoned_cart_items i JOIN abandoned_carts c ON c.id = i.abandoned_cart_id
 JOIN stores s ON s.id = c.store_id
 WHERE s.organization_id = :org_id AND s.status IN ('active', 'connected', 'syncing')
- AND i.abandoned_cart_id = ANY(:checkout_ids::uuid[])
+ AND i.abandoned_cart_id = ANY(CAST(:checkout_ids AS uuid[]))
 ORDER BY i.abandoned_cart_id, i.external_line_item_id, i.id LIMIT 5000
 """
 

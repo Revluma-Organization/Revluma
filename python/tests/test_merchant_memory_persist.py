@@ -125,7 +125,10 @@ class TestBothWritesHappen:
         persist_investigation_context(ORG, USER, CONVERSATION, db, _result())
 
         update = next(sql for sql in db.sql if "UPDATE conversations" in sql)
-        assert "organization_id = :org_id::uuid" in update
+        assert "organization_id = CAST(:org_id AS uuid)" in update
+        # ":org_id::uuid" is not a bind in SQLAlchemy text(); it must really bind.
+        from sqlalchemy import text
+        assert {"org_id", "conversation_id"} <= set(text(update).compile().params)
         assert db.params_for("UPDATE conversations")["org_id"] == ORG
 
     def test_the_memory_expires_so_a_stale_context_is_not_trusted_forever(self):
