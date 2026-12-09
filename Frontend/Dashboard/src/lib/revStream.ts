@@ -5,6 +5,7 @@
 // unvalidated provider payload directly.
 
 import { getApiBaseUrl, getStreamingAuthHeaders, handleUnauthorized } from "@/lib/api";
+import { announceSubscriptionBlock } from "@/hooks/useSubscriptionState";
 
 export type EvidenceStatus = "available" | "partial" | "unavailable" | "unsupported";
 
@@ -529,6 +530,27 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Read a refused stream request's error, whichever envelope the server used.
+ *
+ * Most routes answer `{ error: { code, message } }`. Middleware that runs before
+ * the Rev controller does not: the subscription gate answers
+ * `{ code: "SUBSCRIPTION_EXPIRED", error: "<sentence>" }`. Reading only the first
+ * shape turned a lapsed trial into "Rev couldn't start this answer" with a
+ * "Try again" that could never work.
+ */
+export function streamStartError(body: unknown): { code: string | null; message: string | null } {
+  if (!isRecord(body)) return { code: null, message: null };
+  const nested = isRecord(body.error) ? body.error : null;
+  const code = typeof nested?.code === "string" && nested.code
+    ? nested.code
+    : typeof body.code === "string" && body.code ? body.code : null;
+  const message = typeof nested?.message === "string" && nested.message
+    ? nested.message
+    : typeof body.error === "string" && body.error ? body.error : null;
+  return { code, message };
+}
+
+/**
  * Open a streaming investigation. Resolves when the server closes the stream.
  * Cancellation is signalled through `signal` (the Stop button aborts it).
  */
@@ -584,13 +606,18 @@ export async function streamRevAnswer({
     if (response.status === 401) handleUnauthorized();
     let code = "STREAM_START_FAILED";
     let detail = "Rev could not start this response. Please try again.";
+    let body: unknown = null;
     try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string } };
-      if (body?.error?.code) code = body.error.code;
-      if (body?.error?.message) detail = body.error.message;
+      body = await response.json();
     } catch {
       // keep defaults
     }
+    const parsed = streamStartError(body);
+    if (parsed.code) code = parsed.code;
+    if (parsed.message) detail = parsed.message;
+    // 402 is the subscription gate: the workspace is read-only, not broken.
+    // Tell the shell the same way api.ts does, so the plan state updates at once.
+    if (response.status === 402) announceSubscriptionBlock(response.status, body);
     throw new RevStreamError(code, detail, response.status);
   }
   if (!response.body) {

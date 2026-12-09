@@ -28,7 +28,7 @@ import {
   Zap, RefreshCw, Mic, AudioLines, Pencil,
   Trash2, ImageIcon, AlertCircle, RefreshCcw, Square, Search,
   ThumbsUp, ThumbsDown, Volume2, CheckCircle2, History, ShieldCheck,
-  Keyboard, CornerDownRight,
+  Keyboard, CornerDownRight, Lock,
 } from "lucide-react";
 import { revConversationRoute } from "@/lib/workspaceNavigation";
 import { historyGroupLabel } from "@/lib/revHistory";
@@ -73,7 +73,9 @@ import {
   streamRevAnswer, RevStreamError,
   type RevAnswerPayload, type InvestigationStep, type SelectedFindingContext,
 } from "@/lib/revStream";
-import { classifyRevFailure, classifyRevResponseError, isAssertiveRevFailure } from "@/lib/revError";
+import { classifyRevFailure, classifyRevResponseError, isAssertiveRevFailure, REV_PLAN_BLOCK_CODES } from "@/lib/revError";
+import { useWorkspaceSubscription } from "@/hooks/useSubscriptionState";
+import { bannerCopy, type SubscriptionSnapshot } from "@/lib/subscriptionState";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -308,6 +310,12 @@ function cleanError(code?: string | { status?: number } | (ApiError & { status?:
     STREAM_START_FAILED: "Rev couldn’t start this answer. Your question is preserved; try again.",
     STREAM_UNSUPPORTED: "This browser can’t receive Rev’s live answer. Use a current browser and try again.",
     VALIDATION_ERROR: merchantMessage("validation").body,
+    // The subscription gate (402). A plan state, never a fault: the question
+    // stays in the box and past conversations stay readable.
+    SUBSCRIPTION_EXPIRED: "Your trial has ended, so Rev can’t answer new questions. Your past conversations stay readable; choose a plan to keep asking.",
+    SUBSCRIPTION_CANCELLED: "Your subscription is cancelled, so Rev can’t answer new questions. Your past conversations stay readable; reactivate to keep asking.",
+    SUBSCRIPTION_REFUNDED: "Your last payment was refunded, so Rev can’t answer new questions. Your past conversations stay readable; choose a plan to keep asking.",
+    SUBSCRIPTION_UNVERIFIED: "Revluma couldn’t check your plan just now. Your question is still in the box; try again in a moment.",
     // Server-side outcomes reported on an accepted stream. These must never be
     // presented as a connection problem on the merchant's side.
     PROVIDER_FAILURE: "Rev’s AI service couldn’t complete this answer. Your question is saved; nothing in your store was changed.",
@@ -589,6 +597,11 @@ function Bubble({ msg, latest = false, onCopy, onEdit, onRetry, retryLabel, onSe
                 <RetryAfterButton seconds={msg.retryAfterSeconds} onRetry={onRetry} disabled={actionsDisabled}
                   label={retryLabel ?? "Try again"} isDark={isDark} />
               )}
+              {msg.errorCode && REV_PLAN_BLOCK_CODES.includes(msg.errorCode) && (
+                <Link to="/dashboard/settings/billing" className="rev-btn-primary no-underline" data-rev-plan-action="">
+                  {msg.errorCode === "SUBSCRIPTION_CANCELLED" ? "Reactivate" : "Choose a plan"}
+                </Link>
+              )}
             </div>
           </div>
         )}
@@ -718,6 +731,31 @@ function RevCallNotice({ call, isDark, t2 }: { call: RevLiveCall; isDark: boolea
   );
 }
 
+// A read-only workspace (lapsed trial, cancelled, refunded, unpaid renewal).
+// Rev fills the viewport and covers the shell banner, so it says so where the
+// merchant is typing, ChatGPT-style, instead of failing each question.
+function RevPlanNotice({ snapshot }: { snapshot: SubscriptionSnapshot }) {
+  const copy = bannerCopy(snapshot);
+  if (!copy.title) return null;
+  const detail = copy.action === "Update payment"
+    ? "Your past conversations stay readable. Rev can answer new questions once the payment goes through."
+    : "Your past conversations stay readable. Asking Rev new questions needs an active plan.";
+  return (
+    <div role="status" data-rev-plan-notice=""
+      className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl px-4 py-3"
+      style={{ background: "var(--cg-a04)", border: "1px solid var(--cg-border)" }}>
+      <Lock size={16} aria-hidden="true" className="shrink-0" style={{ color: "var(--cg-text-2)" }} />
+      <div className="min-w-0 flex-1">
+        <p className="m-0 text-[0.875rem] font-medium leading-5" style={{ color: "var(--cg-text)" }}>{copy.title}</p>
+        <p className="m-0 text-[0.8125rem] leading-5" style={{ color: "var(--cg-text-2)" }}>{detail}</p>
+      </div>
+      {copy.action && (
+        <Link to="/dashboard/settings/billing" className="rev-btn-primary shrink-0 no-underline">{copy.action}</Link>
+      )}
+    </div>
+  );
+}
+
 function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate, placeholder, disabled, sendDisabled,
   onSend, onFile, onStop, thinking, attachment, onRemoveAttachment, onCall, callSupported = true, card, border, t1, t2, isDark, maxLength = MAX_QUESTION_LENGTH,
   quote, onRemoveQuote, suggestion, onAcceptSuggestion }: {
@@ -744,6 +782,7 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
   // this unreachable; it guards the programmatic/paste edge). Exactly at the
   // bound a question is still valid, so no "shorten" warning is shown there.
   const over = value.length > maxLength;
+  const canSend = Boolean(value.trim()) && !thinking && !disabled && !sendDisabled;
   const nearCap = value.length > maxLength - 120;
   // Pill composer (ChatGPT-UI study §7): one line at rest, grows with the
   // question up to ~8 lines, then scrolls. Height follows content, never a
@@ -917,12 +956,14 @@ function InputToolbar({ inputRef, value, onChange, onKeyDown, onPaste, onDictate
             // ChatGPT send: a 36px solid circle in the text colour, which
             // dims to alpha when there is nothing to send (44px hit area).
             <button type="button"
-              onClick={onSend} disabled={!value.trim() || thinking || disabled || sendDisabled}
+              onClick={onSend} disabled={!canSend}
               aria-label="Send message" title="Send message"
               className="rev-send h-11 w-11 rounded-full flex items-center justify-center ml-1 disabled:cursor-default">
+              {/* The solid circle means "this will send". A disabled send (no
+                  plan, an image still required) must look disabled too. */}
               <span className="flex h-9 w-9 items-center justify-center rounded-full transition-colors"
-                style={{ background: value.trim() && !thinking ? "var(--cg-text)" : "var(--cg-a10)",
-                  color: value.trim() && !thinking ? "var(--cg-surface)" : "var(--cg-text-3)" }}>
+                style={{ background: canSend ? "var(--cg-text)" : "var(--cg-a10)",
+                  color: canSend ? "var(--cg-surface)" : "var(--cg-text-3)" }}>
                 <ArrowUp size={20} strokeWidth={2.2} />
               </span>
             </button>
@@ -1246,6 +1287,13 @@ export default function RevIntell() {
   const { user } = useAuth();
   const theme = useThemeStore((s) => s.theme);
   const isDark = theme === "dark";
+  // Read-only workspace: explained above the composer, and nothing is sent
+  // (the server would refuse it with 402). Null outside the dashboard shell.
+  const workspaceSubscription = useWorkspaceSubscription();
+  const planBlock: SubscriptionSnapshot | null =
+    workspaceSubscription?.readOnly && workspaceSubscription.snapshot ? workspaceSubscription.snapshot : null;
+  const planBlockedRef = useRef(false);
+  planBlockedRef.current = planBlock !== null;
   const firstName = user?.full_name?.split(" ")[0] ?? "there";
 
   // URL is the source of truth for the active conversation
@@ -1980,7 +2028,7 @@ export default function RevIntell() {
   const send = useCallback(async (text: string, options?: { inputMode?: "voice" }): Promise<VoiceAskOutcome | null> => {
     const voice = options?.inputMode === "voice";
     const trimmedLen = text.trim().length;
-    if (!trimmedLen || trimmedLen > MAX_QUESTION_LENGTH || turnPendingRef.current || convLoading || convError || convNotFound || findingLoading || findingError || (findingId !== null && !findingContext)) {
+    if (!trimmedLen || trimmedLen > MAX_QUESTION_LENGTH || turnPendingRef.current || planBlockedRef.current || convLoading || convError || convNotFound || findingLoading || findingError || (findingId !== null && !findingContext)) {
       return voice ? { ok: false, reason: turnPendingRef.current ? "busy" : "blocked" } : null;
     }
     if (!voice && (findingRetryDraft?.requiresImage || findingRetryDraft?.attachmentUnknown) && !imageAttachment) return null;
@@ -2851,17 +2899,18 @@ export default function RevIntell() {
     onDictate: (text: string) => { inputEditedRef.current = true; setInput(text); },
     onSend: () => { void sendComposer(); }, onFile: handleFile,
     quote, onRemoveQuote: () => setQuote(null),
-    suggestion: composerSuggestion,
+    suggestion: planBlock ? null : composerSuggestion,
     onAcceptSuggestion: (text: string) => { inputEditedRef.current = true; setInput(text); },
     onCall: () => { void call.start(); }, callSupported: call.supported,
     attachment: imageAttachment, onRemoveAttachment: removeAttachment,
     thinking,
     disabled: findingLoading || Boolean(findingError),
-    sendDisabled: Boolean((findingRetryDraft?.requiresImage || findingRetryDraft?.attachmentUnknown) && !imageAttachment),
+    sendDisabled: planBlock !== null || Boolean((findingRetryDraft?.requiresImage || findingRetryDraft?.attachmentUnknown) && !imageAttachment),
     onStop: stopGeneration,
     card, border: bdr, t1, t2, isDark,
   };
 
+  const composerPlaceholder = planBlock ? "Choose a plan to ask Rev new questions" : "Ask Rev anything";
   const hasMessages = messages.length > 0;
   // A live call shows the thread (with its transcript) even before any message.
   const showThread = hasMessages || call.transcript.length > 0 || call.inCall;
@@ -3230,7 +3279,8 @@ export default function RevIntell() {
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.06, duration: 0.24 }} className="w-full mb-4">
               <RevCallNotice call={call} isDark={isDark} t2={t2} />
-              <InputToolbar {...inputProps} placeholder="Ask Rev anything" />
+              {planBlock && <RevPlanNotice snapshot={planBlock} />}
+              <InputToolbar {...inputProps} placeholder={composerPlaceholder} />
             </motion.div>
 
             <div className="flex w-full flex-wrap justify-center gap-2" role="group" aria-label="Suggested questions">
@@ -3239,7 +3289,7 @@ export default function RevIntell() {
                   initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.1 + i * 0.03, duration: 0.2, ease: "easeOut" }}
                   onClick={() => send(s.sub)}
-                  disabled={findingLoading || Boolean(findingError)}
+                  disabled={findingLoading || Boolean(findingError) || planBlock !== null}
                   title={s.sub}
                   aria-label={s.sub}
                   className="rev-cg-pill">
@@ -3321,9 +3371,10 @@ export default function RevIntell() {
         <div className="rev-composer-dock relative z-10 shrink-0 px-3 sm:px-5 pb-2 pt-3 -mt-6">
           <div className="max-w-[800px] mx-auto">
             <RevCallNotice call={call} isDark={isDark} t2={t2} />
+            {planBlock && !call.inCall && <RevPlanNotice snapshot={planBlock} />}
             {call.inCall
               ? <RevLiveCallBar call={call} isDark={isDark} card={card} border={bdr} t1={t1} t2={t2} />
-              : <InputToolbar {...inputProps} placeholder="Ask Rev anything" disabled={thinking || findingLoading || Boolean(findingError)} />}
+              : <InputToolbar {...inputProps} placeholder={composerPlaceholder} disabled={thinking || findingLoading || Boolean(findingError)} />}
             <p className="text-center text-[0.75rem] leading-4 mt-2 px-2" style={{ color: "var(--cg-text-2)" }}>
               Rev can make mistakes. It reads your store data and never changes it. Check key numbers in Evidence.
             </p>

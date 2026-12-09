@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { fetchSubscription } from "@/lib/billing";
 import {
@@ -73,4 +73,21 @@ export function useSubscriptionState() {
     /** Everything is assumed fine while loading; never flash a paywall at a paying merchant. */
     readOnly: (blocked ?? fromServer)?.read_only ?? false,
   };
+}
+
+export type WorkspaceSubscription = ReturnType<typeof useSubscriptionState>;
+
+/**
+ * The shell's subscription state, shared with pages.
+ *
+ * `DashboardLayout` owns the one `useSubscriptionState()` (one poll, one event
+ * listener) and provides it here. Full-height pages such as Rev Intell cover the
+ * shell banner, so they read this to explain the read-only state where the
+ * merchant is actually looking. Outside the shell (tests, public pages) it is
+ * `null`, which means "no evidence of a block": never flash a paywall.
+ */
+export const WorkspaceSubscriptionContext = createContext<WorkspaceSubscription | null>(null);
+
+export function useWorkspaceSubscription(): WorkspaceSubscription | null {
+  return useContext(WorkspaceSubscriptionContext);
 }
