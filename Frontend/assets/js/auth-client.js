@@ -451,6 +451,117 @@ class RevlumaAuth {
         }
     }
 
+    safeShopDomain(value) {
+        if (typeof value !== 'string') return null;
+        const cleaned = value
+            .trim()
+            .toLowerCase()
+            .replace(/^https?:\/\//i, '')
+            .replace(/[/?#].*$/, '')
+            .replace(/\.+$/, '');
+        if (!cleaned || cleaned.length > 253) return null;
+        if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(cleaned)) {
+            return null;
+        }
+        const tld = cleaned.split('.').pop() || '';
+        if (!/^[a-z]{2,63}$/.test(tld)) return null;
+        return cleaned;
+    }
+
+    safeScanId(value) {
+        if (typeof value !== 'string') return null;
+        const cleaned = value.trim();
+        if (!cleaned || cleaned === 'sample-storefront-audit') return null;
+        return /^[a-z0-9][a-z0-9-]{2,79}$/i.test(cleaned) ? cleaned : null;
+    }
+
+    rememberScanFromUrl() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const shop = this.safeShopDomain(params.get('shop'));
+            const scanId = this.safeScanId(params.get('scan_id'));
+            if (shop) sessionStorage.setItem(RevlumaAuth.SCANNED_SHOP_KEY, shop);
+            if (scanId) sessionStorage.setItem(RevlumaAuth.SCAN_ID_KEY, scanId);
+        } catch {
+            // Ignore storage restrictions
+        }
+    }
+
+    pendingScannedShop() {
+        try {
+            const fromUrl = this.safeShopDomain(new URLSearchParams(window.location.search).get('shop'));
+            if (fromUrl) return fromUrl;
+        } catch { /* ignore */ }
+        try {
+            return this.safeShopDomain(sessionStorage.getItem(RevlumaAuth.SCANNED_SHOP_KEY));
+        } catch {
+            return null;
+        }
+    }
+
+    pendingScanId() {
+        try {
+            const fromUrl = this.safeScanId(new URLSearchParams(window.location.search).get('scan_id'));
+            if (fromUrl) return fromUrl;
+        } catch { /* ignore */ }
+        try {
+            return this.safeScanId(sessionStorage.getItem(RevlumaAuth.SCAN_ID_KEY));
+        } catch {
+            return null;
+        }
+    }
+
+    withScanContext(path) {
+        if (typeof path !== 'string' || !path) return path;
+        const shop = this.pendingScannedShop();
+        const scanId = this.pendingScanId();
+        if (!shop && !scanId) return path;
+        try {
+            const base = (typeof window !== 'undefined' && window.location && window.location.href) || 'https://getrevluma.com/';
+            const resolved = new URL(path, base);
+            if (shop && !resolved.searchParams.has('shop')) resolved.searchParams.set('shop', shop);
+            if (scanId && !resolved.searchParams.has('scan_id')) resolved.searchParams.set('scan_id', scanId);
+            if (/^https?:\/\//i.test(path)) return resolved.toString();
+            if (path.startsWith('/')) return resolved.pathname + resolved.search + resolved.hash;
+            const file = resolved.pathname.split('/').pop() || '';
+            return file + resolved.search + resolved.hash;
+        } catch {
+            return path;
+        }
+    }
+
+    propagateScanContextLinks(root) {
+        const shop = this.pendingScannedShop();
+        const scanId = this.pendingScanId();
+        if (!shop && !scanId) return;
+        const scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+        if (!scope || typeof scope.querySelectorAll !== 'function') return;
+        scope.querySelectorAll('a[href]').forEach((anchor) => {
+            const raw = anchor.getAttribute('href');
+            if (!raw) return;
+            try {
+                const resolved = new URL(raw, window.location.href);
+                if (resolved.origin !== window.location.origin) return;
+                if (!/\/auth\/(signup|login|verifyemail|onboarding)(\.html)?$/i.test(resolved.pathname)) return;
+                anchor.setAttribute('href', this.withScanContext(raw));
+            } catch {
+                // ignore malformed links
+            }
+        });
+    }
+
+    showScanNotice(container) {
+        if (this.pendingInstallShop()) return;
+        const shop = this.pendingScannedShop();
+        if (!shop || !container || document.getElementById('rvScanNotice')) return;
+        const notice = document.createElement('p');
+        notice.id = 'rvScanNotice';
+        notice.setAttribute('role', 'status');
+        notice.style.cssText = 'margin:0 0 16px;padding:10px 12px;border:1px solid rgba(43,19,207,0.22);border-radius:10px;background:rgba(43,19,207,0.06);font-size:13.5px;line-height:1.45;color:#1F1D2B;';
+        notice.appendChild(document.createTextNode('Connecting ' + shop + ' next — your storefront audit context is saved so you can link Shopify right after setup.'));
+        container.insertBefore(notice, container.firstChild);
+    }
+
     // Shows "Connecting <store>" above the sign-in or sign-up form.
     showInstallNotice(container, signupHref) {
         const shop = this.pendingInstallShop();
@@ -476,16 +587,27 @@ class RevlumaAuth {
     }
 
     // Where a freshly signed-in user should land: onboarding first when it is
-    // unfinished, then the page they were sent from, then the overview.
+    // unfinished, then the page they were sent from (or Shopify connect after a
+    // public storefront scan), then the overview.
     destinationAfterSignIn(user) {
-        if (user && user.onboarding_completed === false) return '/auth/onboarding.html';
-        return this.takeNext() || '/dashboard/overview';
+        if (user && user.onboarding_completed === false) {
+            return this.withScanContext('/auth/onboarding.html');
+        }
+        const next = this.takeNext();
+        if (next) return next;
+        if (this.pendingScannedShop()) {
+            return this.withScanContext('/dashboard/integrations');
+        }
+        return '/dashboard/overview';
     }
 
-    // After onboarding: back to the page they came from (an install link skips
-    // the plan page entirely), otherwise open subscription plans in the dashboard.
+    // After onboarding: back to the page they came from (an install link), or
+    // directly into /dashboard/integrations to connect their Shopify store and
+    // unlock live evidence before any billing prompt.
     destinationAfterOnboarding() {
-        return this.takeNext() || '/dashboard/settings/subscription';
+        const next = this.takeNext();
+        if (next) return next;
+        return this.withScanContext('/dashboard/integrations');
     }
 
     // --- SILENT TOKEN REFRESH ---
@@ -667,6 +789,9 @@ class RevlumaAuth {
 }
 
 RevlumaAuth.NEXT_KEY = 'rv-next';
+RevlumaAuth.SCANNED_SHOP_KEY = 'revluma_scanned_shop';
+RevlumaAuth.SCAN_ID_KEY = 'revluma_scan_id';
 
 window.revlumaAuth = new RevlumaAuth();
 window.revlumaAuth.rememberNextFromUrl();
+window.revlumaAuth.rememberScanFromUrl();

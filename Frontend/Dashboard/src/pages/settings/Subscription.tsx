@@ -10,7 +10,7 @@ import { PaymentBrandLogo } from "@/components/billing/PaymentBrandLogo";
 import {
   ENTERPRISE_CONTACT_HREF, PLAN_CATALOG, TRIAL_DAYS, YEARLY_SAVING_LABEL, fetchSubscription, formatBillingDate,
   changePlan, formatMoney, fromBackendCycle, planById, planCta,
-  cancelPlan, planStateOf, PlanChangePaymentRequired, startTrial, syncShopifyBilling, toBackendCycle,
+  cancelPlan, planStateOf, PlanChangePaymentRequired, syncShopifyBilling, toBackendCycle,
   type BillingCycle, type PlanCta as Cta, type PlanDefinition, type PlanState, type SubscriptionSummary,
 } from "@/lib/billing";
 import { navigateTopOrAppBridge } from "@/lib/shopify/appBridge";
@@ -67,8 +67,17 @@ function statusLine(state: PlanState, sub: SubscriptionSummary | null): string |
   if (!sub) return null;
   const renews = formatBillingDate(sub.current_period_end);
   const trialEnds = formatBillingDate(sub.trial_ends_at);
+  const days = typeof sub.trial_days_remaining === "number" ? sub.trial_days_remaining : sub.days_remaining;
   switch (state) {
-    case "trialing": return trialEnds ? `Free trial ends ${trialEnds}. Subscribe any time to keep going.` : "Free trial in progress.";
+    case "trialing": {
+      const daysLabel = typeof days === "number" && days > 0 ? `${days} ${days === 1 ? "day" : "days"} left` : null;
+      if (daysLabel && trialEnds) {
+        return `${daysLabel} (ends ${trialEnds}). Pick a plan below to set up Shopify App Billing — $0 is charged until your trial ends.`;
+      }
+      return trialEnds
+        ? `Free trial ends ${trialEnds}. Pick a plan below to set up Shopify App Billing — $0 is charged until then.`
+        : "Free trial in progress — $0 is charged until your trial ends.";
+    }
     case "active": return renews ? `Renews ${renews}.` : "Active.";
     case "past_due": return "Your last payment did not go through. Subscribe again to keep access.";
     case "cancelled": return renews ? `Cancelled. Access continues until ${renews}.` : "Cancelled.";
@@ -194,18 +203,32 @@ function CurrentPlanBar({ sub, loading, error, onRetry }: { sub: SubscriptionSum
   }
   const state = planStateOf(sub);
   const plan = planById(sub?.plan);
-  if (state === "none" || !plan) {
+  if (state === "none") {
     return (
       <div className={cn(panelClass, "flex items-center gap-4 px-5 py-4")} data-testid="current-plan">
         <PlanEmblem tier={1} />
         <div className="min-w-0">
           <p className="text-[14px] font-semibold text-ink">No plan yet</p>
-          <p className="text-[13px] text-ink-muted">Try Starter or Premium free for {TRIAL_DAYS} days. No card needed to start.</p>
+          <p className="text-[13px] text-ink-muted">Choose Starter or Premium below to start a {TRIAL_DAYS}-day free trial via Shopify App Billing.</p>
         </div>
       </div>
     );
   }
   const badge = STATE_BADGE[state];
+  if (!plan) {
+    return (
+      <div className={cn(panelClass, "flex items-center gap-4 px-5 py-4")} data-testid="current-plan">
+        <PlanEmblem tier={1} />
+        <div className="min-w-0">
+          <p className="flex flex-wrap items-center gap-2 text-[14px] font-semibold text-ink">
+            {state === "trialing" ? `Free ${TRIAL_DAYS}-day trial` : state === "expired" ? `${TRIAL_DAYS}-day free trial ended` : "No plan selected"}
+            <span className={badge.className}>{badge.label}</span>
+          </p>
+          <p className="text-[13px] text-ink-muted">{statusLine(state, sub)}</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={cn(panelClass, "flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between")} data-testid="current-plan">
       <div className="flex min-w-0 items-center gap-4">
@@ -385,21 +408,6 @@ export const Subscription: FC = () => {
     if (cta.kind === "change" && plan.id !== "enterprise") {
       setPending({ plan, direction: cta.direction });
       return;
-    }
-    if (cta.kind !== "trial" || plan.id === "enterprise") return;
-    setBusyPlan(plan.id);
-    try {
-      await startTrial(plan.id, cycle);
-      toast.success(`Your ${TRIAL_DAYS}-day ${plan.name} trial has started.`);
-      // The shell's banner polls on a five-minute interval; a merchant who just
-      // bought a trial should not keep staring at "Your trial has ended" until
-      // it comes round. Drop the cached snapshot so the next render refetches.
-      void queryClient.invalidateQueries({ queryKey: ["subscription-state"] });
-      await load();
-    } catch {
-      toast.error("We couldn't start the trial. It may already have been used on this workspace.");
-    } finally {
-      setBusyPlan(null);
     }
   };
 

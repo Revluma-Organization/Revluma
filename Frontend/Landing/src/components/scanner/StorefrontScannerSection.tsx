@@ -16,8 +16,10 @@ import {
 import { SCANNER, SIGN_UP_URL } from "@/content";
 import {
   PILLAR_META,
+  buildConnectUrl,
   buildShareUrl,
   formatReceiptMarkdown,
+  persistScanContext,
   resolveApiBase,
   type ScanCheck,
   type StoreScanReport,
@@ -143,11 +145,13 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = report ? circumference * (1 - report.score / 100) : circumference;
-  const connectUrl = report
-    ? `${SIGN_UP_URL}?shop=${encodeURIComponent(report.store.domain)}&scan_id=${encodeURIComponent(report.scan_id)}`
-    : SIGN_UP_URL;
+  const connectUrl = buildConnectUrl(report, SIGN_UP_URL);
   const sharePath = report ? `/scan/${encodeURIComponent(report.scan_id)}` : "/scan";
   const shareUrl = report ? buildShareUrl(report) : "https://getrevluma.com/scan";
+
+  useEffect(() => {
+    persistScanContext(report);
+  }, [report]);
 
   return (
     <section

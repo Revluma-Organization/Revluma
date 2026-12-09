@@ -96,6 +96,7 @@ export interface StoreScanReport {
   duration_ms: number;
   store: {
     domain: string;
+    myshopify_domain?: string | null;
     title: string;
     is_shopify: boolean;
     ttfb_ms: number;
@@ -139,6 +140,36 @@ export function buildShareUrl(report: StoreScanReport): string {
     return `${window.location.origin}/scan/${report.scan_id}`;
   }
   return report.share_url || `https://getrevluma.com/scan/${report.scan_id}`;
+}
+
+export function resolveConnectShopDomain(report: StoreScanReport | null | undefined): string {
+  if (!report || report.is_sample) return "";
+  return String(report.store?.myshopify_domain || report.store?.domain || "")
+    .trim()
+    .toLowerCase();
+}
+
+export function buildConnectUrl(report: StoreScanReport | null | undefined, basePath: string): string {
+  if (!report || report.is_sample) return basePath;
+  const shop = resolveConnectShopDomain(report);
+  const scanId = String(report.scan_id || "").trim();
+  const params = new URLSearchParams();
+  if (shop) params.set("shop", shop);
+  if (scanId) params.set("scan_id", scanId);
+  const query = params.toString();
+  return query ? `${basePath}?${query}` : basePath;
+}
+
+export function persistScanContext(report: StoreScanReport | null | undefined): void {
+  if (typeof window === "undefined" || !report || report.is_sample) return;
+  const shop = resolveConnectShopDomain(report);
+  const scanId = String(report.scan_id || "").trim();
+  try {
+    if (shop) window.sessionStorage.setItem("revluma_scanned_shop", shop);
+    if (scanId) window.sessionStorage.setItem("revluma_scan_id", scanId);
+  } catch {
+    // Ignore storage restrictions
+  }
 }
 
 export function formatReceiptMarkdown(report: StoreScanReport): string {

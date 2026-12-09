@@ -24,8 +24,10 @@ import {
 import revlumaIcon from "@/assets/revluma-icon.png";
 import {
   PILLAR_META,
+  buildConnectUrl,
   buildShareUrl,
   formatReceiptMarkdown,
+  persistScanContext,
   resolveApiBase,
   type ScanCheck,
   type ScanPillarKey,
@@ -218,6 +220,10 @@ export function ScanApp({ initialReport = null }: { initialReport?: StoreScanRep
   }, [preloaded]);
 
   useEffect(() => {
+    persistScanContext(report);
+  }, [report]);
+
+  useEffect(() => {
     if (!scanning) {
       setActiveStep(report ? AUDIT_STAGES.length : -1);
       return;
@@ -344,9 +350,8 @@ export function ScanApp({ initialReport = null }: { initialReport?: StoreScanRep
   const dashOffset = report ? circumference * (1 - report.score / 100) : circumference;
   const band = report ? bandMeta(report.score_band) : null;
   const shareUrl = report ? buildShareUrl(report) : "https://getrevluma.com/scan";
-  const connectHref = report
-    ? `/auth/signup?shop=${encodeURIComponent(report.store.domain)}&scan_id=${encodeURIComponent(report.scan_id)}`
-    : "/auth/signup";
+  const connectHref = buildConnectUrl(report, "/auth/signup");
+  const loginHref = buildConnectUrl(report, "/auth/login");
 
   const cartProbe = report?.diagnostics?.cart_probe;
   const ghostScripts = report?.diagnostics?.ghost_scripts;
@@ -379,7 +384,7 @@ export function ScanApp({ initialReport = null }: { initialReport?: StoreScanRep
               Sample Audit
             </button>
             <a
-              href="/auth/login"
+              href={loginHref}
               className="hidden min-h-9 items-center px-2.5 text-[0.84rem] font-medium text-[#3F3D4E] hover:text-[#0C0A1D] md:inline-flex"
             >
               Sign In

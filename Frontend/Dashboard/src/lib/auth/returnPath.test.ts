@@ -30,8 +30,8 @@ describe('return path through sign-up, sign-in and onboarding', () => {
     expect(win.revlumaAuth.destinationAfterSignIn({ onboarding_completed: false })).toBe('/auth/onboarding.html');
     expect(win.revlumaAuth.pendingNext()).toBe(INSTALL);
     expect(win.revlumaAuth.destinationAfterOnboarding()).toBe(INSTALL);
-    // Used once: a later onboarding goes to the billing plans screen as before.
-    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/settings/subscription');
+    // Used once: a later onboarding opens the Shopify integration setup directly.
+    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/integrations');
   });
 
   it('sends a returning merchant straight back to the link after sign-in', () => {
@@ -62,7 +62,32 @@ describe('return path through sign-up, sign-in and onboarding', () => {
     const win = load(`?next=${encodeURIComponent(next)}`);
     expect(win.sessionStorage.getItem('rv-next')).toBeNull();
     expect(win.revlumaAuth.destinationAfterSignIn({ onboarding_completed: true })).toBe('/dashboard/overview');
-    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/settings/subscription');
+    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/integrations');
+  });
+
+  it('carries scanned shop & scan_id across signup -> verify -> login -> onboarding -> /dashboard/integrations', () => {
+    const win = load('?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34', 'signup');
+    expect(win.sessionStorage.getItem('revluma_scanned_shop')).toBe('casa-carlini.myshopify.com');
+    expect(win.sessionStorage.getItem('revluma_scan_id')).toBe('casa-carlini-ab12cd34');
+    expect(win.revlumaAuth.withScanContext('verifyemail.html')).toBe(
+      'verifyemail.html?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34',
+    );
+    expect(win.revlumaAuth.destinationAfterSignIn({ onboarding_completed: false })).toBe(
+      '/auth/onboarding.html?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34',
+    );
+    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe(
+      '/dashboard/integrations?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34',
+    );
+    expect(win.revlumaAuth.destinationAfterSignIn({ onboarding_completed: true })).toBe(
+      '/dashboard/integrations?shop=casa-carlini.myshopify.com&scan_id=casa-carlini-ab12cd34',
+    );
+  });
+
+  it('rejects XSS/invalid shop and sample scan_id in scan context helpers', () => {
+    const win = load('?shop=<img src=x>.myshopify.com&scan_id=sample-storefront-audit', 'signup');
+    expect(win.revlumaAuth.pendingScannedShop()).toBeNull();
+    expect(win.revlumaAuth.pendingScanId()).toBeNull();
+    expect(win.revlumaAuth.destinationAfterOnboarding()).toBe('/dashboard/integrations');
   });
 
   it('ignores a tampered stored value', () => {

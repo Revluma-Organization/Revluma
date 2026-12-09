@@ -67,14 +67,34 @@ describe("Plan tab", () => {
     expect(within(premium).getByText(/\$276\/year/)).toBeInTheDocument();
   });
 
-  it("starts the trial of the chosen plan and cycle", async () => {
+  it("routes choosing a plan and cycle directly to Shopify App Billing checkout without a duplicate trial flow", async () => {
     serve({ "/billing/subscription": null });
-    apiMock.post.mockResolvedValue({ data: { success: true } });
     renderAt(<Subscription />);
     await screen.findByText("No plan yet");
     fireEvent.click(screen.getByRole("radio", { name: /Yearly/ }));
     fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Start free trial/ }));
-    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith("/billing/start-trial", { plan: "premium", billing_cycle: "annual" }, expect.anything()));
+    await screen.findByText("checkout page");
+    expect(apiMock.post).not.toHaveBeenCalled();
+  });
+
+  it("shows active workspace 7-day trial consistently instead of 'No plan yet'", async () => {
+    serve({
+      "/billing/subscription": {
+        plan: "free",
+        billing_cycle: null,
+        status: "trialing",
+        read_only: false,
+        days_remaining: 5,
+        trial_days_remaining: 5,
+        trial_ends_at: "2099-01-10T00:00:00Z",
+        current_period_end: null,
+      },
+    });
+    renderAt(<Subscription />);
+    expect(await screen.findByText("Free 7-day trial")).toBeInTheDocument();
+    expect(screen.getByTestId("current-plan")).toHaveTextContent("5 days left");
+    expect(screen.queryByText("No plan yet")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("plan-card-starter")).getByRole("button", { name: /Subscribe now/ })).toBeInTheDocument();
   });
 
   it("quotes a plan change before charging for it", async () => {
@@ -250,5 +270,26 @@ describe("Billing overview", () => {
     expect(screen.queryByText(/Free Plan|Tracked Visitors|API Requests/)).not.toBeInTheDocument();
     expect(screen.getByTestId("invoices-empty")).toHaveTextContent("No invoices yet");
     expect(screen.getByTestId("card-empty")).toHaveTextContent("Managed through Shopify Billing");
+  });
+
+  it("renders workspace trial honestly without claiming Renewal: Automatic", async () => {
+    serve({
+      "/billing/subscription": {
+        plan: "free",
+        billing_cycle: null,
+        status: "trialing",
+        days_remaining: 6,
+        trial_ends_at: "2099-01-10T00:00:00Z",
+        current_period_end: null,
+      },
+      "/billing/payment-methods": { default: null, last_payment_at: null },
+      "/billing/invoices": [],
+      "/billing/billing-information": { profile: null, fallback: { name: null, email: null }, country_hint: null },
+    });
+    renderAt(<BillingOverview />);
+    const planCard = await screen.findByTestId("plan-card");
+    expect(planCard).toHaveTextContent("7-day free trial");
+    expect(planCard).toHaveTextContent("Starts after Shopify approval");
+    expect(planCard).not.toHaveTextContent("Automatic");
   });
 });

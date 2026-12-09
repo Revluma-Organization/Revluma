@@ -188,6 +188,7 @@ test('scanPublicStorefront executes full v2 pipeline, handles competitor compari
             <head>
               <meta name="viewport" content="width=device-width,initial-scale=1">
               <title>Alpha Brand</title>
+              <script>window.Shopify = window.Shopify || {}; Shopify.shop = "alpha-brand-live.myshopify.com";</script>
               <script src="https://cdn.privy.io/widget.js"></script>
               <script>function asyncLoad() { var urls = ["https://cdn.privy.io/widget.js"]; }</script>
             </head>
@@ -305,6 +306,8 @@ test('scanPublicStorefront executes full v2 pipeline, handles competitor compari
 
   assert.equal(report.version, 2);
   assert.equal(report.persisted, true);
+  assert.equal(report.store.domain, 'alpha-brand.com');
+  assert.equal(report.store.myshopify_domain, 'alpha-brand-live.myshopify.com');
   assert.match(report.scan_id, /^alpha-brand-[a-f0-9]{8}$/);
   assert.ok(report.pillars && typeof report.pillars.checkout_cart === 'number');
   assert.ok(report.checks.some(c => c.id === 'ghost_app_scripts' && c.status === 'critical'));

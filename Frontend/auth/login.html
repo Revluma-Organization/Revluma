@@ -909,7 +909,13 @@
   </script>
   <script src="../assets/js/pageLoader.js"></script>
   <script src="/assets/js/domain-moved.js" defer></script>
-  <script>window.revlumaAuth && window.revlumaAuth.showInstallNotice(document.querySelector('.card'), 'signup.html');</script>
+  <script>
+    if (window.revlumaAuth) {
+      window.revlumaAuth.showInstallNotice(document.querySelector('.card'), 'signup.html');
+      window.revlumaAuth.showScanNotice(document.querySelector('.card'));
+      window.revlumaAuth.propagateScanContextLinks();
+    }
+  </script>
 </body>
 
 </html>
