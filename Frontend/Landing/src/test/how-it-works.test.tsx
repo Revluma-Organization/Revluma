@@ -21,35 +21,26 @@ describe("How it works (three steps)", () => {
     expect(within(el).getByText(HOW_IT_WORKS.description)).toBeInTheDocument();
   });
 
-  it("shows three numbered steps, in order, each with an icon circle, name, bold subhead and description", () => {
+  it("shows the three requested steps with their illustration and explanation", () => {
     const el = section();
     const items = within(el).getAllByRole("listitem");
-    expect(items).toHaveLength(3);
     const expected = [
-      ["Connect your store", "Bring your Shopify data into Revluma."],
-      ["Revluma analyzes your business", "Discover what's happening beneath the surface."],
-      ["Understand what matters. Know what to do next.", "Turn business intelligence into informed decisions."],
+      ["Connect your store", "Sign in through Shopify and review exactly which store records Revluma can access."],
+      ["Identify the leaks", "Revluma checks your orders, products and checkout activity for patterns behind lost sales."],
+      ["Decide what to fix first", "Review the evidence, approve a suggested fix and track what changes in your store."],
     ];
+    expect(items).toHaveLength(3);
     items.forEach((item, i) => {
-      const [label, title] = expected[i];
-      expect(item.querySelector(".hiw-step__kicker")?.textContent).toBe(`Step 0${i + 1}`);
-      expect(item.querySelector(".hiw-node__disc svg")).not.toBeNull();
-      expect(within(item).getByRole("heading", { level: 3 }).textContent).toBe(`Step ${i + 1}: ${label}`);
-      expect(item.querySelector(".hiw-step__title")?.textContent).toBe(title);
-      expect(within(item).getByText(HOW_IT_WORKS.steps[i].body)).toBeInTheDocument();
-      expect(item).toHaveAccessibleName(`Step ${i + 1}: ${label}`);
+      expect(within(item).getByRole("heading", { level: 3 }).textContent).toBe(expected[i][0]);
+      expect(within(item).getByText(expected[i][1])).toBeInTheDocument();
+      expect(item.querySelector(".hiw-art svg")).not.toBeNull();
     });
   });
 
-  it("draws the decorative infographic: one circle per step on a single weaving path ending in an arrow", () => {
+  it("renders one decorative illustration per step", () => {
     const el = section();
-    const diagram = el.querySelector(".hiw-diagram") as HTMLElement;
-    expect(diagram.getAttribute("aria-hidden")).toBe("true");
-    expect(diagram.querySelectorAll(".hiw-node")).toHaveLength(3);
-    expect(diagram.querySelectorAll(".hiw-path")).toHaveLength(1);
-    expect(diagram.querySelector(".hiw-path")?.getAttribute("d")?.match(/ A /g)).toHaveLength(3);
-    expect(diagram.querySelector(".hiw-arrow")).not.toBeNull();
-    expect(diagram.querySelectorAll(".hiw-dash")).toHaveLength(2);
+    expect(el.querySelectorAll(".hiw-art")).toHaveLength(3);
+    expect(el.querySelector(".hiw-steps")).toHaveAttribute("aria-label", "How Revluma works");
   });
 
   it("stays read-only: no automation, recovery or setup-time claims", () => {
