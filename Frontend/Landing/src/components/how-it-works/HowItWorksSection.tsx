@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
-import stepsReference from "@/assets/how-it-works/steps-reference.png";
+
+const stepsImage = import.meta.env.DEV ? "/steps-reference.webp" : "/landing-hero/steps-reference.webp";
 
 export function HowItWorksSection({ id }: { id?: string }) {
   return (
@@ -8,11 +9,13 @@ export function HowItWorksSection({ id }: { id?: string }) {
       <p className="sr-only">How it works</p>
       <img
         className="hiw-reference-image"
-        src={stepsReference}
+        src={stepsImage}
         alt=""
         aria-hidden="true"
         width="1894"
-        height="721"
+        height="720"
+        loading="eager"
+        decoding="async"
       />
       <ol className="sr-only">
         <li><strong>Connect your store.</strong> Sign in through Shopify and review exactly which store records Revluma can access.</li>

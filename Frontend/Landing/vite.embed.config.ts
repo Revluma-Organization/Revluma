@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   base: "/landing-hero/",
-  publicDir: false,
+  publicDir: "public",
   build: {
     outDir: "../landing-hero",
     emptyOutDir: true,
