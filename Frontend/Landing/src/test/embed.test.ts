@@ -51,7 +51,6 @@ describe("Homepage hero embed", () => {
       "how-it-works",
       "meet-rev",
       "founding-merchants",
-      "proof",
       "faq",
       "pricing",
       "get-started",

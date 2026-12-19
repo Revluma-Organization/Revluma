@@ -2,7 +2,7 @@
  * Embed build of the rebuilt landing sections for the current homepage
  * (Frontend/index.html): the nav + hero, the features section ("What
  * Revluma does"), how it works (three steps), Meet Rev, the Founding Merchants
- * Program, merchant feedback, the FAQ, pricing, the final CTA and the footer.
+ * Program, the FAQ, pricing, the final CTA and the footer.
  *
  * The homepage still runs on the Tailwind CDN with a dark global theme, so each
  * section renders inside its own shadow root on its host element: page styles
@@ -25,7 +25,6 @@ import { FeaturesSection } from "./components/features/FeaturesSection";
 import { HowItWorksSection } from "./components/how-it-works/HowItWorksSection";
 import { MeetRevSection } from "./components/meet-rev/MeetRevSection";
 import { FoundingSection } from "./components/founding/FoundingSection";
-import { ProofSection } from "./components/reviews/ProofSection";
 import { FaqSection } from "./components/faq/FaqSection";
 import { PricingSection } from "./components/pricing/PricingSection";
 import { FinalCtaSection } from "./components/final-cta/FinalCtaSection";
@@ -61,7 +60,6 @@ export const SECTIONS: Record<string, () => ReactNode> = {
   "how-it-works": () => <HowItWorksSection />,
   "meet-rev": () => <MeetRevSection />,
   "founding-merchants": () => <FoundingSection />,
-  proof: () => <ProofSection />,
   faq: () => <FaqSection />,
   pricing: () => <PricingSection />,
   "get-started": () => <FinalCtaSection />,
