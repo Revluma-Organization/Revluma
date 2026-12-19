@@ -31,8 +31,10 @@ describe("How it works (three steps)", () => {
   it("uses the supplied full-section artwork and a live free-trial CTA", () => {
     render(<App />);
     const section = screen.getByRole("region", { name: "Three steps to a healthier store." });
-    expect(section.querySelector(".hiw-reference-image")).toHaveAttribute("src");
+    expect(section.querySelector(".hiw-reference-image")).toHaveAttribute("src", "/steps-reference.webp");
     expect(section.querySelector(".hiw-reference-image")).toHaveAttribute("aria-hidden", "true");
+    expect(section.querySelector(".hiw-reference-image")).toHaveAttribute("loading", "eager");
+    expect(homepage).toContain('href="/landing-hero/steps-reference.webp" type="image/webp" fetchpriority="high"');
     expect(within(section).getByRole("link", { name: /start free trial/i })).toHaveAttribute("href", "/auth/signup");
   });
 
