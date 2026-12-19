@@ -1,0 +1,81 @@
+# STAGED — not deployed. Cloudflare Containers needs the Workers Paid plan
+# (~$5/month); until then the backend runs on Render free (see
+# deploy/render-free-tier.md) behind Cloudflare free DNS. Full cutover
+# runbook: deploy/cloudflare.md
+#
+# One Worker (revluma-api) fronts two containers:
+#   RevlumaNodeContainer    Express API   Backend/Dockerfile   port 8080
+#   RevlumaPythonContainer  FastAPI intel python/Dockerfile    port 8000
+#
+# getrevluma.com already lives on Cloudflare DNS (deploy/api-custom-domain.md),
+# so the API keeps its first-party hostname api.getrevluma.com: cookies stay
+# SameSite=Lax and no Shopify callback or webhook URL changes.
+
+name = "revluma-api"
+main = "cloudflare/worker.js"
+compatibility_date = "2026-12-01"
+
+routes = [
+  { pattern = "api.getrevluma.com", custom_domain = true }
+]
+
+[observability]
+enabled = true
+
+# Non-secret runtime configuration. cloudflare/worker.js passes every string
+# defined here — plus every `wrangler secret put` value — into both containers
+# when they start. Secrets never go in this file.
+[vars]
+NODE_ENV = "production"
+BACKEND_URL = "https://api.getrevluma.com"
+FRONTEND_URL = "https://getrevluma.com"
+PUBLIC_API_HOSTS = "api.getrevluma.com"
+SHOPIFY_REDIRECT_URI = "https://api.getrevluma.com/api/v1/shopify/callback"
+# Node reaches the Python service through the same hostname, under /_py/*
+# (the Worker strips the prefix and proxies to the Python container).
+PYTHON_SERVICE_URL = "https://api.getrevluma.com/_py"
+# Python on demand, exactly the Render policy in deploy/render-free-tier.md:
+# it sleeps after 15 idle minutes and wakes when Rev is used.
+PYTHON_ON_DEMAND = "true"
+# No nightly nap on Cloudflare — there is no 750-hour budget to protect.
+KEEPALIVE_NAP = "off"
+# Keep the Node API warm so its in-process scheduler keeps running on schedule
+# (same behaviour as on Render). Set to "off" to let the container sleep after
+# 15 idle minutes instead: background jobs pause and resume on the next
+# request (safe — their work waits in Postgres — but delayed).
+KEEPALIVE = "on"
+
+[[containers]]
+name = "node-api"
+class_name = "RevlumaNodeContainer"
+scheduling_policy = "durable_object"
+
+[containers.images.base]
+dockerfile = "./Backend/Dockerfile"
+
+[[containers]]
+name = "python-intel"
+class_name = "RevlumaPythonContainer"
+scheduling_policy = "durable_object"
+
+[containers.images.base]
+dockerfile = "./python/Dockerfile"
+
+[[durable_objects.bindings]]
+name = "REVLUMA_NODE"
+class_name = "RevlumaNodeContainer"
+
+[[durable_objects.bindings]]
+name = "REVLUMA_PYTHON"
+class_name = "RevlumaPythonContainer"
+
+# One named instance per service (idFromName in cloudflare/worker.js), so the
+# scheduler and sync leases keep their single-writer assumption. Instance size
+# and idle sleep are set in code: cloudflare/worker.js (basic, 15 min).
+[exports.RevlumaNodeContainer]
+type = "durable-object"
+storage = "sqlite"
+
+[exports.RevlumaPythonContainer]
+type = "durable-object"
+storage = "sqlite"

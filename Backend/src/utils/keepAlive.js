@@ -17,6 +17,17 @@
 //      UTC. Default 150 minutes in December 2026 (the month started with both
 //      services awake 24/7), 90 minutes in other months.
 //      KEEPALIVE_NAP_MINUTES=<n> overrides, KEEPALIVE_NAP=off disables.
+//
+// Prepared for the staged Cloudflare Containers migration
+// (deploy/cloudflare.md, requires the paid Workers plan): there the ping
+// doubles as what keeps the Node container — and its in-process scheduler —
+// awake, so the same defaults carry over, with two knobs that only matter
+// there:
+//
+//   - KEEPALIVE=off stops the ping entirely and lets the container sleep
+//     after its idle timeout (cloudflare/worker.js).
+//   - KEEPALIVE_NAP=off (set in wrangler.toml) disables the nightly nap;
+//     without it the nap would still apply, because Python runs on demand.
 
 const axios = require('axios');
 require('dotenv').config();
@@ -105,8 +116,17 @@ const pingAll = () => {
   }
 };
 
+/** KEEPALIVE=off disables the ping entirely (containers may sleep instead). */
+function keepAliveEnabled(env = process.env) {
+  return env.KEEPALIVE !== 'off';
+}
+
 const startKeepAlive = () => {
   if (intervalHandle) return;
+  if (!keepAliveEnabled()) {
+    logger.info('keepalive_disabled', { reason: 'KEEPALIVE=off' });
+    return;
+  }
   logger.info('keepalive_started', {
     backend: BACKEND_URL,
     python: shouldPingPython() ? process.env.PYTHON_SERVICE_URL : (process.env.PYTHON_SERVICE_URL ? 'on demand (not pinged)' : 'not configured'),
@@ -133,6 +153,7 @@ module.exports = {
   startKeepAlive,
   stopKeepAlive,
   keepAliveBackend: pingAll,
+  keepAliveEnabled,
   napMinutesFor,
   isNapTime,
   shouldPingPython,

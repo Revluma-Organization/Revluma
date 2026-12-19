@@ -1,14 +1,16 @@
 'use strict';
 
 // Render free hours: the keep-alive pings only the backend (Python runs on
-// demand) and skips the backend's own ping during a short nightly nap that
-// ends at 05:30 UTC, when .github/workflows/backend-wake.yml wakes it.
+// demand) and skips the backend's own ping during a short nightly nap ending
+// at 05:30 UTC, when .github/workflows/backend-wake.yml wakes it.
+// KEEPALIVE=off disables the ping entirely (a container-sleep knob prepared
+// for the staged Cloudflare migration, deploy/cloudflare.md).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { napMinutesFor, isNapTime, shouldPingPython, _ping, NAP_END_UTC_MINUTE } = require('../keepAlive');
+const { napMinutesFor, isNapTime, shouldPingPython, keepAliveEnabled, _ping, NAP_END_UTC_MINUTE } = require('../keepAlive');
 
 const RENDER = { RENDER: 'true' };
 const at = (iso) => new Date(iso);
@@ -68,6 +70,21 @@ test('the backend ping is skipped during the nap and sent otherwise', async () =
     if (previous === undefined) delete process.env.RENDER;
     else process.env.RENDER = previous;
   }
+});
+
+test('KEEPALIVE=off disables the ping so a container can sleep', () => {
+  assert.equal(keepAliveEnabled({}), true, 'on by default');
+  assert.equal(keepAliveEnabled({ KEEPALIVE: 'on' }), true);
+  assert.equal(keepAliveEnabled({ KEEPALIVE: 'off' }), false);
+  assert.equal(keepAliveEnabled({ KEEPALIVE_NAP: 'off' }), true, 'the nap switch is separate');
+});
+
+test('no nap is computed without an explicit Render/on-demand setting', () => {
+  assert.equal(napMinutesFor(at('2026-12-15T04:00:00Z'), { KEEPALIVE_NAP: 'off' }), 0);
+  assert.equal(napMinutesFor(at('2027-01-15T04:00:00Z'), { PYTHON_ON_DEMAND: 'true' }), 90,
+    'on-demand Python outside Render still gets the default nap unless disabled');
+  assert.equal(napMinutesFor(at('2026-12-15T04:00:00Z'), { PYTHON_ON_DEMAND: 'true' }), 150,
+    'the longer December 2026 nap applies on Render and elsewhere alike');
 });
 
 test('the GitHub wake-up workflow fires just after the nap ends', () => {

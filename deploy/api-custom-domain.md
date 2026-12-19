@@ -10,6 +10,10 @@ connect lost its state cookies.
 first-party and are kept. Both hostnames keep working; the onrender.com name
 stays for webhooks, keepalive and scripts.
 
+> A Cloudflare Containers migration is prepared but **staged** — it requires
+> the paid Workers plan, see deploy/cloudflare.md. Until it runs, the
+> Render + Cloudflare-DNS setup below is the live configuration.
+
 ## Setup (one time)
 
 1. **Render** → Revluma-backend → Settings → Custom Domains → Add

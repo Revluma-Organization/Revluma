@@ -2,5 +2,11 @@
   "name": "revluma-frontend",
   "version": "1.0.0",
   "private": true,
-  "description": "Revluma — AI operational intelligence for Shopify commerce"
+  "description": "Revluma — AI operational intelligence for Shopify commerce",
+  "scripts": {
+    "deploy:backend": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
 }

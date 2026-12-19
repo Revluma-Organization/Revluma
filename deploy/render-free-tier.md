@@ -1,5 +1,38 @@
 # Render free plan: keeping inside 750 hours
 
+## Two free limits, not one — check BOTH mid-month
+
+The instance-hours budget below is only half of Render's free ceiling. The
+Hobby workspace also gets **5 GB of outbound bandwidth per month**, and
+hitting either limit suspends **every** free service in the workspace until
+the monthly reset:
+
+| Limit | Hit on | Evidence |
+|---|---|---|
+| 750 instance hours | 2026-10-16 | Render: "[Important] Your free services have been suspended" |
+| 5 GB bandwidth | 2026-11-07 | Render: "Workspace suspended — free bandwidth limit reached" |
+| Suspected again ~2026-12-11 | backend down since; no hours math can explain it (two services max out at 48 h/day, so 750 h needs 15+ days) | wake workflow failing since 2026-12-11 |
+
+Both limits reset on the 1st and services resume automatically — no email
+action needed, but **restore any paused Supabase project first**, or the
+backend crash-loops on a dead database the moment it wakes.
+
+**Around the 15th of every month: Render → Billing → check instance hours
+*and* bandwidth on one screen.** If bandwidth is past ~3 GB with half the
+month left, pause background syncs or cut `STORE_SYNC` frequency before the
+suspension cuts you off. While the service is suspended the database sees no
+traffic, so Supabase Free also auto-pauses it after 7 days
+("Revluma-Database", paused 2026-12-18) — restore it in the Supabase
+dashboard before Render comes back.
+
+## Keeping inside 750 hours
+
+> **Active — nothing has moved to Cloudflare.** Both services run on
+> Render's free plan behind Cloudflare free DNS. A Cloudflare Containers
+> migration is fully prepared but **staged only**: it requires the paid
+> Workers plan (~$5/month), see deploy/cloudflare.md. The nightly nap and
+> `.github/workflows/backend-wake.yml` below are live policy.
+
 Both services run on Render's free plan in one workspace:
 
 | Service | URL |

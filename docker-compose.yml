@@ -1,0 +1,71 @@
+# Revluma self-hosted production stack — PREPARED, NOT ACTIVE.
+#
+# Production still runs on Render free tier. This file is what runs on a
+# replacement VM (Oracle Cloud Always Free — see deploy/free-host.md) once
+# that runbook is executed. It reuses the same two images prepared for the
+# staged Cloudflare migration (Backend/Dockerfile, python/Dockerfile).
+#
+# On the VM:
+#   1. create Backend/.env.production   (gitignored — see deploy/env.vm.example)
+#   2. docker compose build
+#   3. docker compose up -d --profile tunnel     # tunnel profile adds cloudflared
+#
+# After the cutover the public hostname api.getrevluma.com is served by the
+# cloudflared tunnel → node-api:8080. Nothing is exposed on the public
+# internet except the tunnel's outbound connection.
+
+services:
+  node-api:
+    build:
+      context: ./Backend
+    image: revluma-node:local
+    restart: always
+    env_file: ./Backend/.env.production
+    environment:
+      # Overrides that must win over anything copied from Render's env tab:
+      NODE_ENV: production
+      PORT: "8080"
+      PYTHON_SERVICE_URL: http://python-intel:8000   # in-stack, not Render's URL
+      KEEPALIVE: "off"        # always-on VM: no self-ping (Render-era knob)
+      KEEPALIVE_NAP: "off"
+      PYTHON_ALWAYS_ON: "true" # python-intel runs continuously in this stack
+    ports:
+      - "127.0.0.1:8080:8080" # localhost only; cloudflared fronts the world
+    depends_on:
+      - python-intel
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s      # prestart runs `prisma migrate deploy`
+
+  python-intel:
+    build:
+      context: ./python
+    image: revluma-python:local
+    restart: always
+    env_file: ./Backend/.env.production
+    environment:
+      PORT: "8000"
+    # Never published on the host: only node-api reaches it over the compose
+    # network via PYTHON_SERVICE_URL=http://python-intel:8000.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  cloudflared:
+    # Optional ingress: docker compose --profile tunnel up -d
+    # TUNNEL_TOKEN comes from Backend/.env.production (Cloudflare Zero Trust
+    # → Networks → Tunnels). Public hostname: api.getrevluma.com
+    #   → service URL http://node-api:8080   (resolves inside this network)
+    image: cloudflare/cloudflared:latest
+    restart: always
+    profiles: ["tunnel"]
+    env_file: ./Backend/.env.production
+    command: ["tunnel", "--no-autoupdate", "run"]
+    depends_on:
+      - node-api

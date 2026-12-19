@@ -8,6 +8,11 @@
  * other browsers that block third-party cookies keep them, and they can use
  * SameSite=Lax. Requests through the onrender.com hostname stay cross-site.
  *
+ * The staged Cloudflare router (cloudflare/worker.js) may hand the container
+ * an internal Host header, so it sends the original hostname in
+ * x-forwarded-host, which requestHostname prefers when present. On Render the
+ * header is absent and behaviour is unchanged.
+ *
  * Override with PUBLIC_API_HOSTS (comma-separated) if the domain changes.
  */
 const DEFAULT_FIRST_PARTY_API_HOSTS = ['api.getrevluma.com'];
@@ -22,12 +27,18 @@ function firstPartyApiHosts(env = process.env) {
   return configured.length ? configured : DEFAULT_FIRST_PARTY_API_HOSTS;
 }
 
+/** A header value (string or list), first entry only, lower-cased, no port. */
+function normalizeHostname(value) {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (typeof raw !== 'string') return null;
+  const hostname = raw.split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
+  return HOSTNAME.test(hostname) ? hostname : null;
+}
+
 /** The hostname the client connected to, lower-cased, without the port. */
 function requestHostname(req) {
-  const raw = req?.headers?.host;
-  if (typeof raw !== 'string') return null;
-  const hostname = raw.trim().toLowerCase().replace(/:\d+$/, '');
-  return HOSTNAME.test(hostname) ? hostname : null;
+  const headers = req?.headers || {};
+  return normalizeHostname(headers['x-forwarded-host']) || normalizeHostname(headers['host']);
 }
 
 function isFirstPartyApiHost(req, env = process.env) {

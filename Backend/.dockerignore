@@ -1,0 +1,11 @@
+# Not needed inside the image (and never shipped: secrets must arrive as
+# container environment, see cloudflare/worker.js).
+node_modules
+.env
+.env.*
+!.env.example
+docs
+tests
+coverage
+*.log
+migration_temp.sql
