@@ -559,7 +559,7 @@ function Answer({ id, latest = false }: { id: TurnId; latest?: boolean }) {
 
 /* ---- Conversation ---------------------------------------------------------- */
 
-function Conversation() {
+export function Conversation() {
   const appRef = useRef<HTMLElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const turnRef = useRef<HTMLDivElement>(null);

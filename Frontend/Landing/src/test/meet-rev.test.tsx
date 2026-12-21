@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import App from "@/App";
 import { MEET_REV } from "@/content";
+import { REV } from "@/site/copy";
 
 const homepage = readFileSync(resolve(__dirname, "../../../index.html"), "utf8");
 const T = MEET_REV.turns;
@@ -10,7 +11,7 @@ const wait = { timeout: 3000 };
 
 function section() {
   render(<App />);
-  return screen.getByRole("region", { name: `${MEET_REV.headline.lead} ${MEET_REV.headline.accent}` });
+  return screen.getByRole("region", { name: `${REV.title.lead} ${REV.title.accent}` });
 }
 
 async function reply(el: HTMLElement, label: string) {
@@ -18,10 +19,10 @@ async function reply(el: HTMLElement, label: string) {
 }
 
 describe("Meet Rev (a mock of the Rev Intelligence chat)", () => {
-  it("renders the approved headline and intro", () => {
+  it("renders the section headline and intro", () => {
     const el = section();
-    expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe("Don't just look at the numbers.Understand what they mean.");
-    expect(within(el).getByText(MEET_REV.description)).toBeInTheDocument();
+    expect(within(el).getByRole("heading", { level: 2 }).textContent).toBe(`${REV.title.lead} ${REV.title.accent}`);
+    expect(within(el).getByText(REV.body)).toBeInTheDocument();
   });
 
   it("labels the chat as a demonstration with sample data, inside the app chrome", () => {
@@ -148,9 +149,11 @@ describe("Meet Rev (a mock of the Rev Intelligence chat)", () => {
     expect(all).not.toMatch(/[$€£₦]\s?\d/);
   });
 
-  it("replaces the old stats section on the homepage", () => {
-    expect(homepage).toContain('<div id="meet-rev" class="revluma-section" data-pending>');
-    expect(homepage).not.toMatch(/Brands Active|Avg\. Revenue Lift|Revenue Recovered|Avg\. Setup Time|class="[^"]*counter/);
-    expect(homepage.indexOf('id="how-it-works"')).toBeLessThan(homepage.indexOf('id="meet-rev"'));
+  it("sits after How it works on the homepage, with no unverifiable stats", () => {
+    const { container } = render(<App />);
+    const html = container.innerHTML;
+    expect(html.indexOf('id="how-it-works"')).toBeGreaterThan(-1);
+    expect(html.indexOf('id="how-it-works"')).toBeLessThan(html.indexOf('id="meet-rev"'));
+    expect(homepage + html).not.toMatch(/Brands Active|Avg\. Revenue Lift|Revenue Recovered|Avg\. Setup Time/);
   });
 });

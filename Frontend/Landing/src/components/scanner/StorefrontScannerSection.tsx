@@ -59,6 +59,23 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const runScanRef = useRef<typeof runScan>(null!);
+
+  // Scan forms elsewhere on the page (hero, final CTA) hand their domain to
+  // this section, which runs the real scan and shows the report here.
+  useEffect(() => {
+    const onScan = (event: Event) => {
+      const detail = (event as CustomEvent<{ domain?: string }>).detail;
+      if (!detail?.domain) return;
+      setDomain(detail.domain);
+      const reduce = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      sectionRef.current?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "start" });
+      void runScanRef.current({ override: detail.domain });
+    };
+    window.addEventListener("revluma:scan", onScan);
+    return () => window.removeEventListener("revluma:scan", onScan);
+  }, []);
 
   useEffect(() => {
     if (!scanning) {
@@ -78,8 +95,8 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
     return report.checks.filter((c) => c.status === filter);
   }, [report, filter]);
 
-  async function runScan({ sample = false }: { sample?: boolean } = {}) {
-    const trimmed = domain.trim();
+  async function runScan({ sample = false, override }: { sample?: boolean; override?: string } = {}) {
+    const trimmed = (override ?? domain).trim();
     if (!sample && !trimmed) {
       setError("Enter your storefront domain such as brand.com or store.myshopify.com.");
       inputRef.current?.focus();
@@ -114,6 +131,8 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
       setScanning(false);
     }
   }
+
+  runScanRef.current = runScan;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -155,6 +174,7 @@ export function StorefrontScannerSection({ id = "live-scan" }: { id?: string }) 
 
   return (
     <section
+      ref={sectionRef}
       id={id}
       aria-labelledby="scanner-heading"
       className="sc-section py-16 sm:py-20 lg:py-24"

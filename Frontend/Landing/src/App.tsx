@@ -1,37 +1,40 @@
-import { Hero } from "./components/Hero";
-import { Navbar } from "./components/Navbar";
+import { SiteNav } from "./site/SiteNav";
+import { Hero } from "./site/Hero";
+import { LoopSection, WhySection } from "./site/Story";
+import { GradesSection, ProofSection, RevSection, SafetySection } from "./site/Trust";
+import { FaqSection, FinalCta, PricingSection, SiteFooter } from "./site/Convert";
 import { StorefrontScannerSection } from "./components/scanner/StorefrontScannerSection";
-import { FeaturesSection } from "./components/features/FeaturesSection";
-import { HowItWorksSection } from "./components/how-it-works/HowItWorksSection";
-import { MeetRevSection } from "./components/meet-rev/MeetRevSection";
-import { FoundingSection } from "./components/founding/FoundingSection";
-import { FaqSection } from "./components/faq/FaqSection";
-import { PricingSection } from "./components/pricing/PricingSection";
-import { FinalCtaSection } from "./components/final-cta/FinalCtaSection";
-import { FooterSection } from "./components/footer/FooterSection";
 
+/**
+ * The Revluma homepage (rebuild 2026-12, "evidence ledger").
+ *
+ * Story order: promise + free scan, the gap (why), the loop (how), Rev,
+ * evidence grades, real proof, the live scanner, control and safety,
+ * pricing, FAQ, and a closing scan.
+ */
 export default function App() {
   return (
     <>
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-white"
-      >
+      <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <Navbar />
+      <SiteNav />
       <main id="main">
         <Hero />
-        <StorefrontScannerSection id="live-scan" />
-        <FeaturesSection id="platform" />
-        <HowItWorksSection id="how-it-works" />
-        <MeetRevSection id="meet-rev" />
-        <FoundingSection id="founding-merchants" />
-        <FaqSection id="faq" />
-        <PricingSection id="pricing" />
-        <FinalCtaSection id="get-started" />
+        <WhySection />
+        <LoopSection />
+        <RevSection />
+        <GradesSection />
+        <ProofSection />
+        <div className="scanner-wrap">
+          <StorefrontScannerSection id="live-scan" />
+        </div>
+        <SafetySection />
+        <PricingSection />
+        <FaqSection />
+        <FinalCta />
       </main>
-      <FooterSection />
+      <SiteFooter />
     </>
   );
 }
