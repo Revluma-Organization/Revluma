@@ -103,8 +103,20 @@ export interface ScanState {
 const INITIAL: ScanState = { phase: "idle", target: null, isSample: false, step: -1, elapsedMs: 0, report: null, error: null };
 
 /** Drives one scan at a time: start, cancel, timeout and the paced check list. */
-export function useStoreScan() {
-  const [state, setState] = useState<ScanState>(INITIAL);
+function doneState(report: StoreScanReport): ScanState {
+  return {
+    phase: "done",
+    target: report.store.domain,
+    isSample: report.is_sample,
+    step: SCAN_CHECKS.length,
+    elapsedMs: report.duration_ms,
+    report,
+    error: null,
+  };
+}
+
+export function useStoreScan(initialReport: StoreScanReport | null = null) {
+  const [state, setState] = useState<ScanState>(() => (initialReport ? doneState(initialReport) : INITIAL));
   const controllerRef = useRef<AbortController | null>(null);
   const cancelledRef = useRef(false);
   const startedAtRef = useRef(0);
@@ -126,7 +138,7 @@ export function useStoreScan() {
     return () => window.clearInterval(timer);
   }, [state.phase]);
 
-  const start = useCallback(async (opts: { domain?: string; sample?: boolean }) => {
+  const start = useCallback(async (opts: { domain?: string; sample?: boolean; compareDomain?: string | null }) => {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -140,7 +152,11 @@ export function useStoreScan() {
       const response = await fetch(`${resolveApiBase()}/public/store-scan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(opts.sample ? { sample: true } : { domain: opts.domain }),
+        body: JSON.stringify(
+          opts.sample
+            ? { sample: true }
+            : { domain: opts.domain, ...(opts.compareDomain ? { compareDomain: opts.compareDomain } : {}) },
+        ),
         signal: controller.signal,
       });
       const payload = (await response.json().catch(() => null)) as
@@ -181,13 +197,20 @@ export function useStoreScan() {
     controllerRef.current?.abort();
   }, []);
 
+  /** Show a report that was loaded some other way (a saved /scan/<id> card). */
+  const hydrate = useCallback((report: StoreScanReport) => {
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    setState(doneState(report));
+  }, []);
+
   const reset = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
     setState(INITIAL);
   }, []);
 
-  return { state, start, cancel, reset };
+  return { state, start, cancel, reset, hydrate };
 }
 
 export function formatSeconds(ms: number): string {

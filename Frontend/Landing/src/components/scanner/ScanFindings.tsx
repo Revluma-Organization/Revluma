@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Check, Copy, ExternalLink, Link2 } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Download, ExternalLink, Link2 } from "lucide-react";
 import { SIGN_UP_URL } from "@/content";
 import { buildConnectUrl, buildShareUrl, formatReceiptMarkdown, type ScanCheck, type StoreScanReport } from "./scannerTypes";
 
@@ -29,7 +29,50 @@ function useCopy() {
 }
 
 /** Full-width findings under the scanner: filterable, worst first, with the share and connect actions. */
-export function ScanFindings({ report }: { report: StoreScanReport }) {
+interface FindingsProps {
+  report: StoreScanReport;
+  /** How many findings to show before "Show more"; null shows all. */
+  previewCount?: number | null;
+  /** Show the raw proof receipt toggle on each finding. */
+  showReceipts?: boolean;
+  /** Offer a Markdown download next to the copy actions. */
+  allowExport?: boolean;
+  /** Link the leak card (hide on the card page itself). */
+  linkCard?: boolean;
+}
+
+function downloadMarkdown(report: StoreScanReport) {
+  const blob = new Blob([formatReceiptMarkdown(report)], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `revluma-scan-${report.store.domain}.md`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function ReceiptToggle({ receipt }: { receipt: Record<string, unknown> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="scx-btn scx-btn--link -ml-1 text-[0.8rem]">
+        <ChevronDown size={14} className={`transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+        {open ? "Hide machine receipt" : "Inspect machine receipt"}
+      </button>
+      {open && <pre className="scx-receipt">{JSON.stringify(receipt, null, 2)}</pre>}
+    </div>
+  );
+}
+
+export function ScanFindings({
+  report,
+  previewCount = PREVIEW_COUNT,
+  showReceipts = false,
+  allowExport = false,
+  linkCard = true,
+}: FindingsProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const { copied, copy } = useCopy();
 
@@ -39,7 +82,7 @@ export function ScanFindings({ report }: { report: StoreScanReport }) {
   );
   const [expanded, setExpanded] = useState(false);
   const filtered = filter === "all" ? sorted : sorted.filter((c) => c.status === filter);
-  const visible = expanded ? filtered : filtered.slice(0, PREVIEW_COUNT);
+  const visible = expanded || previewCount === null ? filtered : filtered.slice(0, previewCount);
   const hidden = filtered.length - visible.length;
 
   const tabs: Array<{ key: Filter; label: string; count: number }> = [
@@ -112,6 +155,7 @@ export function ScanFindings({ report }: { report: StoreScanReport }) {
                         {check.fix_hint}
                       </p>
                     )}
+                    {showReceipts && check.proof_receipt && <ReceiptToggle receipt={check.proof_receipt} />}
                   </div>
                 </div>
               </li>
@@ -165,10 +209,18 @@ export function ScanFindings({ report }: { report: StoreScanReport }) {
             {copied === "receipt" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
             {copied === "receipt" ? "Receipt copied" : "Copy receipt"}
           </button>
-          <a href={sharePath} className="scx-btn scx-btn--onDark">
-            Full store leak card
-            <ExternalLink size={13} aria-hidden="true" />
-          </a>
+          {allowExport && (
+            <button type="button" onClick={() => downloadMarkdown(report)} className="scx-btn scx-btn--onDark">
+              <Download size={14} aria-hidden="true" />
+              Download .md
+            </button>
+          )}
+          {linkCard && (
+            <a href={sharePath} className="scx-btn scx-btn--onDark">
+              Full store leak card
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          )}
         </div>
       </div>
     </div>

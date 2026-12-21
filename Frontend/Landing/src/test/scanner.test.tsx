@@ -197,9 +197,9 @@ describe("20-second Storefront Leak Scanner", () => {
     };
 
     render(<ScanApp initialReport={withCompare} />);
-    expect(screen.getByRole("heading", { name: "casa-carlini.myshopify.com" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /what we found on casa-carlini\.myshopify\.com/i })).toBeInTheDocument();
     expect(screen.getByText(/Head-to-Head Benchmark/i)).toBeInTheDocument();
-    expect(screen.getByText(/Connect Shopify \(30s\) to see exact \$ at risk/i)).toBeInTheDocument();
+    expect(screen.getByText(/Connect casa-carlini\.myshopify\.com to see which of these leaks cost you orders/i)).toBeInTheDocument();
 
     const inspectBtn = screen.getAllByRole("button", { name: /inspect machine receipt/i })[0];
     fireEvent.click(inspectBtn);

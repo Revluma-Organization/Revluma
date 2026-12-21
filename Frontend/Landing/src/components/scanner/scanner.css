@@ -438,6 +438,20 @@
   font-size: 0.74rem;
 }
 
+.scx-receipt {
+  margin-top: 0.5rem;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.6rem;
+  border: 1px solid #E8E6E1;
+  background: #FFFFFF;
+  color: #3F3D4E;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
 .scx-cta {
   padding: 1.5rem;
   border-radius: 1.1rem;
@@ -445,7 +459,21 @@
 }
 
 @media (min-width: 1024px) {
-  .scx-cta {
+  .scx-receipt {
+  margin-top: 0.5rem;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.6rem;
+  border: 1px solid #E8E6E1;
+  background: #FFFFFF;
+  color: #3F3D4E;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  line-height: 1.55;
+}
+
+.scx-cta {
     padding: 1.75rem 2rem 1.25rem;
   }
 }
