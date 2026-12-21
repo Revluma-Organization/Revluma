@@ -24,15 +24,18 @@ export const CTA = {
 } as const;
 
 export const SCANNER = {
-  eyebrow: "20-Second Storefront Leak Scanner",
+  kicker: "Free storefront scan",
   headline: {
-    lead: "Test your storefront before",
-    accent: "you connect a single token.",
+    lead: "Find the leaks shoppers hit",
+    accent: "before you connect a thing.",
   },
   description:
-    "Enter any public Shopify domain. We audit live cart AJAX flow, dead product links, leftover app scripts, mobile speed, express wallets, and AI readiness right now.",
-  cta: "Scan Store Free",
+    "Enter any public Shopify domain. In one 20-second pass Revluma adds a real product to cart, follows the checkout handoff, crawls for dead links and times your mobile page, then shows you the evidence.",
+  helper: "Custom domains and .myshopify.com addresses both work.",
+  facts: ["No sign up", "20-second scan", "Shareable report"],
+  cta: "Scan store free",
   sampleButton: "Run sample store audit",
+  fullScanner: "Open dedicated scanner",
 } as const;
 
 export const HERO = {
