@@ -1,0 +1,66 @@
+name: Deploy to Oracle
+
+# Rebuilds and restarts the Revluma stack on the Oracle VM when backend,
+# python or deploy config changes land on main. Builds happen on the VM
+# itself (native arch, no registry, no cross-compile).
+#
+# Required repo secrets:
+#   ORACLE_SSH_HOST  — VM public IP or hostname
+#   ORACLE_SSH_USER  — e.g. ubuntu
+#   ORACLE_SSH_KEY   — private key for that user
+#
+# Rollback: re-run this workflow from the previous good commit
+# (Actions → Deploy to Oracle → Re-run), or on the VM:
+#   cd /opt/revluma && git reset --hard <good-sha> && cd deploy/oracle && docker compose up -d --build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Backend/**"
+      - "python/**"
+      - "deploy/oracle/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-oracle
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and restart on the VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: "SSH: pull, rebuild, restart, report"
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.ORACLE_SSH_HOST }}
+          username: ${{ secrets.ORACLE_SSH_USER }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          script_stop: true
+          script: |
+            set -e
+            cd /opt/revluma
+            git fetch origin main
+            git reset --hard origin/main
+            cd deploy/oracle
+            docker compose build --pull
+            docker compose up -d
+            docker compose ps
+
+      - name: Verify API health through the public edge
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS -m 15 https://api.getrevluma.com/health > /tmp/health.json; then
+              cat /tmp/health.json
+              exit 0
+            fi
+            echo "attempt $i: not healthy yet, waiting 20s"
+            sleep 20
+          done
+          echo "API did not become healthy" >&2
+          exit 1

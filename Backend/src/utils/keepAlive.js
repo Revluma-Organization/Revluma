@@ -68,6 +68,19 @@ function shouldPingPython(env = process.env) {
   return Boolean(env.PYTHON_SERVICE_URL) && !pythonPresence.isOnDemand(env);
 }
 
+/**
+ * The whole keep-alive loop only runs on Render, whose free plan sleeps idle
+ * services and caps the workspace at 750 hours a month. Off Render (the
+ * Oracle VM — nothing sleeps there) pinging ourselves is pure noise, so the
+ * loop stays off. KEEPALIVE=on forces it on anywhere; KEEPALIVE=off disables
+ * it anywhere.
+ */
+function shouldKeepAliveRun(env = process.env) {
+  if (env.KEEPALIVE === 'off') return false;
+  if (env.KEEPALIVE === 'on') return true;
+  return env.RENDER === 'true';
+}
+
 const ping = async (url, name, { http = axios, now = () => new Date() } = {}) => {
   if (name === 'node-backend' && isNapTime(now())) return 'napping';
   try {
@@ -107,6 +120,12 @@ const pingAll = () => {
 
 const startKeepAlive = () => {
   if (intervalHandle) return;
+  if (!shouldKeepAliveRun()) {
+    logger.info('keepalive_skipped', {
+      reason: process.env.KEEPALIVE === 'off' ? 'disabled' : 'not_on_render',
+    });
+    return;
+  }
   logger.info('keepalive_started', {
     backend: BACKEND_URL,
     python: shouldPingPython() ? process.env.PYTHON_SERVICE_URL : (process.env.PYTHON_SERVICE_URL ? 'on demand (not pinged)' : 'not configured'),
@@ -136,6 +155,7 @@ module.exports = {
   napMinutesFor,
   isNapTime,
   shouldPingPython,
+  shouldKeepAliveRun,
   _ping: ping,
   NAP_END_UTC_MINUTE,
 };

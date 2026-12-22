@@ -1,0 +1,29 @@
+# Revluma API edge on the Oracle VM.
+# Caddy provisions and renews its own Let's Encrypt certificate. That works
+# behind Cloudflare in both modes:
+#   - DNS-only (grey cloud): HTTP-01 / TLS-ALPN both work.
+#   - Proxied (orange cloud): Cloudflare passes /.well-known through, and
+#     connects to this origin over HTTPS — set the zone to Full (strict).
+api.getrevluma.com {
+	encode zstd gzip
+
+	reverse_proxy backend:8080 {
+		health_uri /health
+		health_interval 30s
+		health_timeout 5s
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	# Shopify webhooks and store sync can be slow; give them room.
+	servers {
+		timeouts {
+			read_body 60s
+			write      120s
+		}
+	}
+}
