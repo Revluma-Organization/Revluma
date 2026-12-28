@@ -42,9 +42,11 @@ if [ -n "$EXISTING" ] && [ "$EXISTING" != "null" ]; then
   exit 0
 fi
 
-say "Availability domain"
-AD=$(oci iam availability-domain list --query 'data[0].name' --raw-output)
-printf 'AD: %s\n' "$AD"
+say "Availability domains"
+# A1 capacity comes and goes per availability domain, so the launch step below
+# walks every AD. DEPLOY_ADS can pin one: DEPLOY_ADS=KvCs:US-CHICAGO-1-AD-2
+ADS="${DEPLOY_ADS:-$(oci iam availability-domain list --query 'data[].name' --raw-output)}"
+printf 'ADs: %s\n' "$(printf '%s ' $ADS)"
 
 say "Ubuntu image compatible with $SHAPE"
 IMAGE=""
@@ -125,23 +127,60 @@ else
 fi
 printf 'public key: %s\n' "$(cat "$KEY.pub")"
 
-say "Launching $NAME — $OCPUS OCPU / ${MEM_GB} GB / ${BOOT_GB} GB boot"
+say "Launching $NAME"
 SOURCE=$(printf '{"sourceType":"image","imageId":"%s","bootVolumeSizeInGBs":%s}' "$IMAGE" "$BOOT_GB")
-CONFIG=$(printf '{"ocpus":%s,"memoryInGBs":%s}' "$OCPUS" "$MEM_GB")
 
-INSTANCE=$(oci compute instance launch \
-  --compartment-id "$TENANCY" \
-  --availability-domain "$AD" \
-  --display-name "$NAME" \
-  --shape "$SHAPE" \
-  --shape-config "$CONFIG" \
-  --source-details "$SOURCE" \
-  --subnet-id "$SUBNET" \
-  --assign-public-ip true \
-  --ssh-authorized-keys-file "$KEY.pub" \
-  --wait-for-state RUNNING \
-  --wait-interval-seconds 10 \
-  --query 'data.id' --raw-output) || die "launch failed — if it says 'Out of host capacity', retry with OCPUS=2 MEM_GB=12"
+# "Out of host capacity" is a 500 with that message and creates nothing, so
+# retrying is free. Walk the sizes from best to smallest, and every AD, before
+# giving up. SIZES can pin one combination: SIZES="2:12"
+SIZE_LIST="${SIZES:-4:24 2:12 1:6}"
+INSTANCE=""
+LAUNCHED=0
+: > /tmp/launch.err
+
+for AD_TRY in $ADS; do
+  for SIZE in $SIZE_LIST; do
+    OCPUS_TRY="${SIZE%%:*}"
+    MEM_TRY="${SIZE##*:}"
+    CONFIG=$(printf '{"ocpus":%s,"memoryInGBs":%s}' "$OCPUS_TRY" "$MEM_TRY")
+    printf '  trying %s  %s OCPU / %s GB ... ' "$AD_TRY" "$OCPUS_TRY" "$MEM_TRY"
+    if INSTANCE=$(oci compute instance launch \
+          --compartment-id "$TENANCY" \
+          --availability-domain "$AD_TRY" \
+          --display-name "$NAME" \
+          --shape "$SHAPE" \
+          --shape-config "$CONFIG" \
+          --source-details "$SOURCE" \
+          --subnet-id "$SUBNET" \
+          --assign-public-ip true \
+          --ssh-authorized-keys-file "$KEY.pub" \
+          --wait-for-state RUNNING \
+          --wait-interval-seconds 10 \
+          --query 'data.id' --raw-output 2>/tmp/launch.err); then
+      LAUNCHED=1
+      AD="$AD_TRY"
+      OCPUS="$OCPUS_TRY"
+      MEM_GB="$MEM_TRY"
+      printf 'created\n'
+      break 2
+    fi
+    if grep -qi 'out of host capacity' /tmp/launch.err; then
+      printf 'no capacity\n'
+    else
+      printf 'failed\n'
+      cat /tmp/launch.err >&2
+      die "launch failed for a reason other than capacity — see the error above"
+    fi
+    sleep 5
+  done
+done
+
+if [ "$LAUNCHED" -ne 1 ]; then
+  die "no A1 capacity in any availability domain right now. Nothing was created.
+       Capacity frees up constantly — re-run this script in 15-30 minutes.
+       To pin a smaller size: SIZES='2:12' bash $0"
+fi
+printf 'launched in %s at %s OCPU / %s GB\n' "$AD" "$OCPUS" "$MEM_GB"
 
 say "Waiting for a public IP"
 IP=""
