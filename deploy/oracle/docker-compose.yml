@@ -31,7 +31,9 @@ services:
       PORT: "8000"
     expose:
       - "8000"
-    mem_limit: 8g
+    # Sized for a 6 GB instance (1 OCPU / 6 GB or 2 / 12). Raise to 8g when
+    # the instance has 24 GB — see README §14.
+    mem_limit: 4g
     healthcheck:
       test:
         - CMD-SHELL
@@ -64,7 +66,7 @@ services:
       - allkeys-lru
     expose:
       - "6379"
-    mem_limit: 192m
+    mem_limit: 128m
     logging: *default-logging
 
   # ── Node API (Express 5 + Prisma) ─────────────────────────────────────────
@@ -96,7 +98,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-    mem_limit: 2g
+    mem_limit: 1g
     healthcheck:
       test:
         - CMD
@@ -124,5 +126,5 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    mem_limit: 256m
+    mem_limit: 128m
     logging: *default-logging
