@@ -107,9 +107,19 @@ fi
 printf 'subnet: %s (SSH only is exposed; the API arrives through the tunnel)\n' "$SUBNET"
 
 say "SSH key"
+# Cloud Shell runs in FIPS mode, where ED25519 is rejected outright
+# ("ED25519 keys are not allowed in FIPS mode"), so RSA it is. An existing
+# key is reused only if it is RSA and readable; anything else is replaced.
+if [ -f "$KEY" ]; then
+  if ssh-keygen -l -f "$KEY" 2>/dev/null | grep -qi 'ED25519'; then
+    printf 'replacing an ED25519 key (not allowed in FIPS mode)\n'
+    rm -f "$KEY" "$KEY.pub"
+  fi
+fi
 if [ ! -f "$KEY" ]; then
-  ssh-keygen -t ed25519 -N '' -f "$KEY" -C 'revluma-oracle' >/dev/null
-  printf 'generated %s (keep it private)\n' "$KEY"
+  rm -f "$KEY" "$KEY.pub" 2>/dev/null || true
+  ssh-keygen -t rsa -b 4096 -N '' -f "$KEY" -C 'revluma-oracle' >/dev/null
+  printf 'generated %s (RSA 4096, keep it private)\n' "$KEY"
 else
   printf 'reusing existing %s\n' "$KEY"
 fi
