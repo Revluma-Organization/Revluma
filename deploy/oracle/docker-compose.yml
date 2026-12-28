@@ -1,0 +1,128 @@
+# Revluma on Oracle Cloud Always Free.
+#
+#   cd deploy/oracle
+#   cp .env.example .env      # fill it in, chmod 600
+#   docker compose build
+#   docker compose up -d
+#
+# Ingress is Cloudflare Tunnel only. No service publishes a port on the host,
+# so the VM needs nothing open but SSH. See README.md.
+
+name: revluma
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ── Python intelligence service (FastAPI + pandas/xgboost/lightgbm) ────────
+  # Built from python/Dockerfile, unchanged. Always on here, which is why
+  # PYTHON_ALWAYS_ON=true below: there is no spin-down to dance around.
+  python:
+    build:
+      context: ../../python
+    image: revluma-python:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: "8000"
+    expose:
+      - "8000"
+    mem_limit: 8g
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import urllib.request as u, sys;
+          sys.exit(0 if u.urlopen('http://127.0.0.1:8000/health', timeout=5).status == 200 else 1)"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      # pandas + xgboost + lightgbm + mlflow imports are slow on a cold start.
+      start_period: 180s
+    logging: *default-logging
+
+  # ── Redis (rate limiting, scheduler locks) ────────────────────────────────
+  # Optional: the backend falls back to in-memory limiting and Postgres locks.
+  # Included because on one VM the cost is ~10 MB and it keeps behaviour close
+  # to what production has today. No persistence by design (locks are ephemeral).
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    expose:
+      - "6379"
+    mem_limit: 192m
+    logging: *default-logging
+
+  # ── Node API (Express 5 + Prisma) ─────────────────────────────────────────
+  backend:
+    build:
+      context: ../../Backend
+      dockerfile: ../deploy/oracle/Dockerfile.backend
+    image: revluma-backend:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      # Talk to Python over the compose network, not over the public internet.
+      # This is the single biggest bandwidth saving versus the Render setup.
+      PYTHON_SERVICE_URL: http://python:8000
+      PYTHON_ALWAYS_ON: "true"
+      # No spin-down, so no nap. keepAlive's self-ping continues every 10 min
+      # and is harmless; KEEPALIVE_NAP=off guarantees the nap logic is inert.
+      KEEPALIVE_NAP: "off"
+      REDIS_URL: redis://redis:6379/0
+      # Replaces RENDER_GIT_COMMIT in the /ready build marker.
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    expose:
+      - "8080"
+    depends_on:
+      python:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    mem_limit: 2g
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    logging: *default-logging
+
+  # ── Cloudflare Tunnel ─────────────────────────────────────────────────────
+  # Outbound-only: cloudflared dials out to Cloudflare, so the VM needs no
+  # inbound port, no public IP allowlist and no TLS certificate management.
+  # Public hostnames are configured in Zero Trust → Networks → Tunnels and
+  # point at http://backend:8080.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in deploy/oracle/.env}
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 256m
+    logging: *default-logging

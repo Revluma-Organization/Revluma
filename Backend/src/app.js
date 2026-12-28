@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const { allowedOriginsFor, isAllowedOrigin } = require('./utils/corsOrigins');
+const { resolveTrustProxyHops } = require('./utils/clientIp');
 
 const globalErrorHandler = require('./middlewares/globalHandler');
 const { apiLimiter } = require('./middlewares/rateLimiter');
@@ -68,8 +69,10 @@ if (!cookieSecret) {
   throw error;
 }
 
-// ── Trust proxy (required for Render, Railway, Vercel)
-app.set('trust proxy', 1);
+// ── Trust proxy (required for Render, Railway, Vercel, Cloudflare Tunnel)
+// The number of trusted hops is configurable because deployment changes add or
+// remove one: see utils/clientIp.js and deploy/oracle/README.md §10.
+app.set('trust proxy', resolveTrustProxyHops());
 
 // ── Security headers (helmet)
 app.use(helmet({

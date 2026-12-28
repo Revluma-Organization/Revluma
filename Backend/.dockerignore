@@ -1,0 +1,11 @@
+# Files that must never enter the Node image. Harmless for Render, which does
+# not use Docker, but keeps the build context small on the VM.
+node_modules
+npm-debug.log*
+.env
+.env.*
+!.env.example
+coverage
+.nyc_output
+docs
+*.md

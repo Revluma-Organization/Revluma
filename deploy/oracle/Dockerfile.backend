@@ -1,0 +1,53 @@
+# Revluma Node API — image for the Oracle Cloud Always Free VM.
+#
+# Build context is `Backend/` (see docker-compose.yml):
+#   docker build -f ../deploy/oracle/Dockerfile.backend .
+#
+# Two things matter here:
+#   1. `prisma generate` must run INSIDE the image. The generator in
+#      prisma/schema.prisma has no binaryTargets, so the engine is resolved for
+#      the build platform. Building on the ARM VM produces the arm64 engine;
+#      building on x86 and copying the image over would not.
+#   2. Nothing in this file is used by Render. Render keeps running Backend/
+#      with its Node runtime until the cutover is signed off.
+
+FROM node:22-bookworm-slim AS build
+
+# bcrypt and a few transitive deps can fall back to node-gyp on arm64 when no
+# prebuilt binary matches. Prisma's engines need openssl at generate time.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 make g++ openssl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# The package's postinstall runs `prisma generate`, so package.json, the
+# Prisma config and the schema must all be present before `npm ci`.
+COPY package.json package-lock.json prisma.config.ts ./
+COPY prisma ./prisma
+RUN npm ci --no-audit --no-fund
+
+COPY . .
+
+FROM node:22-bookworm-slim AS runtime
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends openssl ca-certificates tini \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production \
+    PORT=8080
+
+WORKDIR /app
+COPY --from=build /app /app
+
+# The app writes nothing to disk (reports are built as Buffers in memory), so a
+# read-only working tree is fine. node:22 images ship a `node` user (uid 1000).
+USER node
+
+EXPOSE 8080
+
+# tini reaps zombies and forwards SIGTERM, which gracefulShutdown in server.js
+# relies on to release store-sync leases and scheduler locks.
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "server.js"]

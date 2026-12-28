@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Create the Revluma VM with the correct image, shape and disk — no console clicking.
+#
+# Run this INSIDE Oracle Cloud Shell (the `>_` icon, top right of the Console).
+# Cloud Shell already has the `oci` CLI authenticated to your tenancy.
+#
+#   curl -fsSL https://raw.githubusercontent.com/Revluma-Organization/Revluma/arena/c253e267-revluma/deploy/oracle/create-instance.sh | bash
+#
+# Override anything with env vars, e.g.:
+#   NAME=revluma-api OCPUS=2 MEM_GB=12 bash create-instance.sh
+#
+# It is safe to re-run: if an instance with that name is already running, it
+# prints that instance's IP and SSH command instead of creating a second one.
+
+set -euo pipefail
+
+NAME="${NAME:-revluma-prod}"
+OCPUS="${OCPUS:-4}"
+MEM_GB="${MEM_GB:-24}"
+BOOT_GB="${BOOT_GB:-100}"
+SHAPE="${SHAPE:-VM.Standard.A1.Flex}"
+KEY="${KEY:-$HOME/revluma_ssh_key}"
+
+say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+die() { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+command -v oci >/dev/null 2>&1 || die "the 'oci' CLI is not here. Run this in Oracle Cloud Shell (top-right >_ icon)."
+
+say "Tenancy"
+TENANCY=$(oci iam user list --all --query 'data[0]."compartment-id"' --raw-output 2>/dev/null || true)
+[ -n "$TENANCY" ] || die "could not read the tenancy OCID. Are you signed in to the OCI Console?"
+printf 'tenancy: %s\n' "$TENANCY"
+
+say "Existing instance check"
+EXISTING=$(oci compute instance list --compartment-id "$TENANCY" --display-name "$NAME" \
+  --lifecycle-state RUNNING --query 'data[0].id' --raw-output 2>/dev/null || true)
+if [ -n "$EXISTING" ] && [ "$EXISTING" != "null" ]; then
+  IP=$(oci compute instance list-vnics --instance-id "$EXISTING" --query 'data[0]."public-ip"' --raw-output)
+  say "Instance '$NAME' already exists — nothing created"
+  printf 'instance: %s\npublic IP: %s\n\n' "$EXISTING" "$IP"
+  printf 'SSH:  ssh -i %s ubuntu@%s\n' "$KEY" "$IP"
+  exit 0
+fi
+
+say "Availability domain"
+AD=$(oci iam availability-domain list --query 'data[0].name' --raw-output)
+printf 'AD: %s\n' "$AD"
+
+say "Ubuntu image compatible with $SHAPE"
+IMAGE=""
+for VERSION in 24.04 26.04 22.04; do
+  IMAGE=$(oci compute image list --compartment-id "$TENANCY" \
+    --operating-system "Canonical Ubuntu" \
+    --operating-system-version "$VERSION" \
+    --shape "$SHAPE" \
+    --sort-by TIMECREATED --sort-order DESC \
+    --query 'data[0].id' --raw-output 2>/dev/null || true)
+  if [ -n "$IMAGE" ] && [ "$IMAGE" != "null" ]; then
+    printf 'image: Ubuntu %s -> %s\n' "$VERSION" "$IMAGE"
+    break
+  fi
+  IMAGE=""
+done
+[ -n "$IMAGE" ] || die "no Canonical Ubuntu image found for $SHAPE in this region."
+
+say "Network"
+SUBNET=$(oci network subnet list --compartment-id "$TENANCY" --query 'data[0].id' --raw-output 2>/dev/null || true)
+if [ -z "$SUBNET" ] || [ "$SUBNET" = "null" ]; then
+  say "No subnet in this compartment — creating VCN, gateway, route table and subnet"
+  VCN=$(oci network vcn create --compartment-id "$TENANCY" --cidr-block 10.0.0.0/16 \
+    --display-name revluma-vcn --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+  IGW=$(oci network internet-gateway create --compartment-id "$TENANCY" --vcn-id "$VCN" \
+    --is-enabled true --display-name revluma-igw --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+  RT=$(oci network route-table list --compartment-id "$TENANCY" --vcn-id "$VCN" --query 'data[0].id' --raw-output)
+  ROUTES=$(printf '[{"destination":"0.0.0.0/0","destinationType":"CIDR_BLOCK","networkEntityId":"%s"}]' "$IGW")
+  oci network route-table update --rt-id "$RT" --route-rules "$ROUTES" --force >/dev/null
+  SL=$(oci network security-list list --compartment-id "$TENANCY" --vcn-id "$VCN" --query 'data[0].id' --raw-output)
+  EGRESS=$(printf '[{"destination":"0.0.0.0/0","protocol":"all","isStateless":false}]')
+  INGRESS='[{"source":"0.0.0.0/0","protocol":"6","isStateless":false,"tcpOptions":{"destinationPortRange":{"min":22,"max":22}}}]'
+  oci network security-list update --security-list-id "$SL" \
+    --egress-security-rules "$EGRESS" --ingress-security-rules "$INGRESS" --force >/dev/null
+  SUBNET=$(oci network subnet create --compartment-id "$TENANCY" --vcn-id "$VCN" \
+    --cidr-block 10.0.0.1/24 --display-name revluma-subnet \
+    --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+fi
+printf 'subnet: %s (SSH only is exposed; the API arrives through the tunnel)\n' "$SUBNET"
+
+say "SSH key"
+if [ ! -f "$KEY" ]; then
+  ssh-keygen -t ed25519 -N '' -f "$KEY" -C 'revluma-oracle' >/dev/null
+  printf 'generated %s (keep it private)\n' "$KEY"
+else
+  printf 'reusing existing %s\n' "$KEY"
+fi
+printf 'public key: %s\n' "$(cat "$KEY.pub")"
+
+say "Launching $NAME — $OCPUS OCPU / ${MEM_GB} GB / ${BOOT_GB} GB boot"
+SOURCE=$(printf '{"sourceType":"image","imageId":"%s","bootVolumeSizeInGBs":%s}' "$IMAGE" "$BOOT_GB")
+CONFIG=$(printf '{"ocpus":%s,"memoryInGBs":%s}' "$OCPUS" "$MEM_GB")
+
+INSTANCE=$(oci compute instance launch \
+  --compartment-id "$TENANCY" \
+  --availability-domain "$AD" \
+  --display-name "$NAME" \
+  --shape "$SHAPE" \
+  --shape-config "$CONFIG" \
+  --source-details "$SOURCE" \
+  --subnet-id "$SUBNET" \
+  --assign-public-ip true \
+  --ssh-authorized-keys-file "$KEY.pub" \
+  --wait-for-state RUNNING \
+  --wait-interval-seconds 10 \
+  --query 'data.id' --raw-output) || die "launch failed — if it says 'Out of host capacity', retry with OCPUS=2 MEM_GB=12"
+
+say "Waiting for a public IP"
+IP=""
+for _ in $(seq 1 30); do
+  IP=$(oci compute instance list-vnics --instance-id "$INSTANCE" --query 'data[0]."public-ip"' --raw-output 2>/dev/null || true)
+  [ -n "$IP" ] && [ "$IP" != "null" ] && break
+  sleep 5
+done
+
+cat <<EOF
+
+────────────────────────────────────────────────────────────
+ Instance : $NAME
+ Created  : $INSTANCE
+ Public IP: ${IP:-<pending — refresh Compute → Instances in a minute>}
+ SSH key  : $KEY   (inside this Cloud Shell)
+
+ Next, from THIS Cloud Shell:
+
+   ssh -i $KEY ubuntu@${IP:-<PUBLIC-IP>}
+
+ Then on the VM:
+
+   curl -fsSL https://raw.githubusercontent.com/Revluma-Organization/Revluma/arena/c253e267-revluma/deploy/oracle/bootstrap.sh | bash
+
+ Tip: run the long docker build inside 'tmux' so a dropped Cloud Shell
+ session does not kill it:  sudo apt-get install -y tmux && tmux
+────────────────────────────────────────────────────────────
+EOF
