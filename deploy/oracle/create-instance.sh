@@ -45,8 +45,16 @@ fi
 say "Availability domains"
 # A1 capacity comes and goes per availability domain, so the launch step below
 # walks every AD. DEPLOY_ADS can pin one: DEPLOY_ADS=KvCs:US-CHICAGO-1-AD-2
-ADS="${DEPLOY_ADS:-$(oci iam availability-domain list --query 'data[].name' --raw-output)}"
-printf 'ADs: %s\n' "$(printf '%s ' $ADS)"
+# `--raw-output` on an array expression returns JSON ([ "a", "b" ]), not one
+# name per line, so strip the brackets/quotes and split on the commas. Without
+# this the first launch attempt targets an AD literally called "[".
+ADS="${DEPLOY_ADS:-$(oci iam availability-domain list --query 'data[].name' --raw-output \
+  | tr -d '[]"' \
+  | tr ',' '\n' \
+  | tr -s ' \t' '\n' \
+  | sed '/^[[:space:]]*$/d')}"
+printf 'ADs:\n'
+printf '  %s\n' $ADS
 
 say "Ubuntu image compatible with $SHAPE"
 IMAGE=""
