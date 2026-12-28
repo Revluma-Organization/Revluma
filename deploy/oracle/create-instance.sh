@@ -64,24 +64,45 @@ done
 [ -n "$IMAGE" ] || die "no Canonical Ubuntu image found for $SHAPE in this region."
 
 say "Network"
+# Re-runnable: reuse anything this script (or the console wizard) already made.
 SUBNET=$(oci network subnet list --compartment-id "$TENANCY" --query 'data[0].id' --raw-output 2>/dev/null || true)
+
 if [ -z "$SUBNET" ] || [ "$SUBNET" = "null" ]; then
-  say "No subnet in this compartment — creating VCN, gateway, route table and subnet"
-  VCN=$(oci network vcn create --compartment-id "$TENANCY" --cidr-block 10.0.0.0/16 \
-    --display-name revluma-vcn --wait-for-state AVAILABLE --query 'data.id' --raw-output)
-  IGW=$(oci network internet-gateway create --compartment-id "$TENANCY" --vcn-id "$VCN" \
-    --is-enabled true --display-name revluma-igw --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+  VCN=$(oci network vcn list --compartment-id "$TENANCY" --display-name revluma-vcn \
+    --query 'data[0].id' --raw-output 2>/dev/null || true)
+
+  if [ -z "$VCN" ] || [ "$VCN" = "null" ]; then
+    say "Creating VCN 10.0.0.0/16"
+    VCN=$(oci network vcn create --compartment-id "$TENANCY" --cidr-block 10.0.0.0/16 \
+      --display-name revluma-vcn --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+  else
+    printf 'reusing existing VCN: %s\n' "$VCN"
+  fi
+
+  say "Internet gateway and route"
+  IGW=$(oci network internet-gateway list --compartment-id "$TENANCY" --vcn-id "$VCN" \
+    --query 'data[0].id' --raw-output 2>/dev/null || true)
+  if [ -z "$IGW" ] || [ "$IGW" = "null" ]; then
+    IGW=$(oci network internet-gateway create --compartment-id "$TENANCY" --vcn-id "$VCN" \
+      --is-enabled true --display-name revluma-igw --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+  fi
   RT=$(oci network route-table list --compartment-id "$TENANCY" --vcn-id "$VCN" --query 'data[0].id' --raw-output)
   ROUTES=$(printf '[{"destination":"0.0.0.0/0","destinationType":"CIDR_BLOCK","networkEntityId":"%s"}]' "$IGW")
   oci network route-table update --rt-id "$RT" --route-rules "$ROUTES" --force >/dev/null
+
+  say "Security list — inbound SSH only"
   SL=$(oci network security-list list --compartment-id "$TENANCY" --vcn-id "$VCN" --query 'data[0].id' --raw-output)
-  EGRESS=$(printf '[{"destination":"0.0.0.0/0","protocol":"all","isStateless":false}]')
+  EGRESS='[{"destination":"0.0.0.0/0","protocol":"all","isStateless":false}]'
   INGRESS='[{"source":"0.0.0.0/0","protocol":"6","isStateless":false,"tcpOptions":{"destinationPortRange":{"min":22,"max":22}}}]'
   oci network security-list update --security-list-id "$SL" \
     --egress-security-rules "$EGRESS" --ingress-security-rules "$INGRESS" --force >/dev/null
+
+  say "Creating subnet 10.0.0.0/24"
   SUBNET=$(oci network subnet create --compartment-id "$TENANCY" --vcn-id "$VCN" \
-    --cidr-block 10.0.0.1/24 --display-name revluma-subnet \
+    --cidr-block 10.0.0.0/24 --display-name revluma-subnet \
     --wait-for-state AVAILABLE --query 'data.id' --raw-output)
+else
+  printf 'reusing existing subnet: %s\n' "$SUBNET"
 fi
 printf 'subnet: %s (SSH only is exposed; the API arrives through the tunnel)\n' "$SUBNET"
 
