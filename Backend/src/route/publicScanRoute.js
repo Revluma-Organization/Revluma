@@ -67,7 +67,10 @@ router.post('/store-scan', publicScanLimiter, async (req, res) => {
 router.get('/store-scan/:scanId', publicScanReadLimiter, async (req, res) => {
   try {
     const report = await getPersistedScanReport(req.params.scanId);
-    res.set('Cache-Control', 'public, max-age=300');
+    // Browsers hold it for a minute; Cloudflare may hold it for ten and serve
+    // stale for an hour. Share-page views are the highest-volume public GET
+    // on this service, so an edge hit is a request Render never sees.
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600');
     return res.status(200).json({
       success: true,
       scan_id: report.scan_id,

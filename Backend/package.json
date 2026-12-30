@@ -24,6 +24,7 @@
     "bcrypt": "^6.0.0",
     "bowser": "^2.15.1",
     "cloudinary": "^2.10.0",
+    "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dejavu-fonts-ttf": "^2.37.3",

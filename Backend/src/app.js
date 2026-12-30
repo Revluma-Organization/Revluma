@@ -1,4 +1,5 @@
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
@@ -78,6 +79,23 @@ app.set('trust proxy', resolveTrustProxyHops());
 app.use(helmet({
   contentSecurityPolicy: false, // CSP is handled at CDN level
   crossOriginEmbedderPolicy: false,
+}));
+
+// ── Compression
+// JSON is the bulk of what this API sends, and it compresses 3-5x. Render's
+// free plan meters bandwidth at 5 GB per workspace per month and suspends the
+// services when it runs out, so this is the cheapest possible saving.
+//
+// text/event-stream is excluded on purpose: Rev streams tokens over SSE
+// (controller/revController.js), and a compressing middleware buffers writes,
+// which would turn live typing into one dump at the end.
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => {
+    const type = String(res.getHeader('Content-Type') || '');
+    if (type.includes('event-stream')) return false;
+    return compression.filter(req, res);
+  },
 }));
 
 // ── Web Pixel collection & zero-login public storefront scanner: credential-free
