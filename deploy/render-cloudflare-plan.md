@@ -34,10 +34,31 @@ managed by `deploy/render-free-tier.md` and were not the cause.
    puts Cloudflare's cache, WAF and Bot Fight Mode between the internet and
    Render.
 
-Not yet done, and worth doing if bandwidth is still tight: reduce the public
-scanner's fetch budget (`MAX_HTML_BYTES` / `MAX_JSON_BYTES` are 1.5 MB each in
-`Backend/src/services/publicStorefrontScanService.js`) and cap the Shopify sync
-window. Both change product behaviour, so they are a separate decision.
+4. **Scanner budget (done).** The public scanner is the biggest single reader of
+   other people's servers, and every byte it downloads is this deployment's
+   egress. `Backend/src/services/publicStorefrontScanService.js` now caps each
+   fetch and enforces a per-scan soft budget. Worst case per scan dropped from
+   ~6.5 MB to ~2 MB, and typical scans far below that:
+
+   | Fetch | Before | Now | Env override |
+   |---|---|---|---|
+   | Homepage | 1.5 MB | 600 KB | `SCAN_MAX_HTML_BYTES` |
+   | `products.json` | 250 products / 1.5 MB | 100 products / 900 KB | `SCAN_PRODUCTS_LIMIT`, `SCAN_MAX_JSON_BYTES` |
+   | 2 × PDP document | 900 KB each | 400 KB each (skipped when over budget) | `SCAN_MAX_PDP_BYTES` |
+   | 3 × policy page | 120 KB each | 60 KB each | `SCAN_MAX_POLICY_BYTES` |
+   | `sitemap.xml` | 250 KB | 150 KB | `SCAN_MAX_SITEMAP_BYTES` |
+   | PageSpeed Insights | 900 KB | 500 KB | `SCAN_MAX_PSI_BYTES` |
+   | Soft budget per scan | — | 1.2 MB, then PDP + cart probe are skipped | `SCAN_SOFT_BYTE_BUDGET` |
+
+   Truncating HTML is safe (the parsers tolerate a cut document); `products.json`
+   keeps a cap generous enough to stay parseable, because a truncated JSON body
+   is a wasted request rather than a smaller one. The soft budget skips the PDP
+   fetches and the cart probe for a storefront whose homepage and catalogue
+   already blew it — the audit omits the cart finding rather than paying for it.
+   Covered by the ninth test in `Backend/src/tests/publicStorefrontScan.test.js`.
+
+Still open, and separate: cap the Shopify sync window. That changes data
+freshness, not just bandwidth, so it needs its own decision.
 
 ## 3. Hours: the rule that keeps you under 750
 

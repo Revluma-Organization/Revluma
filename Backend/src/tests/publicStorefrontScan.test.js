@@ -373,3 +373,59 @@ test('publicScanRoute exposes CORS, POST /store-scan sample audit, and GET /stor
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('bandwidth caps bound a scan: products.json is paged, bodies are truncated, deep PDP fetches are skipped', async () => {
+  const requested = [];
+  const heavyProducts = JSON.stringify({
+    products: [{
+      id: 1,
+      title: 'Heavy Tee',
+      handle: 'heavy-tee',
+      body_html: 'y'.repeat(900_000),
+      images: [{ id: 1 }],
+      variants: [{ id: 42, title: 'M', price: '20.00', available: true }],
+    }],
+  });
+
+  const fetchImpl = async (u, init = {}) => {
+    const url = String(u);
+    requested.push({ url, method: String(init.method || 'GET').toUpperCase() });
+    if (url === 'https://heavy-brand.com/') {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Map(),
+        text: async () => `<html><head><title>Heavy Brand</title><script src="https://cdn.shopify.com/s/files/1/heavy.js"></script><script>Shopify.shop = "heavy-brand.myshopify.com";</script></head><body><a href="/products/heavy-tee">Tee</a>${'x'.repeat(700_000)}</body></html>`,
+      };
+    }
+    if (url.includes('/products.json')) {
+      return { ok: true, status: 200, headers: new Map(), text: async () => heavyProducts };
+    }
+    if (url.includes('/policies/')) {
+      return { ok: true, status: 200, headers: new Map(), text: async () => 'Policy text. '.repeat(50) };
+    }
+    return { ok: true, status: 200, headers: new Map(), text: async () => '' };
+  };
+
+  const report = await scanPublicStorefront('heavy-brand.com', { fetchImpl, lookup: PUBLIC_DNS });
+
+  assert.ok(report, 'scan still produces a report');
+  // Products are paged at 100 instead of 250: same signal, ~60% less JSON.
+  const urls = requested.map((r) => r.url);
+  assert.ok(
+    urls.some((u) => u.includes('/products.json?limit=100')),
+    `expected a paged products.json request, got ${JSON.stringify(urls.filter((u) => u.includes('products')))}`,
+  );
+  assert.ok(!urls.some((u) => u.includes('/products.json?limit=250')));
+  // The homepage + products.json alone blow the 1.2 MB soft budget, so no PDP
+  // *document* (up to 400 KB each) is downloaded. A HEAD link check is fine:
+  // it costs headers, not a body.
+  const pdpBodyFetches = requested.filter(
+    (r) => r.url.includes('/products/heavy-tee') && r.method !== 'HEAD',
+  );
+  assert.deepEqual(
+    pdpBodyFetches,
+    [],
+    'PDP bodies must not be downloaded once the soft budget is spent',
+  );
+});
