@@ -1,8 +1,10 @@
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const { allowedOriginsFor, isAllowedOrigin } = require('./utils/corsOrigins');
+const { resolveTrustProxyHops } = require('./utils/clientIp');
 
 const globalErrorHandler = require('./middlewares/globalHandler');
 const { apiLimiter } = require('./middlewares/rateLimiter');
@@ -68,13 +70,32 @@ if (!cookieSecret) {
   throw error;
 }
 
-// ── Trust proxy (required for Render, Railway, Vercel)
-app.set('trust proxy', 1);
+// ── Trust proxy (required for Render, Railway, Vercel, Cloudflare Tunnel)
+// The number of trusted hops is configurable because deployment changes add or
+// remove one: see utils/clientIp.js and deploy/oracle/README.md §10.
+app.set('trust proxy', resolveTrustProxyHops());
 
 // ── Security headers (helmet)
 app.use(helmet({
   contentSecurityPolicy: false, // CSP is handled at CDN level
   crossOriginEmbedderPolicy: false,
+}));
+
+// ── Compression
+// JSON is the bulk of what this API sends, and it compresses 3-5x. Render's
+// free plan meters bandwidth at 5 GB per workspace per month and suspends the
+// services when it runs out, so this is the cheapest possible saving.
+//
+// text/event-stream is excluded on purpose: Rev streams tokens over SSE
+// (controller/revController.js), and a compressing middleware buffers writes,
+// which would turn live typing into one dump at the end.
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => {
+    const type = String(res.getHeader('Content-Type') || '');
+    if (type.includes('event-stream')) return false;
+    return compression.filter(req, res);
+  },
 }));
 
 // ── Web Pixel collection & zero-login public storefront scanner: credential-free

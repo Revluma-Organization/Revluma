@@ -18,8 +18,33 @@ const {
 
 const SCAN_TIMEOUT_MS = 7500;
 const SUBREQUEST_TIMEOUT_MS = 4500;
-const MAX_HTML_BYTES = 1_500_000;
-const MAX_JSON_BYTES = 1_500_000;
+
+// ── Bandwidth budget ────────────────────────────────────────────────────────
+// A scan reads *other people's* servers, so every byte above costs this
+// deployment real egress. Render's free plan meters 5 GB per workspace per
+// month and suspends the services when it runs out (see
+// deploy/render-cloudflare-plan.md §2), so the caps below are cost controls,
+// not just safety valves.
+//
+// Every one is env-overridable: widen a single cap if a scan ever needs more
+// depth, without a code change.
+function positiveIntEnv(name, fallback) {
+  const parsed = Number.parseInt(process.env[name] || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const MAX_HTML_BYTES = positiveIntEnv('SCAN_MAX_HTML_BYTES', 600_000);
+// products.json must stay parseable — a truncated response is a wasted request —
+// so the cap is deliberately generous relative to PRODUCTS_LIMIT.
+const MAX_JSON_BYTES = positiveIntEnv('SCAN_MAX_JSON_BYTES', 900_000);
+const PRODUCTS_LIMIT = positiveIntEnv('SCAN_PRODUCTS_LIMIT', 100);
+const MAX_PDP_BYTES = positiveIntEnv('SCAN_MAX_PDP_BYTES', 400_000);
+const MAX_POLICY_BYTES = positiveIntEnv('SCAN_MAX_POLICY_BYTES', 60_000);
+const MAX_SITEMAP_BYTES = positiveIntEnv('SCAN_MAX_SITEMAP_BYTES', 150_000);
+const MAX_PSI_BYTES = positiveIntEnv('SCAN_MAX_PSI_BYTES', 500_000);
+// Once the cheap probes alone have crossed this, the optional deep fetches are
+// skipped instead of doubling the spend on an already-heavy storefront.
+const SCAN_SOFT_BYTE_BUDGET = positiveIntEnv('SCAN_SOFT_BYTE_BUDGET', 1_200_000);
 const USER_AGENT = 'RevlumaStorefrontAuditor/2.0 (+https://getrevluma.com/scan)';
 const PUBLIC_SCAN_BASE_URL = (process.env.PUBLIC_SCAN_BASE_URL || 'https://getrevluma.com/scan').replace(/\/+$/, '');
 const VALID_SCAN_ID_RE = /^[a-z0-9][a-z0-9-]{2,79}$/;
@@ -277,7 +302,7 @@ async function fetchOptionalPsiMetrics({ targetUrl, fetchImpl = fetch, lookup = 
   try {
     const res = await safeFetch(endpoint, {
       method: 'GET',
-      maxBytes: 900_000,
+      maxBytes: MAX_PSI_BYTES,
       timeoutMs: 7000,
       headers: { 'x-goog-api-key': apiKey, accept: 'application/json' },
       lookup,
@@ -545,11 +570,11 @@ async function runCoreStorefrontAudit(rawDomain, { fetchImpl = fetch, lookup = d
     robotsRes,
     psiMetrics,
   ] = await Promise.allSettled([
-    safeFetch(`${origin}/products.json?limit=250`, { method: 'GET', maxBytes: MAX_JSON_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
-    safeFetch(`${origin}/policies/refund-policy`, { method: 'GET', maxBytes: 120_000, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
-    safeFetch(`${origin}/policies/shipping-policy`, { method: 'GET', maxBytes: 120_000, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
-    safeFetch(`${origin}/policies/privacy-policy`, { method: 'GET', maxBytes: 120_000, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
-    safeFetch(`${origin}/sitemap.xml`, { method: 'GET', maxBytes: 250_000, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
+    safeFetch(`${origin}/products.json?limit=${PRODUCTS_LIMIT}`, { method: 'GET', maxBytes: MAX_JSON_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
+    safeFetch(`${origin}/policies/refund-policy`, { method: 'GET', maxBytes: MAX_POLICY_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
+    safeFetch(`${origin}/policies/shipping-policy`, { method: 'GET', maxBytes: MAX_POLICY_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
+    safeFetch(`${origin}/policies/privacy-policy`, { method: 'GET', maxBytes: MAX_POLICY_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
+    safeFetch(`${origin}/sitemap.xml`, { method: 'GET', maxBytes: MAX_SITEMAP_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
     safeFetch(`${origin}/llms.txt`, { method: 'GET', maxBytes: 80_000, timeoutMs: 3000, lookup, fetchImpl }),
     safeFetch(`${origin}/robots.txt`, { method: 'GET', maxBytes: 60_000, timeoutMs: 3000, lookup, fetchImpl }),
     fetchOptionalPsiMetrics({ targetUrl: origin, fetchImpl, lookup }),
@@ -641,6 +666,22 @@ async function runCoreStorefrontAudit(rawDomain, { fetchImpl = fetch, lookup = d
   // Pick safe variant for anonymous /cart/add.js + /checkout handoff probe
   const probeCandidate = pickCartProbeCandidate(products);
 
+  // Bandwidth guard: a storefront with a very heavy homepage can already have
+  // spent the per-scan budget before any deep probe runs. Measure what the first
+  // wave actually cost and skip the two PDP fetches when it is over — the audit
+  // still reports everything derived from the homepage, products and policies.
+  // A safeFetch result carries an HTTP `status` too, so an entry is only a
+  // settled promise when that field is exactly 'fulfilled' or 'rejected'.
+  const textBytesOf = (entry) => {
+    if (!entry) return 0;
+    if (entry.status === 'fulfilled') return entry.value?.text?.length || 0;
+    if (entry.status === 'rejected') return 0;
+    return entry.text?.length || 0;
+  };
+  const bytesSpent = [homeRes, productsRes, refundPolicyRes, shippingPolicyRes, privacyPolicyRes, sitemapRes, llmsRes, robotsRes]
+    .reduce((sum, entry) => sum + textBytesOf(entry), 0);
+  const overSoftBudget = bytesSpent > SCAN_SOFT_BYTE_BUDGET;
+
   // Execute: PDP fetches, policy fallbacks, 404 link crawl, dead script endpoint checks, and anonymous cart probe in parallel
   const nonPixelScriptSamples = classifiedScripts
     .filter(s => !s.is_ad_pixel && s.sample_url)
@@ -656,8 +697,8 @@ async function runCoreStorefrontAudit(rawDomain, { fetchImpl = fetch, lookup = d
     cartProbeResult,
   ] = await Promise.all([
     Promise.allSettled(
-      candidatePdps.map(item =>
-        safeFetch(item.url, { method: 'GET', maxBytes: 900_000, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
+      (overSoftBudget ? [] : candidatePdps).map(item =>
+        safeFetch(item.url, { method: 'GET', maxBytes: MAX_PDP_BYTES, timeoutMs: SUBREQUEST_TIMEOUT_MS, lookup, fetchImpl }),
       ),
     ),
     resolvePolicyFallback(refundPolicyRes, customPolicies.refund),
@@ -677,16 +718,21 @@ async function runCoreStorefrontAudit(rawDomain, { fetchImpl = fetch, lookup = d
         safeFetch(s.sample_url, { method: 'HEAD', maxBytes: 2048, timeoutMs: 2800, lookup, fetchImpl }),
       ),
     ),
-    runSafeCartAndCheckoutProbe({
-      origin,
-      candidate: probeCandidate,
-      fetchWithJar: (target, opts) => safeFetch(target, {
-        ...opts,
-        maxBytes: 150_000,
-        timeoutMs: 4200,
-        ...fetchOpts,
+    // The cart probe costs a PDP visit plus /cart/add.js, /cart.js, /checkout and
+    // /cart/clear.js. Nothing downstream matches a 'skipped' status, so the audit
+    // simply omits the cart finding for a storefront that already spent the budget.
+    overSoftBudget
+      ? { status: 'skipped', reason: 'Skipped this scan: the storefront had already used its bandwidth budget.', bandwidth_budget_exceeded: true }
+      : runSafeCartAndCheckoutProbe({
+        origin,
+        candidate: probeCandidate,
+        fetchWithJar: (target, opts) => safeFetch(target, {
+          ...opts,
+          maxBytes: 150_000,
+          timeoutMs: 4200,
+          ...fetchOpts,
+        }),
       }),
-    }),
   ]);
 
   // Analyze PDPs
