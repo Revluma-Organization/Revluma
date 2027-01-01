@@ -119,7 +119,12 @@ export default function CartRecovery() {
       await load();
     };
     void run();
-    const interval = window.setInterval(() => { void run(); }, 15000);
+    // Skip the 15s tick while the tab is hidden: the page is often left open in
+    // a background tab, and each tick is a full authenticated request.
+    const interval = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void run();
+    }, 15000);
     return () => { active = false; window.clearInterval(interval); };
   }, [load]);
 

@@ -1,3 +1,4 @@
+const { revalidate } = require('../utils/httpRevalidation');
 const { requireMembership } = require('../utils/organizationContext');
 /**
  * Revluma Rev Intelligence Controller
@@ -179,7 +180,8 @@ exports.getCommandCenter = async (req, res, next) => {
       periodDays: rawPeriod || 7,
     });
     requestBusinessStateIfNeeded(org.id, data);
-    res.set('Cache-Control', 'private, no-store');
+    // Polled every 60s by the dashboard: revalidate instead of re-sending.
+    revalidate(res);
     return res.status(200).json({ success: true, data });
   } catch (error) { return next(error); }
 };

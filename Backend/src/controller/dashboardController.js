@@ -1,5 +1,6 @@
 const { requireMembership } = require('../utils/organizationContext');
 const prisma = require("../configs/database").prisma;
+const { revalidate } = require('../utils/httpRevalidation');
 const { formatMoney } = require('../utils/currencyFormat');
 
 const getUserOrganization = async (userId, organizationId) => {
@@ -398,7 +399,11 @@ exports.getCartRecovery = async (req, res, next) => {
   try {
     const org = await getUserOrganization(req.user.id, req.user.tenantId);
     const storeIds = org ? await getOrgStoreIds(org.id) : [];
-    if (!storeIds.length) return res.status(200).json({ success: true, data: { carts: [], stats: { total_abandoned: 0, total_recovered: 0, recovery_rate: 0 } } });
+    if (!storeIds.length) {
+      // Polled every 15s by cart recovery: revalidate instead of re-sending.
+      revalidate(res);
+      return res.status(200).json({ success: true, data: { carts: [], stats: { total_abandoned: 0, total_recovered: 0, recovery_rate: 0 } } });
+    }
     // A checkout only qualifies after 15 minutes without activity. Legacy 'abandoned' rows
     // are subject to the same gate, preventing premature display after rollout.
     const inactivityCutoff = new Date(Date.now() - 15 * 60 * 1000);
@@ -421,6 +426,7 @@ exports.getCartRecovery = async (req, res, next) => {
     ]);
     const total = grouped.reduce((sum, row) => sum + row._count._all, 0);
     const recovered = grouped.find(row => row.status === 'recovered')?._count._all || 0;
+    revalidate(res);
     return res.status(200).json({ success: true, data: {
       store_id: carts[0]?.store_id || storeIds[0] || null,
       actions_enabled: process.env.COMMERCE_ACTIONS_ENABLED === 'true',
