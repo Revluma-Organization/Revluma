@@ -139,7 +139,13 @@ export function useCommandCenter(): CommandCenterState {
       void refetch(false);
     }
 
-    const timer = window.setInterval(() => void refetch(true), REFRESH_MS);
+    // A hidden tab keeps its interval: a dashboard left open overnight polls
+    // Render (and Supabase) every 60s for data nobody is reading. Skip the tick
+    // while the document is hidden; the focus listener catches up on return.
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      void refetch(true);
+    }, REFRESH_MS);
     const onFocus = () => void refetch(true);
     window.addEventListener("focus", onFocus);
     return () => {

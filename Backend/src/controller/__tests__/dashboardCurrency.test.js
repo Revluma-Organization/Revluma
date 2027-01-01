@@ -30,7 +30,13 @@ const controller = require('../dashboardController');
 
 async function call(handler) {
   let body;
-  const res = { status() { return this; }, json(payload) { body = payload; return this; } };
+  const headers = {};
+  const res = {
+    headers,
+    set(name, value) { headers[String(name).toLowerCase()] = value; return this; },
+    status() { return this; },
+    json(payload) { body = payload; return this; },
+  };
   await handler({ user: { id: 'u1', tenantId: 'org-1' } }, res, (error) => { throw error; });
   return body.data;
 }

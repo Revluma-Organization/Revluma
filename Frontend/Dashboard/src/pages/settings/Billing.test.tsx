@@ -31,6 +31,17 @@ function serve(routes: Routes) {
   });
 }
 
+// A billing period end must stay in the future: the "active" branch of the plan
+// card only renders "Renews <date>" while the period is still running. A pinned
+// date made this test fail from 21 Dec 2026 onward, on every branch and on main.
+const PERIOD_END = new Date(Date.now() + 21 * 24 * 60 * 60 * 1000);
+const PERIOD_END_ISO = PERIOD_END.toISOString();
+const PERIOD_END_LABEL = new Intl.DateTimeFormat("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+}).format(PERIOD_END);
+
 const card = { brand: "visa", last4: "4081", exp_month: 12, exp_year: 2030, bank: "Test Bank", channel: "card", country: "NG", last_used_at: "2026-11-20T10:00:00.000Z" };
 
 function renderAt(element: React.ReactElement, path = "/") {
@@ -99,7 +110,7 @@ describe("Plan tab", () => {
 
   it("quotes a plan change before charging for it", async () => {
     serve({
-      "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: "2026-12-20T00:00:00Z" },
+      "/billing/subscription": { plan: "starter", billing_cycle: "monthly", status: "active", current_period_end: PERIOD_END_ISO },
       "/billing/plan-change/quote": {
         direction: "upgrade", due: 1000, credit: 0, charge: 1000, creditForward: 0,
         currency: "USD", tax: 0, tax_label: null, tax_note: null, total_due: 1000,
@@ -119,7 +130,7 @@ describe("Plan tab", () => {
     });
 
     renderAt(<Subscription />);
-    expect(await screen.findByText(/Renews Dec 20, 2026/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Renews ${PERIOD_END_LABEL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))).toBeInTheDocument();
     expect(within(screen.getByTestId("plan-card-starter")).getByRole("button", { name: /current plan/i })).toBeDisabled();
 
     fireEvent.click(within(screen.getByTestId("plan-card-premium")).getByRole("button", { name: /Upgrade to Premium/ }));
