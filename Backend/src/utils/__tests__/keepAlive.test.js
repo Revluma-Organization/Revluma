@@ -8,10 +8,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { napMinutesFor, isNapTime, shouldPingPython, _ping, NAP_END_UTC_MINUTE } = require('../keepAlive');
+const { napMinutesFor, isNapTime, shouldPingPython, shouldKeepAliveRun, _ping, NAP_END_UTC_MINUTE } = require('../keepAlive');
 
 const RENDER = { RENDER: 'true' };
 const at = (iso) => new Date(iso);
+
+test('the keep-alive loop runs only on Render, unless KEEPALIVE overrides', () => {
+  assert.equal(shouldKeepAliveRun(RENDER), true, 'Render: pings stay on');
+  assert.equal(shouldKeepAliveRun({}), false, 'Oracle/other hosts: no self-pings');
+  assert.equal(shouldKeepAliveRun({ KEEPALIVE: 'on' }), true, 'forced on');
+  assert.equal(shouldKeepAliveRun({ ...RENDER, KEEPALIVE: 'off' }), false, 'forced off beats Render');
+  assert.equal(shouldKeepAliveRun({ RENDER: 'true', KEEPALIVE: 'on' }), true);
+});
 
 test('Python is not pinged when it runs on demand, and is pinged when kept always on', () => {
   assert.equal(shouldPingPython({ ...RENDER, PYTHON_SERVICE_URL: 'https://py.test' }), false);

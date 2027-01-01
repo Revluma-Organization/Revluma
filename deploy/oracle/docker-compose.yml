@@ -1,0 +1,90 @@
+# Revluma on Oracle Cloud Infrastructure — replaces both Render services.
+#
+#   caddy    : public HTTPS edge (api.getrevluma.com), auto-TLS via Let's Encrypt
+#   backend  : Node/Express API (was revluma-backend-*.onrender.com)
+#   python   : FastAPI intelligence service (was revluma-python-*.onrender.com)
+#              internal only — never exposed to the internet
+#
+# Both app images build natively on the VM (Ampere A1 arm64 or x86_64), so there
+# is no registry and no cross-compiling: `docker compose up -d --build`.
+#
+# Env comes from .env in this directory (see .env.example). Supabase (Postgres)
+# and the Redis URL stay external — only the compute moves.
+
+name: revluma
+
+services:
+  backend:
+    build:
+      context: ../..
+      dockerfile: Backend/Dockerfile
+    image: revluma-backend:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+      HOSTING: oracle
+      BACKEND_URL: https://api.getrevluma.com
+      PYTHON_SERVICE_URL: http://python:8000
+    depends_on:
+      python:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s   # prisma migrate deploy runs first
+    networks: [internal]
+
+  python:
+    build:
+      context: ../../python
+    image: revluma-python:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8000"
+      BACKEND_URL: https://api.getrevluma.com
+    healthcheck:
+      # python:slim ships no curl; urllib is always there.
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 90s   # model preload
+    networks: [internal]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data       # Let's Encrypt certificates persist here
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [internal]
+
+  # Optional local Redis. Production today uses an external REDIS_URL
+  # (Supabase has no Redis; we use Upstash). To drop that dependency, start
+  # this service and set REDIS_URL=redis://redis:6379 in .env instead.
+  # redis:
+  #   image: redis:7-alpine
+  #   restart: unless-stopped
+  #   command: ["redis-server", "--appendonly", "yes"]
+  #   volumes:
+  #     - redis_data:/data
+  #   networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  caddy_data:
+  caddy_config:
+  # redis_data:
