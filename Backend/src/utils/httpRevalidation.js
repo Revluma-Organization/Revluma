@@ -19,9 +19,16 @@
  */
 const REVALIDATE = 'private, no-cache, must-revalidate';
 
-/** Mark a response as revalidatable. Call on success paths only. */
+/**
+ * Mark a response as revalidatable. Call on success paths only.
+ *
+ * Tolerates a response object with neither helper: several controller tests
+ * drive handlers with a minimal `{ status, json }` res, and a cache header is
+ * never worth throwing inside a response that is already being built.
+ */
 function revalidate(res) {
-  res.set('Cache-Control', REVALIDATE);
+  if (typeof res?.set === 'function') res.set('Cache-Control', REVALIDATE);
+  else if (typeof res?.setHeader === 'function') res.setHeader('Cache-Control', REVALIDATE);
   return res;
 }
 
